@@ -1,9 +1,8 @@
 package forge
 
 import (
-	"fmt"
 	"io"
-	"strings"
+	"strconv"
 )
 
 // EmitDarwinARM64 emits a leaf function using only caller-saved scratch
@@ -12,34 +11,48 @@ func EmitDarwinARM64(w io.Writer, p Program) error {
 	if err := p.Verify(); err != nil {
 		return err
 	}
-	var out strings.Builder
+	// A bounded IR has a bounded assembly size. Emit in one buffer to avoid
+	// formatter dispatch and temporary allocations for decimal operands.
+	out := make([]byte, 0, 160+len(p.Values)*84)
 	frame := (8*len(p.Values) + 15) &^ 15
-	fmt.Fprintf(&out, ".text\n.p2align 2\n.globl _aevix_forge_entry\n_aevix_forge_entry:\n\tsub sp, sp, #%d\n", frame)
+	put := func(prefix string, n int, suffix string) {
+		out = append(out, prefix...)
+		out = strconv.AppendInt(out, int64(n), 10)
+		out = append(out, suffix...)
+	}
+	put(".text\n.p2align 2\n.globl _aevix_forge_entry\n_aevix_forge_entry:\n\tsub sp, sp, #", frame, "\n")
 	for i, v := range p.Values {
 		switch v.Op {
 		case Arg:
-			fmt.Fprintf(&out, "\tmov x9, x%d\n", v.Imm)
+			put("\tmov x9, x", int(v.Imm), "\n")
 		case Const:
 			value := uint64(v.Imm)
-			fmt.Fprintf(&out, "\tmovz x9, #%d\n", uint16(value))
+			put("\tmovz x9, #", int(uint16(value)), "\n")
 			for shift := 16; shift < 64; shift += 16 {
 				if part := uint16(value >> shift); part != 0 {
-					fmt.Fprintf(&out, "\tmovk x9, #%d, lsl #%d\n", part, shift)
+					put("\tmovk x9, #", int(part), ", lsl #")
+					put("", shift, "\n")
 				}
 			}
 		case Add, Sub, Mul:
-			fmt.Fprintf(&out, "\tldr x9, [sp, #%d]\n\tldr x10, [sp, #%d]\n", 8*v.A, 8*v.B)
-			mnemonic := "add"
-			if v.Op == Sub {
-				mnemonic = "sub"
-			} else if v.Op == Mul {
-				mnemonic = "mul"
+			put("\tldr x9, [sp, #", 8*v.A, "]\n")
+			put("\tldr x10, [sp, #", 8*v.B, "]\n")
+			switch v.Op {
+			case Add:
+				out = append(out, "\tadd x9, x9, x10\n"...)
+			case Sub:
+				out = append(out, "\tsub x9, x9, x10\n"...)
+			case Mul:
+				out = append(out, "\tmul x9, x9, x10\n"...)
 			}
-			fmt.Fprintf(&out, "\t%s x9, x9, x10\n", mnemonic)
 		}
-		fmt.Fprintf(&out, "\tstr x9, [sp, #%d]\n", 8*i)
+		put("\tstr x9, [sp, #", 8*i, "]\n")
 	}
-	fmt.Fprintf(&out, "\tldr x0, [sp, #%d]\n\tadd sp, sp, #%d\n\tret\n.subsections_via_symbols\n", 8*p.Result, frame)
-	_, err := io.WriteString(w, out.String())
+	put("\tldr x0, [sp, #", 8*p.Result, "]\n")
+	put("\tadd sp, sp, #", frame, "\n\tret\n.subsections_via_symbols\n")
+	n, err := w.Write(out)
+	if err == nil && n != len(out) {
+		return io.ErrShortWrite
+	}
 	return err
 }
