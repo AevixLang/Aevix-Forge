@@ -74,16 +74,9 @@ func emitDarwinModule(w io.Writer, m Module) error {
 // forbids pointer values outside direct call ref operands, so excluding all
 // cells addressed by calls is enough to preserve aliasing.
 func darwinCellRegisters(f Flow) (regs [64]int, count int) {
-	var addressed [64]bool
+	addressed := flowAddressedCells(f)
 	var uses [64]int
 	for _, b := range f.Blocks {
-		for _, call := range b.Calls {
-			for _, ref := range call.Refs {
-				if !ref.Incoming {
-					addressed[ref.Index] = true
-				}
-			}
-		}
 		for _, ref := range b.Memory {
 			if !ref.Incoming {
 				uses[ref.Index]++
@@ -129,6 +122,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	epochBase := frameSlots
 	frameSlots += f.Epochs
 	cellRegs, savedRegs := darwinCellRegisters(f)
+	literalCells := flowLiteralCells(f)
 	savedBase := frameSlots
 	frameSlots += savedRegs
 	frame := (frameSlots*8 + 15) &^ 15
@@ -186,6 +180,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		}
 	}
 	for i, b := range f.Blocks {
+		var literals [256]flowLiteral
 		put("Lforge_block_%d_%d:\n", index, i)
 		for j, v := range b.Values {
 			switch v.Op {
@@ -294,6 +289,12 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			}
 			if v.Op == LoadCell || v.Op == StoreCell {
 				ref := b.Memory[j]
+				if v.Op == LoadCell && !ref.Incoming {
+					lit := literalCells[ref.Index]
+					if lit.known && (i != 0 || j > lit.store) {
+						literals[b.Params+j] = lit
+					}
+				}
 				if !ref.Incoming && cellRegs[ref.Index] != 0 {
 					reg := cellRegs[ref.Index]
 					if v.Op == LoadCell {
@@ -314,6 +315,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				continue
 			}
 			if v.Op == Const {
+				literals[b.Params+j] = flowLiteral{value: v.Imm, known: true}
 				val := uint64(v.Imm)
 				put("\tmovz x9, #%d\n", uint16(val))
 				for shift := 16; shift < 64; shift += 16 {
@@ -332,12 +334,15 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				case Mul:
 					put("\tmul x9, x9, x10\n")
 				case SDiv, SRem:
-					label := fmt.Sprintf("Lforge_arith_%d_%d_%d", index, i, j)
-					// Do not inherit ARM's defined zero/overflow result: Aevix must fail.
-					put("\tcbz x10, %s_zero\n\tcmn x10, #1\n\tb.ne %s_ok\n", label, label)
-					put("\tmovz x11, #32768, lsl #48\n\tcmp x9, x11\n\tb.ne %s_ok\n", label)
-					put("\tmov w0, #1\n\tb %s_fail\n%s_zero:\n\tmov w0, #0\n", label, label)
-					put("%s_fail:\n\tbl ___aevix_invalid_integer_arithmetic\n\tbrk #0\n%s_ok:\n", label, label)
+					divisor := literals[v.B]
+					if !divisor.known || divisor.value == 0 || divisor.value == -1 {
+						label := fmt.Sprintf("Lforge_arith_%d_%d_%d", index, i, j)
+						// Do not inherit ARM's defined zero/overflow result: Aevix must fail.
+						put("\tcbz x10, %s_zero\n\tcmn x10, #1\n\tb.ne %s_ok\n", label, label)
+						put("\tmovz x11, #32768, lsl #48\n\tcmp x9, x11\n\tb.ne %s_ok\n", label)
+						put("\tmov w0, #1\n\tb %s_fail\n%s_zero:\n\tmov w0, #0\n", label, label)
+						put("%s_fail:\n\tbl ___aevix_invalid_integer_arithmetic\n\tbrk #0\n%s_ok:\n", label, label)
+					}
 					if v.Op == SDiv {
 						put("\tsdiv x9, x9, x10\n")
 					} else {
