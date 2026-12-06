@@ -65,7 +65,11 @@ then `xcrun clang -arch arm64 report.s -o report && ./report`. The bridge
 generates `main` directly and macOS links it without a handwritten C
 harness. Top-level scalar statements and `print` of the supported i64 and bool
 expressions and string literals are available in this mode. Literal text is
-UTF-8 data, never a format string; dynamic strings are not implemented. This is still not project mode:
+UTF-8 data, never a format string. String locals in the entry may select or
+copy literal-backed values at run time, with `==`, `!=`, `to_i64(len(s))`
+(byte length) and `print`. Their handles refer only to an immutable interned
+table, not to an escaping pointer. Allocation/concatenation, function
+string ABI, indexing and string `ref` remain unsupported. This is still not project mode:
 imports, arbitrary print types, files, native link configuration and the
 package toolchain are outside the subset. Link matching Aevix runtime.o for
 checked division/remainder.

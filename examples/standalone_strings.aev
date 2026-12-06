@@ -1,0 +1,20 @@
+let count: i64 = 3;
+let zero: i64 = 0;
+let one: i64 = 1;
+let two: i64 = 2;
+let label: string = "";
+let last: string = "unset";
+while (count > zero) {
+    if (count == two) {
+        label = "Привет 二%";
+    } else {
+        label = "ok";
+    }
+    last = label;
+    let size: i64 = to_i64(len(last));
+    print last, size, last == label, last != "ok";
+    count -= one;
+}
+print label == "ok", last;
+let empty: string = "";
+print empty, to_i64(len(empty)), empty == last;

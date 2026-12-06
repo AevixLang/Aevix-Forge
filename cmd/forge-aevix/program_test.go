@@ -16,6 +16,10 @@ func TestStandaloneScalarProgram(t *testing.T) {
 	t.Run("text-and-bool", func(t *testing.T) {
 		checkStandalone(t, "standalone_labels.aev", "report 100%: 20 ready true\nquote \"ok\"\tutf8: \u041f\u0440\u0438\u0432\u0435\u0442 \u4e8c false \nescape\nline false report 100%:\n")
 	})
+
+	t.Run("string-variables", func(t *testing.T) {
+		checkStandalone(t, "standalone_strings.aev", "ok 2 true false\n\u041f\u0440\u0438\u0432\u0435\u0442 \u4e8c% 17 true true\nok 2 true false\ntrue ok\n 0 false\n")
+	})
 }
 
 func checkStandalone(t *testing.T, example, expected string) {

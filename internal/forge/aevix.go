@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -159,6 +158,9 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cel
 		names = append(names, id)
 	}
 	l := aevLower{symbols: symbols, decls: decls, cellMode: cellMode, program: program}
+	if program {
+		l.flow.Texts = []string{""}
+	}
 	entry, err := l.newBlock(names, nil)
 	if err != nil {
 		return Flow{}, err
@@ -316,6 +318,21 @@ func (l *aevLower) assignedValue(c *aevCursor, data json.RawMessage) (int, error
 func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
 	if n == nil || n.Type != "CmpOp" {
 		return 0, false, fmt.Errorf("unsupported Aevix condition: expected a signed i64 comparison")
+	}
+	if l.isTextExpr(c, n.Left) || l.isTextExpr(c, n.Right) {
+		if n.Op != "==" && n.Op != "!=" {
+			return 0, false, fmt.Errorf("unsupported string comparison")
+		}
+		a, err := l.textOperand(c, n.Left)
+		if err != nil {
+			return 0, false, err
+		}
+		b, err := l.textOperand(c, n.Right)
+		if err != nil {
+			return 0, false, err
+		}
+		v, err := l.append(c, Inst{Op: EqText, A: a, B: b})
+		return v, n.Op == "!=", err
 	}
 	a, err := l.expr(c, n.Left, 0)
 	if err != nil {
@@ -477,6 +494,23 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			name := s.name()
 			_, shadow := c.values[name]
 			_, cellShadow := c.cells[name]
+			if s.VarType == "string" {
+				if name == "" || shadow || cellShadow {
+					return nil, fmt.Errorf("unsupported string local declaration")
+				}
+				slot, err := l.newTextCell()
+				if err != nil {
+					return nil, err
+				}
+				if err := l.assignText(c, slot, s.Value); err != nil {
+					return nil, err
+				}
+				if c.cells == nil {
+					c.cells = make(map[string]CellRef)
+				}
+				c.cells[name] = CellRef{Index: slot}
+				continue
+			}
 			if s.VarType == "bool" {
 				if name == "" || shadow || cellShadow || l.flow.Cells >= 64 {
 					return nil, fmt.Errorf("unsupported bool local declaration")
@@ -520,6 +554,15 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			ref, addressable := c.cells[name]
 			if !ok && !addressable {
 				return nil, fmt.Errorf("unsupported assignment to %q", name)
+			}
+			if addressable && l.isText(ref) {
+				if s.Op != "=" {
+					return nil, fmt.Errorf("unsupported string assignment operator")
+				}
+				if err := l.assignText(c, ref.Index, s.Value); err != nil {
+					return nil, err
+				}
+				continue
 			}
 			if addressable && l.isBool(ref) {
 				if s.Op != "=" {
@@ -690,22 +733,110 @@ func (l *aevLower) lowerLoop(c *aevCursor, s aevNode, depth int) (*aevCursor, er
 	return exit, nil
 }
 
-func (l *aevLower) printText(c *aevCursor, text string) error {
-	// Aevix uses printf precision with a string, which stops at its first NUL.
-	text, _, _ = strings.Cut(text, "\x00")
+func (l *aevLower) internText(text string) (int, error) {
 	for i, old := range l.flow.Texts {
 		if old == text {
-			_, err := l.append(c, Inst{Op: PrintText, Imm: int64(i)})
-			return err
+			return i, nil
 		}
 	}
 	if len(l.flow.Texts) >= 64 {
-		return fmt.Errorf("program text table limit reached")
+		return 0, fmt.Errorf("program text table limit reached")
 	}
 	i := len(l.flow.Texts)
 	l.flow.Texts = append(l.flow.Texts, text)
-	_, err := l.append(c, Inst{Op: PrintText, Imm: int64(i)})
+	return i, nil
+}
+
+func (l *aevLower) printText(c *aevCursor, text string) error {
+	i, err := l.internText(text)
+	if err != nil {
+		return err
+	}
+	_, err = l.append(c, Inst{Op: PrintText, Imm: int64(i)})
 	return err
+}
+
+func (l *aevLower) isText(ref CellRef) bool {
+	return !ref.Incoming && l.flow.TextCells&(uint64(1)<<ref.Index) != 0
+}
+
+func (l *aevLower) newTextCell() (int, error) {
+	if !l.program {
+		return 0, fmt.Errorf("string values currently require program entry")
+	}
+	if l.flow.Cells >= 64 {
+		return 0, fmt.Errorf("addressable slot limit reached")
+	}
+	i := l.flow.Cells
+	l.flow.Cells++
+	l.flow.TextCells |= uint64(1) << i
+	return i, nil
+}
+
+func (l *aevLower) isTextExpr(c *aevCursor, n *aevNode) bool {
+	if n == nil {
+		return false
+	}
+	if n.Type == "String" {
+		return true
+	}
+	if n.Type != "Variable" {
+		return false
+	}
+	var name string
+	if json.Unmarshal(n.Value, &name) != nil {
+		return false
+	}
+	ref, ok := c.cells[name]
+	return ok && l.isText(ref)
+}
+
+func (l *aevLower) setText(c *aevCursor, slot int, n *aevNode) error {
+	if n == nil || !l.isTextExpr(c, n) {
+		return fmt.Errorf("unsupported string expression: expected a literal or variable")
+	}
+	if n.Type == "String" {
+		var value string
+		if err := json.Unmarshal(n.Value, &value); err != nil {
+			return fmt.Errorf("invalid string literal")
+		}
+		literal, err := l.internText(value)
+		if err != nil {
+			return err
+		}
+		_, err = l.append(c, Inst{Op: SetText, A: slot, Imm: int64(literal)})
+		return err
+	}
+	operand, err := l.textOperand(c, n)
+	if err != nil {
+		return err
+	}
+	_, err = l.append(c, Inst{Op: CopyText, A: slot, B: operand})
+	return err
+}
+
+func (l *aevLower) assignText(c *aevCursor, slot int, data json.RawMessage) error {
+	var n aevNode
+	if err := json.Unmarshal(data, &n); err != nil {
+		return fmt.Errorf("expected a string expression")
+	}
+	return l.setText(c, slot, &n)
+}
+
+func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
+	if n != nil && n.Type == "Variable" && l.isTextExpr(c, n) {
+		var name string
+		_ = json.Unmarshal(n.Value, &name)
+		return c.cells[name].Index, nil
+	}
+	if n == nil || n.Type != "String" {
+		return 0, fmt.Errorf("expected a string literal or variable")
+	}
+	i, err := l.newTextCell()
+	if err != nil {
+		return 0, err
+	}
+	return i, l.setText(c, i, n)
 }
 
 func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
@@ -723,6 +854,10 @@ func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
 		var name string
 		if json.Unmarshal(n.Value, &name) == nil {
 			if ref, ok := c.cells[name]; ok {
+				if l.isText(ref) {
+					_, err := l.append(c, Inst{Op: PrintTextCell, A: ref.Index})
+					return c, err
+				}
 				isBool = l.isBool(ref)
 			}
 		}
@@ -772,8 +907,8 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 			return 0, fmt.Errorf("invalid variable")
 		}
 		if ref, ok := c.cells[id]; ok {
-			if l.isBool(ref) {
-				return 0, fmt.Errorf("bool variable is not an i64 expression")
+			if l.isBool(ref) || l.isText(ref) {
+				return 0, fmt.Errorf("non-integer variable is not an i64 expression")
 			}
 			return l.memory(c, LoadCell, ref, 0)
 		}
@@ -781,6 +916,16 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 			return v, nil
 		}
 		return 0, fmt.Errorf("unsupported variable %q", id)
+	}
+	if n.Type == "Call" && n.Callee == "to_i64" && len(n.Args) == 1 && len(n.RefArgs) == 0 {
+		lenCall := &n.Args[0]
+		if lenCall.Type == "Call" && lenCall.Callee == "len" && len(lenCall.Args) == 1 && len(lenCall.RefArgs) == 0 && l.isTextExpr(c, &lenCall.Args[0]) {
+			slot, err := l.textOperand(c, &lenCall.Args[0])
+			if err != nil {
+				return 0, err
+			}
+			return l.append(c, Inst{Op: LenText, A: slot})
+		}
 	}
 	if n.Type == "Call" {
 		callee, ok := l.symbols[n.Callee]
@@ -803,7 +948,7 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 					return 0, fmt.Errorf("ref argument requires an addressable i64 variable")
 				}
 				ref, ok := c.cells[name]
-				if !ok || l.isBool(ref) {
+				if !ok || l.isBool(ref) || l.isText(ref) {
 					return 0, fmt.Errorf("ref argument is not an addressable i64")
 				}
 				if refs == nil {
