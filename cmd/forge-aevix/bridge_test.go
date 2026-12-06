@@ -79,7 +79,7 @@ func TestAevixBridgeDifferential(t *testing.T) {
 	for kind, body := range map[string]string{
 		"unsupported": "func choose(a: i64, b: i64): i64 { return a / b; }",
 		"sema":        "func choose(a: i64, b: i64): i64 { return unknown; }",
-		"ref":         "func choose(ref a: i64, b: i64): i64 { return b; }",
+		"ref":         "func choose(a: ref i64, b: i64): i64 { return b; }",
 	} {
 		t.Run(kind, func(t *testing.T) {
 			var out bytes.Buffer
@@ -88,6 +88,9 @@ func TestAevixBridgeDifferential(t *testing.T) {
 				t.Fatalf("must fail without emitting: %v", err)
 			}
 			if kind == "sema" && !strings.Contains(err.Error(), "native sema") {
+				t.Fatalf("wrong failing phase: %v", err)
+			}
+			if kind == "ref" && !strings.Contains(err.Error(), "unsupported Aevix parameter") {
 				t.Fatalf("wrong failing phase: %v", err)
 			}
 			if kind == "unsupported" && !strings.Contains(err.Error(), "unsupported Aevix expression") {
