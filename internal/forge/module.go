@@ -20,6 +20,7 @@ type CellRef struct {
 type callSig struct {
 	arity int
 	refs  uint8
+	void  bool
 }
 
 type Module struct {
@@ -33,8 +34,8 @@ func (m Module) Verify() error {
 		return fmt.Errorf("expected 1 to 32 functions with a valid module entry")
 	}
 	var signatures [32]callSig
-	if m.Functions[m.Entry].RefMask != 0 {
-		return fmt.Errorf("exported entry cannot currently take references")
+	if m.Functions[m.Entry].Void || m.Functions[m.Entry].RefMask != 0 {
+		return fmt.Errorf("exported entry must return a word and cannot take references")
 	}
 	for i, f := range m.Functions {
 		if len(f.Blocks) == 0 || f.Blocks[0].Params < 0 || f.Blocks[0].Params > 8 {
@@ -47,10 +48,13 @@ func (m Module) Verify() error {
 		if m.Program && i == m.Entry && arity != 0 {
 			return fmt.Errorf("program entry must take no arguments")
 		}
-		signatures[i] = callSig{arity, f.RefMask}
+		signatures[i] = callSig{arity, f.RefMask, f.Void}
 	}
 	for i, f := range m.Functions {
-		if err := f.verify(signatures[:len(m.Functions)], m.Program && i == m.Entry); err != nil {
+		if i != m.Entry && (len(f.Texts) != 0 || f.TextCells != 0) {
+			return fmt.Errorf("function %d: string table is entry-only", i)
+		}
+		if err := f.verify(signatures[:len(m.Functions)], m.Program); err != nil {
 			return fmt.Errorf("function %d: %w", i, err)
 		}
 	}

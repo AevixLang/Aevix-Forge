@@ -40,3 +40,22 @@ func TestModuleVerifyCalls(t *testing.T) {
 		})
 	}
 }
+
+func TestVoidModuleReturns(t *testing.T) {
+	m := callFixture()
+	m.Functions[0].Blocks[0].End.Value = 0
+	m.Functions[1].Void = true
+	m.Functions[1].Blocks[0].End.Value = -1
+	if err := m.Verify(); err != nil {
+		t.Fatal(err)
+	}
+	m.Functions[0].Blocks[0].End.Value = 1
+	if err := m.Verify(); err == nil {
+		t.Fatal("void result used as a value")
+	}
+	m.Functions[0].Blocks[0].End.Value = 0
+	m.Functions[1].Blocks[0].End.Value = 0
+	if err := m.Verify(); err == nil {
+		t.Fatal("void procedure returned a value")
+	}
+}

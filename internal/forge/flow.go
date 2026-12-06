@@ -54,6 +54,7 @@ type Block struct {
 	End    Term
 }
 type Flow struct {
+	Void       bool
 	Texts      []string // interned UTF-8 bytes; program entry only
 	TextCells  uint64
 	Epochs     int         // syntactic epoch sites, numbered from one
@@ -67,8 +68,8 @@ type Flow struct {
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
 func (f Flow) Verify() error {
-	if f.RefMask != 0 {
-		return fmt.Errorf("standalone flow cannot take reference parameters")
+	if f.Void || f.RefMask != 0 {
+		return fmt.Errorf("standalone flow requires word return and by-value parameters")
 	}
 	return f.verify(nil, false)
 }
@@ -219,6 +220,9 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if refs != len(target.Refs) {
 					return fmt.Errorf("block %d value %d: extraneous reference argument", i, here)
 				}
+				if sig.void {
+					kinds[here] = unavailable
+				}
 				callCount++
 			case Add, Sub, Mul, Eq, Ult, Slt, SDiv, SRem:
 				if !isWord(v.A, here) || !isWord(v.B, here) {
@@ -259,7 +263,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		t := b.End
 		switch t.Op {
 		case Ret:
-			if !value(t.Value, false) {
+			if f.Void {
+				if t.Value != -1 {
+					return fmt.Errorf("block %d: void return cannot carry a value", i)
+				}
+			} else if !value(t.Value, false) {
 				return fmt.Errorf("block %d: ret requires a word", i)
 			}
 		case Jump:

@@ -34,7 +34,7 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	fmt.Fprintf(&out, ".globl %s\n", entryName)
 
 	for i, f := range m.Functions {
-		emitDarwinFunction(&out, f, i, m.Entry, entryName)
+		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions)
 	}
 	if m.Program {
 		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_print_i64:\n.asciz \"%lld\"\nLforge_print_str:\n.asciz \"%s\"\nLforge_print_span:\n.asciz \"%.*s\"\n")
@@ -70,7 +70,7 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	return err
 }
 
-func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string) {
+func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow) {
 	nonLeaf := false
 	slots := 0
 	for _, b := range f.Blocks {
@@ -242,7 +242,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					}
 				}
 				put("\tbl Lforge_function_%d\n", call.Callee)
-				store(0, b.Params+j)
+				if !functions[call.Callee].Void {
+					store(0, b.Params+j)
+				}
 				continue
 			}
 			if v.Op == LoadCell || v.Op == StoreCell {
@@ -300,7 +302,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		}
 		switch b.End.Op {
 		case Ret:
-			load(0, b.End.Value)
+			if !f.Void {
+				load(0, b.End.Value)
+			}
 			if frame != 0 {
 				put("\tadd sp, sp, #%d\n", frame)
 			}
