@@ -30,6 +30,10 @@ func TestStandaloneScalarProgram(t *testing.T) {
 	t.Run("concat-arena-boundary", func(t *testing.T) {
 		checkStandalone(t, "arena_concat_stress.aev", "96000 64 true true\n")
 	})
+
+	t.Run("epoch-cleanup", func(t *testing.T) {
+		checkStandalone(t, "epoch_cleanup.aev", "rootok\n40012 root 1 0 3\n")
+	})
 }
 
 func checkStandalone(t *testing.T, example, expected string) {

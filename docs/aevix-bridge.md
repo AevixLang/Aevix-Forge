@@ -103,3 +103,14 @@ ordinary sibling paths, nested paths and `lib.aev` module directories.
 It rejects missing modules, cycles, symlinks, parent or absolute paths,
 and `std:` / package imports; it does not search the caller's environment
 or project `lib/` fallback. This is a safe subset, not package support.
+
+## Epoch cleanup
+
+Forge can open nested `epoch` blocks and use the native Aevix checkpoints
+on normal fall-through, scalar return, and loop transfers. It verifies
+that active checkpoint stacks agree at CFG joins and rejects copies of
+epoch-owned strings into longer-lived cells. Direct literal assignment
+does not allocate in the epoch. Temporary string slots are reset on reentry.
+The reference stress program crosses 5,000 loop iterations and checks nested
+epoch cleanup on continue, break, return and normal exits. General epoch
+arrays, string ABI and defer are not part of this slice.

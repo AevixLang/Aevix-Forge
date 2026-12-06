@@ -1,0 +1,46 @@
+func eval(n: i64, zero: i64, one: i64): i64 {
+    epoch {
+        if (n == zero) {
+            return one;
+        }
+        epoch {
+            if (n > one) {
+                return n + one;
+            }
+        }
+    }
+    return zero;
+}
+let zero: i64 = 0;
+let one: i64 = 1;
+let two: i64 = 2;
+let limit: i64 = 5000;
+let total: i64 = 0;
+let root: string = "root";
+for (let i: i64 = 0; i < limit; i += one) {
+    epoch {
+        let local: string = root + "二";
+        epoch {
+            let deeper: string = local + "!";
+            total += to_i64(len(deeper));
+            continue;
+        }
+    }
+}
+while (total > zero) {
+    epoch {
+        let part: string = root + "!";
+        total += to_i64(len(part));
+        break;
+    }
+}
+epoch {
+    let extra: string = root + "ok";
+    total += to_i64(len(extra));
+    while (total > zero) {
+        total += one;
+        break;
+    }
+    print extra;
+}
+print total, root, eval(zero, zero, one), eval(one, zero, one), eval(two, zero, one);
