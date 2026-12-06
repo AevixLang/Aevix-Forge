@@ -18,6 +18,8 @@ go test ./...
 
 ## Откуда берём идеи
 
+[Полный каталог и решения для Forge](docs/README.md), включая протокол сравнения скорости и качества кода.
+
 - [LLVM IR](https://llvm.org/docs/LangRef.html): строгая типизация и явные SSA-инварианты. Не переносим LLVM IR целиком.
 - [Cranelift IR](https://github.com/bytecodealliance/wasmtime/blob/main/cranelift/docs/ir.md): явная проверка IR перед генерацией и простое представление низкоуровневых операций.
 - [QBE IL](https://c9x.me/compile/doc/il.html): маленький набор операций с чётким назначением.
