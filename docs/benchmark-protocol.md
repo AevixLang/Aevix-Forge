@@ -22,3 +22,15 @@
 - Сначала gate корректности: IR verifier, раздельный oracle, дифференциальные входы, ловушки/порядок эффектов, несовместимый input должен отвергаться или маршрутизироваться в LLVM только в согласованном режиме. Падение корректности блокирует выпуск.
 - Осмысленная **предварительная** цель на согласованных нагрузках: ≥20% ниже медианный cold backend wall против LLVM O2, при этом медианный runtime не хуже чем на 3%, ни одна репрезентативная нагрузка не хуже на 5% за пределами шума. Код ≤110% прежнего размера и peak RSS сборки ≤ прежнего +10%, если нет отдельно согласованного выигрыша. Это бюджеты для эксперимента, не результаты и не универсальные пороги. Для утверждения «и быстрее, и лучше» нужны значимое уменьшение времени сборки **и** ускорение выполнения на тех же программах при одинаковом выводе.
 - В отчёте отмечать случаи, где LLVM уже сделал то же самое. Стабильная базовая сборка не меняет backend по умолчанию, пока критичные примеры не поддержаны и замеры не подтверждены на macOS ARM64 и Linux x86-64.
+
+## Reproducible Forge / LLVM / C scalar baseline
+
+`python3 benchmarks/compare_scalar.py --reference /absolute/path/to/built/aevix`
+builds matched programs with Forge, release Aevix/LLVM, and C at `-O2`.
+The same checked recurrence and iteration count are used; products stay
+within signed i64. It verifies exact program stdout before and during timed
+runs, alternates randomized execution order and reports CPU and wall time
+separately, along with a single cold compile sample and executable sizes.
+Use `--cc` to compare another suitable host compiler. One scalar workload
+identifies opportunities; it cannot establish that Forge or Aevix generally
+beats LLVM or C.
