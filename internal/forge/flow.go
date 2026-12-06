@@ -17,6 +17,11 @@ const (
 	SRem
 	PrintWord
 	PrintText
+	PrintTextCell
+	SetText
+	CopyText
+	LenText
+	EqText
 	PrintSpace
 	PrintLine
 )
@@ -46,10 +51,11 @@ type Block struct {
 	End    Term
 }
 type Flow struct {
-	Texts   []string // indexed by PrintText; program entry only
-	Blocks  []Block
-	Cells   int
-	RefMask uint8
+	Texts     []string // interned UTF-8 bytes; program entry only
+	TextCells uint64
+	Blocks    []Block
+	Cells     int
+	RefMask   uint8
 }
 
 // Verify uses block-local SSA namespaces. A reference can only see a block's
@@ -72,8 +78,16 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if len(f.Texts) > 64 || (!allowPrint && len(f.Texts) != 0) {
 		return fmt.Errorf("invalid program text table")
 	}
+	if f.TextCells>>f.Cells != 0 || (f.TextCells != 0 && (len(f.Texts) == 0 || f.Texts[0] != "")) {
+		return fmt.Errorf("invalid text cell declaration or missing empty string")
+	}
+	unique := make(map[string]bool, len(f.Texts))
 	textBytes := 0
 	for _, str := range f.Texts {
+		if unique[str] {
+			return fmt.Errorf("duplicate program string; handles must be canonical")
+		}
+		unique[str] = true
 		if len(str) > 64<<10 {
 			return fmt.Errorf("program string exceeds size limit")
 		}
@@ -82,11 +96,12 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			return fmt.Errorf("program text table exceeds byte limit")
 		}
 	}
+	textCell := func(i int) bool { return i >= 0 && i < f.Cells && f.TextCells&(uint64(1)<<i) != 0 }
 	cellOK := func(ref CellRef) bool {
 		if ref.Incoming {
 			return ref.Index >= 0 && ref.Index < 8 && f.RefMask&(1<<ref.Index) != 0
 		}
-		return ref.Index >= 0 && ref.Index < f.Cells
+		return ref.Index >= 0 && ref.Index < f.Cells && !textCell(ref.Index)
 	}
 	total := 0
 	for i, b := range f.Blocks {
@@ -117,6 +132,27 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("block %d value %d: invalid text reference", i, here)
 				}
 				kinds[here] = unavailable
+			case SetText:
+				if !textCell(v.A) || v.Imm < 0 || v.Imm >= int64(len(f.Texts)) {
+					return fmt.Errorf("block %d value %d: invalid string assignment", i, here)
+				}
+				kinds[here] = unavailable
+			case CopyText, EqText:
+				if !textCell(v.A) || !textCell(v.B) {
+					return fmt.Errorf("block %d value %d: expected two string cells", i, here)
+				}
+				if v.Op == EqText {
+					kinds[here] = condition
+				} else {
+					kinds[here] = unavailable
+				}
+			case LenText, PrintTextCell:
+				if !textCell(v.A) {
+					return fmt.Errorf("block %d value %d: expected a string cell", i, here)
+				}
+				if v.Op == PrintTextCell {
+					kinds[here] = unavailable
+				}
 			case PrintWord, PrintSpace, PrintLine:
 				if !allowPrint || (v.Op == PrintWord && !isWord(v.A, here)) {
 					return fmt.Errorf("block %d value %d: invalid program output operation", i, here)

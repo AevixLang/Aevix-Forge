@@ -38,7 +38,13 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	}
 	if m.Program {
 		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_print_i64:\n.asciz \"%lld\"\nLforge_print_str:\n.asciz \"%s\"\n")
-		for i, t := range m.Functions[m.Entry].Texts {
+		text := m.Functions[m.Entry].Texts
+		out.WriteString(".section __TEXT,__const\n.p2align 2\nLforge_text_records:\n")
+		for i, t := range text {
+			fmt.Fprintf(&out, ".long Lforge_text_%d-Lforge_text_bytes, %d\n", i, len(t))
+		}
+		out.WriteString("Lforge_text_bytes:\n")
+		for i, t := range text {
 			fmt.Fprintf(&out, "Lforge_text_%d:\n", i)
 			for j := 0; j < len(t); j += 16 {
 				end := min(j+16, len(t))
@@ -75,7 +81,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == SDiv || v.Op == SRem || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == SDiv || v.Op == SRem || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	refBase := slots + f.Cells
@@ -135,10 +141,35 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				load(9, v.A)
 				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, Lforge_print_i64@PAGE\n\tadd x0, x0, Lforge_print_i64@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
 				continue
+			case SetText:
+				put("\tmov x9, #%d\n", v.Imm)
+				store(9, slots+v.A)
+				continue
+			case CopyText:
+				load(9, slots+v.B)
+				store(9, slots+v.A)
+				continue
+			case EqText:
+				load(9, slots+v.A)
+				load(10, slots+v.B)
+				put("\tcmp x9, x10\n\tcset x9, eq\n")
+				store(9, b.Params+j)
+				continue
+			case LenText, PrintTextCell:
+				load(9, slots+v.A)
+				put("\tadrp x11, Lforge_text_records@PAGE\n\tadd x11, x11, Lforge_text_records@PAGEOFF\n\tadd x11, x11, x9, lsl #3\n")
+				if v.Op == LenText {
+					put("\tldr w9, [x11, #4]\n")
+					store(9, b.Params+j)
+					continue
+				}
+				put("\tldrsw x12, [x11]\n\tadrp x9, Lforge_text_bytes@PAGE\n\tadd x9, x9, Lforge_text_bytes@PAGEOFF\n\tadd x9, x9, x12\n")
+				emitDarwinPrintString(out)
+				continue
 			case PrintText:
 				// The string is always data; embedded percent signs cannot become format directives.
 				put("\tadrp x9, Lforge_text_%d@PAGE\n\tadd x9, x9, Lforge_text_%d@PAGEOFF\n", v.Imm, v.Imm)
-				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, Lforge_print_str@PAGE\n\tadd x0, x0, Lforge_print_str@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
+				emitDarwinPrintString(out)
 				continue
 			case PrintSpace, PrintLine:
 				ch := 32
@@ -234,4 +265,8 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			edge(b.End.No)
 		}
 	}
+}
+
+func emitDarwinPrintString(out *strings.Builder) {
+	out.WriteString("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, Lforge_print_str@PAGE\n\tadd x0, x0, Lforge_print_str@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
 }
