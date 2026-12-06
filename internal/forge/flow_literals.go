@@ -46,3 +46,56 @@ func flowLiteralCells(f Flow) (cells [64]flowLiteral) {
 	}
 	return cells
 }
+
+func flowBlockLiterals(b Block, entry bool, cells [64]flowLiteral) (result [256]flowLiteral) {
+	for j, v := range b.Values {
+		switch v.Op {
+		case Const:
+			result[b.Params+j] = flowLiteral{value: v.Imm, known: true}
+		case LoadCell:
+			ref := b.Memory[j]
+			if !ref.Incoming {
+				lit := cells[ref.Index]
+				if lit.known && (!entry || j > lit.store) {
+					result[b.Params+j] = lit
+				}
+			}
+		}
+	}
+	return result
+}
+
+// Find one reciprocal that would otherwise be rematerialized on a CFG cycle.
+// One extra callee-saved register bounds pressure and entry/exit cost.
+func flowLoopReciprocal(f Flow, cells [64]flowLiteral) (uint64, bool) {
+	var reach [64]uint64
+	for i, b := range f.Blocks {
+		switch b.End.Op {
+		case Jump:
+			reach[i] = uint64(1) << b.End.Yes.To
+		case Branch:
+			reach[i] = uint64(1)<<b.End.Yes.To | uint64(1)<<b.End.No.To
+		}
+	}
+	for k := range f.Blocks {
+		for i := range f.Blocks {
+			if reach[i]&(uint64(1)<<k) != 0 {
+				reach[i] |= reach[k]
+			}
+		}
+	}
+	for i, b := range f.Blocks {
+		if reach[i]&(uint64(1)<<i) == 0 {
+			continue
+		}
+		literals := flowBlockLiterals(b, i == 0, cells)
+		for _, v := range b.Values {
+			if (v.Op == SDiv || v.Op == SRem) && literals[v.B].known {
+				if multiplier, _, ok := reciprocalI64(literals[v.B].value); ok {
+					return multiplier, true
+				}
+			}
+		}
+	}
+	return 0, false
+}

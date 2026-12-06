@@ -123,6 +123,12 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	frameSlots += f.Epochs
 	cellRegs, savedRegs := darwinCellRegisters(f)
 	literalCells := flowLiteralCells(f)
+	loopMultiplier, hoistReciprocal := flowLoopReciprocal(f, literalCells)
+	reciprocalReg := 0
+	if hoistReciprocal && savedRegs < 10 {
+		reciprocalReg = 19 + savedRegs
+		savedRegs++
+	}
 	savedBase := frameSlots
 	frameSlots += savedRegs
 	frame := (frameSlots*8 + 15) &^ 15
@@ -161,6 +167,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	for i := 0; i < savedRegs; i++ {
 		store(19+i, savedBase+i)
 	}
+	if reciprocalReg != 0 {
+		emitDarwinWord(out, reciprocalReg, loopMultiplier)
+	}
 	for i := 0; i < f.Blocks[0].Params; i++ {
 		if f.RefMask&(1<<i) != 0 {
 			store(i, refBase+i)
@@ -180,7 +189,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		}
 	}
 	for i, b := range f.Blocks {
-		var literals [256]flowLiteral
+		literals := flowBlockLiterals(b, i == 0, literalCells)
 		put("Lforge_block_%d_%d:\n", index, i)
 		for j, v := range b.Values {
 			switch v.Op {
@@ -289,12 +298,6 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			}
 			if v.Op == LoadCell || v.Op == StoreCell {
 				ref := b.Memory[j]
-				if v.Op == LoadCell && !ref.Incoming {
-					lit := literalCells[ref.Index]
-					if lit.known && (i != 0 || j > lit.store) {
-						literals[b.Params+j] = lit
-					}
-				}
 				if !ref.Incoming && cellRegs[ref.Index] != 0 {
 					reg := cellRegs[ref.Index]
 					if v.Op == LoadCell {
@@ -315,14 +318,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				continue
 			}
 			if v.Op == Const {
-				literals[b.Params+j] = flowLiteral{value: v.Imm, known: true}
-				val := uint64(v.Imm)
-				put("\tmovz x9, #%d\n", uint16(val))
-				for shift := 16; shift < 64; shift += 16 {
-					if part := uint16(val >> shift); part != 0 {
-						put("\tmovk x9, #%d, lsl #%d\n", part, shift)
-					}
-				}
+				emitDarwinWord(out, 9, uint64(v.Imm))
 			} else {
 				load(9, v.A)
 				load(10, v.B)
@@ -343,7 +339,26 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 						put("\tmov w0, #1\n\tb %s_fail\n%s_zero:\n\tmov w0, #0\n", label, label)
 						put("%s_fail:\n\tbl ___aevix_invalid_integer_arithmetic\n\tbrk #0\n%s_ok:\n", label, label)
 					}
-					if v.Op == SDiv {
+					if multiplier, shift, ok := reciprocalI64(divisor.value); divisor.known && ok {
+						// The unsigned reciprocal occupies all 64 bits. SMULH
+						// treats it as negative, so restore the omitted x * 2^64
+						// contribution before the shift. Finally round toward zero.
+						magicReg := reciprocalReg
+						if magicReg == 0 || multiplier != loopMultiplier {
+							magicReg = 12
+							emitDarwinWord(out, magicReg, multiplier)
+						}
+						put("\tsmulh x11, x9, x%d\n\tadd x11, x11, x9\n", magicReg)
+						if shift != 0 {
+							put("\tasr x11, x11, #%d\n", shift)
+						}
+						put("\tsub x11, x11, x9, asr #63\n")
+						if v.Op == SDiv {
+							put("\tmov x9, x11\n")
+						} else {
+							put("\tmsub x9, x11, x10, x9\n")
+						}
+					} else if v.Op == SDiv {
 						put("\tsdiv x9, x9, x10\n")
 					} else {
 						put("\tsdiv x11, x9, x10\n\tmsub x9, x11, x10, x9\n")
@@ -389,4 +404,13 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 
 func emitDarwinPrintString(out *strings.Builder) {
 	out.WriteString("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, Lforge_print_str@PAGE\n\tadd x0, x0, Lforge_print_str@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
+}
+
+func emitDarwinWord(out *strings.Builder, reg int, value uint64) {
+	fmt.Fprintf(out, "\tmovz x%d, #%d\n", reg, uint16(value))
+	for shift := 16; shift < 64; shift += 16 {
+		if part := uint16(value >> shift); part != 0 {
+			fmt.Fprintf(out, "\tmovk x%d, #%d, lsl #%d\n", reg, part, shift)
+		}
+	}
 }
