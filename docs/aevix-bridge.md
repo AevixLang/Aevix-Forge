@@ -71,8 +71,7 @@ copy literal-backed values at run time, with `==`, `!=`, `to_i64(len(s))`
 using the existing runtime allocator. Inside an explicit epoch, concatenation uses that epoch's checkpoint.
 Local string values carry a pointer and
 length, never an escaping raw pointer; previous assigned values keep their
-bytes. Dynamic print uses the exact byte length. Until epoch ownership and
-the string ABI is modeled, strings cannot cross function boundaries.
+bytes. Dynamic print uses the exact byte length. Until the string ABI is modeled, strings cannot cross function boundaries.
 String indexing and string `ref` remain unsupported. This is still not project mode:
 imports, arbitrary print types, files, native link configuration and the
 package toolchain are outside the subset. Link matching Aevix runtime.o for
@@ -113,5 +112,14 @@ that active checkpoint stacks agree at CFG joins and rejects copies of
 epoch-owned strings into longer-lived cells. Direct literal assignment
 does not allocate in the epoch. Temporary string slots are reset on reentry.
 The reference stress program crosses 5,000 loop iterations and checks nested
-epoch cleanup on continue, break, return and normal exits. General epoch
-arrays, string ABI and defer are not part of this slice.
+epoch cleanup on continue, break, return and normal exits. General epoch arrays and the string ABI are not part of this slice.
+
+## Deferred calls
+
+Internal void functions with by-value i64 parameters can be deferred.
+The bridge captures arguments when the statement executes and invokes
+calls in LIFO order when exiting their lexical block. It runs each
+frame's deferred calls before restoring that frame's epoch. Continue,
+break and return unwind only the frames they leave; a return expression
+is calculated before cleanup. Deferred ref arguments and file_close,
+along with bool and other parameter ABI types, remain unsupported.

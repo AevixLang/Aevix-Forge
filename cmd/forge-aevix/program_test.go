@@ -39,6 +39,10 @@ func TestStandaloneScalarProgram(t *testing.T) {
 	t.Run("epoch-strings", func(t *testing.T) {
 		checkStandalone(t, "epoch_strings.aev", "before!\u4e8c\nbefore! before!?\nstatic after\n")
 	})
+
+	t.Run("defer", func(t *testing.T) {
+		checkStandalone(t, "defer_cleanup.aev", "0\n1\n9\n1\n2\n3\n1\n0\n0\n11\n10\n9\n")
+	})
 }
 
 func checkStandalone(t *testing.T, example, expected string) {

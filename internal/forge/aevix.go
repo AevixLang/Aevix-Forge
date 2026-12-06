@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -20,6 +21,7 @@ type aevNode struct {
 	Value                  json.RawMessage
 	Left, Right, Condition *aevNode
 	Init, Step             *aevNode
+	Deferred               *aevNode `json:"call"`
 	Params, Body           []aevNode
 	ThenBody               []aevNode `json:"then_body"`
 	ElseBody               []aevNode `json:"else_body"`
@@ -66,7 +68,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 		decls = append(decls, fn)
 		id := fn.name()
 		_, duplicate := symbols[id]
-		if duplicate || fn.Type != "FuncDecl" || id == "" || fn.ReturnType != "i64" || len(fn.Params) > 8 || len(fn.Body) == 0 {
+		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && !fn.isVoid()) || len(fn.Params) > 8 || len(fn.Body) == 0 {
 			return Module{}, fmt.Errorf("unsupported Aevix function shape: expected a body and scalar i64 ABI")
 		}
 		symbols[id] = i
@@ -91,7 +93,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	}
 	m := Module{Entry: entry, Functions: make([]Flow, len(decls)), Program: program}
 	for i, fn := range decls {
-		flow, err := lowerAevixFunction(fn, symbols, decls, cellMode, program && i == entry)
+		flow, err := lowerAevixFunction(fn, symbols, decls, cellMode, program && i == entry, program)
 		if err != nil {
 			return Module{}, fmt.Errorf("%s: %w", fn.name(), err)
 		}
@@ -108,13 +110,25 @@ func (n aevNode) name() string {
 	return id
 }
 
+func (n aevNode) isVoid() bool { return n.ReturnType == "" || n.ReturnType == "void" }
+
+type capturedCall struct {
+	callee int
+	slots  []CellRef
+}
+type cleanupFrame struct {
+	epoch int
+	calls []capturedCall
+}
+
 type aevLower struct {
-	flow      Flow
-	symbols   map[string]int
-	decls     []aevNode
-	cellMode  bool
-	boolCells uint64
-	program   bool
+	flow       Flow
+	symbols    map[string]int
+	decls      []aevNode
+	cellMode   bool
+	boolCells  uint64
+	program    bool
+	allowPrint bool
 }
 type aevCursor struct {
 	block  int
@@ -122,6 +136,7 @@ type aevCursor struct {
 	values map[string]int
 	cells  map[string]CellRef
 	scopes []int
+	frames []cleanupFrame
 }
 type aevLoop struct {
 	header, exit     int
@@ -130,13 +145,14 @@ type aevLoop struct {
 	stepBlock        *aevCursor
 	cells            map[string]CellRef
 	scopes           []int
+	frames           []cleanupFrame
 }
 
 func (l *aevLower) continueLoop(c *aevCursor, loop *aevLoop) error {
 	target := loop.header
 	if loop.step != nil {
 		if loop.stepBlock == nil {
-			next, err := l.newBlock(loop.names, loop.cells, loop.scopes)
+			next, err := l.newBlock(loop.names, loop.cells, loop.scopes, loop.frames)
 			if err != nil {
 				return err
 			}
@@ -148,7 +164,7 @@ func (l *aevLower) continueLoop(c *aevCursor, loop *aevLoop) error {
 	return nil
 }
 
-func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cellMode, program bool) (Flow, error) {
+func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cellMode, program, allowPrint bool) (Flow, error) {
 	names := make([]string, 0, len(fn.Params))
 	seen := make(map[string]bool, len(fn.Params))
 	for _, p := range fn.Params {
@@ -159,11 +175,12 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cel
 		seen[id] = true
 		names = append(names, id)
 	}
-	l := aevLower{symbols: symbols, decls: decls, cellMode: cellMode, program: program}
+	l := aevLower{symbols: symbols, decls: decls, cellMode: cellMode, program: program, allowPrint: allowPrint}
+	l.flow.Void = !program && fn.isVoid()
 	if program {
 		l.flow.Texts = []string{""}
 	}
-	entry, err := l.newBlock(names, nil, nil)
+	entry, err := l.newBlock(names, nil, nil, nil)
 	if err != nil {
 		return Flow{}, err
 	}
@@ -179,11 +196,15 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cel
 		entry.names = nil
 		clear(entry.values)
 	}
-	end, err := l.statements(entry, fn.Body, nil, 0)
+	end, err := l.lexical(entry, fn.Body, nil, 0, 0)
 	if err != nil {
 		return Flow{}, err
 	}
 	if end != nil {
+		if l.flow.Void {
+			l.flow.Blocks[end.block].End = Term{Op: Ret, Value: -1}
+			return l.flow, nil
+		}
 		if !program {
 			return Flow{}, fmt.Errorf("unsupported function: an exit lacks a return")
 		}
@@ -196,11 +217,11 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cel
 	return l.flow, nil
 }
 
-func (l *aevLower) newBlock(names []string, cells map[string]CellRef, scopes []int) (*aevCursor, error) {
+func (l *aevLower) newBlock(names []string, cells map[string]CellRef, scopes []int, frames []cleanupFrame) (*aevCursor, error) {
 	if len(l.flow.Blocks) == 64 || len(names) > 8 {
 		return nil, fmt.Errorf("Aevix control-flow bridge limit reached")
 	}
-	c := &aevCursor{block: len(l.flow.Blocks), names: append([]string(nil), names...), values: make(map[string]int, len(names)), scopes: append([]int(nil), scopes...)}
+	c := &aevCursor{block: len(l.flow.Blocks), names: append([]string(nil), names...), values: make(map[string]int, len(names)), scopes: slices.Clone(scopes), frames: slices.Clone(frames)}
 	if l.cellMode || len(cells) > 0 {
 		c.cells = maps.Clone(cells)
 		if c.cells == nil {
@@ -259,15 +280,15 @@ func (l *aevLower) assignBool(c *aevCursor, ref CellRef, data json.RawMessage) (
 	if err := json.Unmarshal(data, &cond); err != nil {
 		return nil, fmt.Errorf("expected a bool expression")
 	}
-	yes, err := l.newBlock(c.names, c.cells, c.scopes)
+	yes, err := l.newBlock(c.names, c.cells, c.scopes, c.frames)
 	if err != nil {
 		return nil, err
 	}
-	no, err := l.newBlock(c.names, c.cells, c.scopes)
+	no, err := l.newBlock(c.names, c.cells, c.scopes, c.frames)
 	if err != nil {
 		return nil, err
 	}
-	join, err := l.newBlock(c.names, c.cells, c.scopes)
+	join, err := l.newBlock(c.names, c.cells, c.scopes, c.frames)
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +401,7 @@ func (l *aevLower) branchCondition(c *aevCursor, cond *aevNode, yes, no *aevCurs
 	var err error
 	switch cond.Type {
 	case "And", "Or":
-		rhs, e := l.newBlock(c.names, c.cells, c.scopes)
+		rhs, e := l.newBlock(c.names, c.cells, c.scopes, c.frames)
 		if e != nil {
 			return e
 		}
@@ -464,7 +485,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 		}
 		switch s.Type {
 		case "Print":
-			if !l.program || len(s.Args) == 0 {
+			if !l.allowPrint || len(s.Args) == 0 {
 				return nil, fmt.Errorf("unsupported print: need program entry and scalar args")
 			}
 			for i := range s.Args {
@@ -474,7 +495,16 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					}
 				}
 				var err error
-				c, err = l.printValue(c, &s.Args[i])
+				if l.program {
+					c, err = l.printValue(c, &s.Args[i])
+				} else {
+					// Internal procedures can print words, but do not own a text table.
+					var value int
+					value, err = l.expr(c, &s.Args[i], 0)
+					if err == nil {
+						_, err = l.append(c, Inst{Op: PrintWord, A: value})
+					}
+				}
 				if err != nil {
 					return nil, err
 				}
@@ -486,15 +516,27 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if l.program {
 				return nil, fmt.Errorf("explicit program return is not supported")
 			}
-			v, err := l.assignedValue(c, s.Value)
-			if err != nil {
-				return nil, err
+			v := -1
+			if l.flow.Void {
+				if len(s.Value) != 0 {
+					return nil, fmt.Errorf("void return cannot carry a value")
+				}
+			} else {
+				var err error
+				v, err = l.assignedValue(c, s.Value)
+				if err != nil {
+					return nil, err
+				}
 			}
 			if err := l.unwind(c, 0); err != nil {
 				return nil, err
 			}
 			l.flow.Blocks[c.block].End = Term{Op: Ret, Value: v}
 			c = nil
+		case "Defer":
+			if err := l.captureDefer(c, s.Deferred); err != nil {
+				return nil, err
+			}
 		case "Let":
 			name := s.name()
 			_, shadow := c.values[name]
@@ -620,22 +662,22 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			}
 		case "If":
 			names := c.names
-			yes, err := l.newBlock(names, c.cells, c.scopes)
+			yes, err := l.newBlock(names, c.cells, c.scopes, c.frames)
 			if err != nil {
 				return nil, err
 			}
-			no, err := l.newBlock(names, c.cells, c.scopes)
+			no, err := l.newBlock(names, c.cells, c.scopes, c.frames)
 			if err != nil {
 				return nil, err
 			}
 			if err := l.branch(c, s.Condition, yes, no); err != nil {
 				return nil, err
 			}
-			yes, err = l.statements(yes, s.ThenBody, loop, depth+1)
+			yes, err = l.lexical(yes, s.ThenBody, loop, depth+1, 0)
 			if err != nil {
 				return nil, err
 			}
-			no, err = l.statements(no, s.ElseBody, loop, depth+1)
+			no, err = l.lexical(no, s.ElseBody, loop, depth+1, 0)
 			if err != nil {
 				return nil, err
 			}
@@ -643,7 +685,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				c = nil
 				continue
 			}
-			join, err := l.newBlock(names, c.cells, c.scopes)
+			join, err := l.newBlock(names, c.cells, c.scopes, c.frames)
 			if err != nil {
 				return nil, err
 			}
@@ -670,7 +712,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if loop == nil {
 				return nil, fmt.Errorf("loop transfer outside loop")
 			}
-			if err := l.unwind(c, len(loop.scopes)); err != nil {
+			if err := l.unwind(c, len(loop.frames)); err != nil {
 				return nil, err
 			}
 			if s.Type == "Break" {
@@ -686,12 +728,86 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 	return c, nil
 }
 
-// A return evaluates its result first, then restores every scope it leaves.
-// A loop transfer restores precisely the epochs opened inside the target loop.
-func (l *aevLower) unwind(c *aevCursor, keep int) error {
-	for i := len(c.scopes) - 1; i >= keep; i-- {
-		if _, err := l.append(c, Inst{Op: EpochEnd, Imm: int64(c.scopes[i])}); err != nil {
+// A deferred argument is captured now in a private scalar frame slot; loads
+// on exits never re-evaluate the source expression or an aliased variable.
+func (l *aevLower) captureDefer(c *aevCursor, n *aevNode) error {
+	if n == nil || n.Type != "Call" || len(n.RefArgs) != 0 || len(c.frames) == 0 {
+		return fmt.Errorf("unsupported defer: expected a direct by-value void call")
+	}
+	callee, ok := l.symbols[n.Callee]
+	if !ok || !l.decls[callee].isVoid() || len(n.Args) != len(l.decls[callee].Params) {
+		return fmt.Errorf("unsupported defer target %q", n.Callee)
+	}
+	cap := capturedCall{callee: callee}
+	for i, arg := range n.Args {
+		p := l.decls[callee].Params[i]
+		if p.VarType != "i64" || p.IsRef || l.flow.Cells >= 64 {
+			return fmt.Errorf("defer requires supported by-value i64 arguments and free capture slots")
+		}
+		// Allow the same narrowly checked constant range as other i64 destinations.
+		raw, err := json.Marshal(arg)
+		if err != nil {
 			return err
+		}
+		v, err := l.assignedValue(c, raw)
+		if err != nil {
+			return err
+		}
+		slot := CellRef{Index: l.flow.Cells}
+		l.flow.Cells++
+		if _, err := l.memory(c, StoreCell, slot, v); err != nil {
+			return err
+		}
+		cap.slots = append(cap.slots, slot)
+	}
+	i := len(c.frames) - 1
+	c.frames[i].calls = append(slices.Clone(c.frames[i].calls), cap)
+	return nil
+}
+
+func (l *aevLower) lexical(c *aevCursor, body []aevNode, loop *aevLoop, depth, epoch int) (*aevCursor, error) {
+	keep := len(c.frames)
+	c.frames = append(c.frames, cleanupFrame{epoch: epoch})
+	tail, err := l.statements(c, body, loop, depth)
+	if err != nil || tail == nil {
+		return nil, err
+	}
+	if err := l.unwind(tail, keep); err != nil {
+		return nil, err
+	}
+	tail.frames = tail.frames[:keep]
+	return tail, nil
+}
+
+// Preserve interleaving: the deferred calls of a frame run before the
+// corresponding epoch is restored; inner frames complete before outer ones.
+func (l *aevLower) unwind(c *aevCursor, keep int) error {
+	for i := len(c.frames) - 1; i >= keep; i-- {
+		f := c.frames[i]
+		for j := len(f.calls) - 1; j >= 0; j-- {
+			action := f.calls[j]
+			argv := make([]int, len(action.slots))
+			for k, slot := range action.slots {
+				v, err := l.memory(c, LoadCell, slot, 0)
+				if err != nil {
+					return err
+				}
+				argv[k] = v
+			}
+			b := &l.flow.Blocks[c.block]
+			n := len(b.Values)
+			if _, err := l.append(c, Inst{Op: Call}); err != nil {
+				return err
+			}
+			if b.Calls == nil {
+				b.Calls = make(map[int]DirectCall)
+			}
+			b.Calls[n] = DirectCall{Callee: action.callee, Args: argv}
+		}
+		if f.epoch != 0 {
+			if _, err := l.append(c, Inst{Op: EpochEnd, Imm: int64(f.epoch)}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -703,7 +819,7 @@ func (l *aevLower) lowerEpoch(c *aevCursor, body []aevNode, loop *aevLoop, depth
 	}
 	l.flow.Epochs++
 	site := l.flow.Epochs
-	inside, err := l.newBlock(c.names, c.cells, c.scopes)
+	inside, err := l.newBlock(c.names, c.cells, c.scopes, c.frames)
 	if err != nil {
 		return nil, err
 	}
@@ -712,14 +828,12 @@ func (l *aevLower) lowerEpoch(c *aevCursor, body []aevNode, loop *aevLoop, depth
 		return nil, err
 	}
 	inside.scopes = append(inside.scopes, site)
-	tail, err := l.statements(inside, body, loop, depth+1)
+	tail, err := l.lexical(inside, body, loop, depth+1, site)
 	if err != nil || tail == nil {
 		return nil, err
 	}
-	if err := l.unwind(tail, len(c.scopes)); err != nil {
-		return nil, err
-	}
-	outside, err := l.newBlock(c.names, c.cells, c.scopes)
+
+	outside, err := l.newBlock(c.names, c.cells, c.scopes, c.frames)
 	if err != nil {
 		return nil, err
 	}
@@ -752,15 +866,15 @@ func (l *aevLower) lowerLoop(c *aevCursor, s aevNode, depth int) (*aevCursor, er
 		}
 	}
 	names := c.names
-	header, err := l.newBlock(names, c.cells, c.scopes)
+	header, err := l.newBlock(names, c.cells, c.scopes, c.frames)
 	if err != nil {
 		return nil, err
 	}
-	body, err := l.newBlock(names, c.cells, c.scopes)
+	body, err := l.newBlock(names, c.cells, c.scopes, c.frames)
 	if err != nil {
 		return nil, err
 	}
-	exit, err := l.newBlock(exitNames, exitCells, c.scopes)
+	exit, err := l.newBlock(exitNames, exitCells, c.scopes, c.frames)
 	if err != nil {
 		return nil, err
 	}
@@ -768,8 +882,8 @@ func (l *aevLower) lowerLoop(c *aevCursor, s aevNode, depth int) (*aevCursor, er
 	if err := l.branch(header, s.Condition, body, exit); err != nil {
 		return nil, err
 	}
-	loop := &aevLoop{header: header.block, exit: exit.block, names: names, exitNames: exitNames, step: s.Step, cells: c.cells, scopes: c.scopes}
-	tail, err := l.statements(body, s.Body, loop, depth+1)
+	loop := &aevLoop{header: header.block, exit: exit.block, names: names, exitNames: exitNames, step: s.Step, cells: c.cells, scopes: c.scopes, frames: c.frames}
+	tail, err := l.lexical(body, s.Body, loop, depth+1, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -970,15 +1084,15 @@ func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
 		_, err = l.append(c, Inst{Op: PrintWord, A: v})
 		return c, err
 	}
-	yes, err := l.newBlock(c.names, c.cells, c.scopes)
+	yes, err := l.newBlock(c.names, c.cells, c.scopes, c.frames)
 	if err != nil {
 		return nil, err
 	}
-	no, err := l.newBlock(c.names, c.cells, c.scopes)
+	no, err := l.newBlock(c.names, c.cells, c.scopes, c.frames)
 	if err != nil {
 		return nil, err
 	}
-	join, err := l.newBlock(c.names, c.cells, c.scopes)
+	join, err := l.newBlock(c.names, c.cells, c.scopes, c.frames)
 	if err != nil {
 		return nil, err
 	}
@@ -1029,7 +1143,7 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 	}
 	if n.Type == "Call" {
 		callee, ok := l.symbols[n.Callee]
-		if !ok || len(n.Args) != len(l.decls[callee].Params) {
+		if !ok || l.decls[callee].isVoid() || len(n.Args) != len(l.decls[callee].Params) {
 			return 0, fmt.Errorf("unsupported Aevix call to %q", n.Callee)
 		}
 		params := l.decls[callee].Params

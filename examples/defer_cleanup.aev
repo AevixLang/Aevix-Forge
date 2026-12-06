@@ -1,0 +1,38 @@
+func note(value: i64) {
+    print value;
+}
+func bump(value: ref i64, step: i64): i64 {
+    value += step;
+    return value;
+}
+func eval(x: i64, first: i64, second: i64, zero: i64): i64 {
+    defer note(x);
+    epoch {
+        defer note(first);
+        if (x > zero) {
+            defer note(second);
+            return x + first;
+        }
+    }
+    return zero;
+}
+let zero: i64 = 0;
+let one: i64 = 1;
+let two: i64 = 2;
+let nine: i64 = 9;
+let x: i64 = nine;
+defer note(x);
+x += one;
+defer note(x);
+defer note(bump(ref x, one));
+for (let i: i64 = 0; i < two; i += one) {
+    epoch {
+        defer note(i);
+        if (i == zero) {
+            continue;
+        }
+        break;
+    }
+}
+print eval(two, one, nine, zero);
+print eval(zero, one, nine, zero);
