@@ -30,7 +30,12 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	for i, f := range m.Functions {
 		emitDarwinFunction(&out, f, i, m.Entry)
 	}
-	out.WriteString(".subsections_via_symbols\n")
+	// In a multi-function object private labels are not Mach-O symbol
+	// boundaries. Keep the module in one linker atom: otherwise dead-strip
+	// can remove a local helper before the first exported entry.
+	if len(m.Functions) == 1 {
+		out.WriteString(".subsections_via_symbols\n")
+	}
 	n, err := io.WriteString(w, out.String())
 	if err == nil && n != out.Len() {
 		return io.ErrShortWrite
