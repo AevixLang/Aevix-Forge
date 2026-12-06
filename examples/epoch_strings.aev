@@ -1,0 +1,12 @@
+let root: string = "before";
+epoch {
+    let outer: string = root + "!";
+    epoch {
+        let local: string = outer + "二";
+        print local;
+        root = "static after";
+    }
+    let fresh: string = outer + "?";
+    print outer, fresh;
+}
+print root;

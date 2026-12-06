@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -33,6 +34,10 @@ func TestStandaloneScalarProgram(t *testing.T) {
 
 	t.Run("epoch-cleanup", func(t *testing.T) {
 		checkStandalone(t, "epoch_cleanup.aev", "rootok\n40012 root 1 0 3\n")
+	})
+
+	t.Run("epoch-strings", func(t *testing.T) {
+		checkStandalone(t, "epoch_strings.aev", "before!\u4e8c\nbefore! before!?\nstatic after\n")
 	})
 }
 
@@ -81,5 +86,34 @@ func checkStandalone(t *testing.T, example, expected string) {
 	want := call(filepath.Join(root, "aevix"), "run", file)
 	if string(got) != expected || !bytes.Equal(got, want) {
 		t.Fatalf("Forge %q; LLVM %q", got, want)
+	}
+}
+
+func TestEpochStringEscape(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("requires Darwin ARM64 and built Aevix reference")
+	}
+	fe := filepath.Join(root, "backend", "build", "aevix-frontend")
+	se := filepath.Join(root, "backend", "build", "aevix-sema")
+	d := t.TempDir()
+	file := filepath.Join(d, "escape.aev")
+	source := `let outer: string = "base";
+epoch {
+    let inner: string = outer + " transient";
+    outer = inner;
+}
+print outer;
+`
+	if err := os.WriteFile(file, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var asm bytes.Buffer
+	err := run(fe, se, "", file, &asm)
+	if err == nil || asm.Len() != 0 {
+		t.Fatalf("epoch escape produced output: %v %q", err, asm.String())
+	}
+	if !strings.Contains(err.Error(), "outlive its owner") && !strings.Contains(err.Error(), "native sema") {
+		t.Fatalf("unexpected failure: %v", err)
 	}
 }
