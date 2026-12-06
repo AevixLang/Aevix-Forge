@@ -8,7 +8,10 @@ import (
 
 // EmitDarwinARM64Flow emits a verified standalone function.
 func EmitDarwinARM64Flow(w io.Writer, f Flow) error {
-	return EmitDarwinARM64Module(w, Module{Functions: []Flow{f}})
+	if err := f.Verify(); err != nil {
+		return err
+	}
+	return emitDarwinModule(w, Module{Functions: []Flow{f}})
 }
 
 // EmitDarwinARM64Module emits one C-exported entry and private, numeric
@@ -18,6 +21,10 @@ func EmitDarwinARM64Module(w io.Writer, m Module) error {
 	if err := m.Verify(); err != nil {
 		return err
 	}
+	return emitDarwinModule(w, m)
+}
+
+func emitDarwinModule(w io.Writer, m Module) error {
 	var out strings.Builder
 	out.WriteString(".text\n.globl _aevix_forge_entry\n")
 	for i, f := range m.Functions {

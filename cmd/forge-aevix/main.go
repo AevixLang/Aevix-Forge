@@ -16,7 +16,7 @@ import (
 func main() {
 	fe := flag.String("frontend", "", "absolute path to the trusted native Aevix frontend")
 	sema := flag.String("sema", "", "absolute path to the matching trusted Aevix semantic checker")
-	fn := flag.String("function", "", "name of the only function in the source")
+	fn := flag.String("function", "", "name of the exported entry function")
 	flag.Parse()
 	if flag.NArg() != 1 || !filepath.IsAbs(*fe) || !filepath.IsAbs(*sema) || *fn == "" {
 		fmt.Fprintln(os.Stderr, "usage: forge-aevix -frontend /path -sema /path -function name input.aev")
@@ -79,5 +79,5 @@ func run(fe, sema, fn, source string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return forge.EmitDarwinARM64Flow(out, flow)
+	return forge.EmitDarwinARM64Module(out, flow)
 }

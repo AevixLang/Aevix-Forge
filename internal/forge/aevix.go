@@ -6,6 +6,8 @@ import (
 )
 
 type aevNode struct {
+	Callee                 string
+	Args                   []aevNode
 	Type                   string
 	Name                   string
 	VarType                string `json:"var_type"`
@@ -19,12 +21,11 @@ type aevNode struct {
 	ElseBody               []aevNode `json:"else_body"`
 }
 
-// LowerCheckedAevix decodes the schema-7 output of the native frontend after
-// the exact snapshot has passed the native semantic checker. It recognizes
-// only one isolated, pure i64 function; it is not itself a language checker.
-func LowerCheckedAevix(data []byte, name string) (Flow, error) {
+// LowerCheckedAevix decodes the schema-7 output after the native checker
+// has accepted the exact source snapshot. It recognizes only scalar modules.
+func LowerCheckedAevix(data []byte, name string) (Module, error) {
 	if len(data) > 256<<10 {
-		return Flow{}, fmt.Errorf("AST exceeds bridge limit")
+		return Module{}, fmt.Errorf("AST exceeds bridge limit")
 	}
 	var ast struct {
 		Type          string
@@ -32,15 +33,35 @@ func LowerCheckedAevix(data []byte, name string) (Flow, error) {
 		Body          []aevNode
 	}
 	if err := json.Unmarshal(data, &ast); err != nil {
-		return Flow{}, fmt.Errorf("read checked AST: %w", err)
+		return Module{}, fmt.Errorf("read checked AST: %w", err)
 	}
-	if ast.SchemaVersion != 7 || ast.Type != "Program" || len(ast.Body) != 1 {
-		return Flow{}, fmt.Errorf("unsupported Aevix module: expected schema 7 and one isolated function")
+	if ast.SchemaVersion != 7 || ast.Type != "Program" || len(ast.Body) < 1 || len(ast.Body) > 32 {
+		return Module{}, fmt.Errorf("unsupported Aevix module: expected schema 7 and 1 to 32 functions")
 	}
-	fn := ast.Body[0]
-	if name == "" || fn.Type != "FuncDecl" || fn.Name != name || fn.ReturnType != "i64" || len(fn.Params) > 8 || len(fn.Body) != 1 {
-		return Flow{}, fmt.Errorf("unsupported Aevix function shape: expected one statement and scalar i64 ABI")
+	symbols := make(map[string]int, len(ast.Body))
+	for i, fn := range ast.Body {
+		_, duplicate := symbols[fn.Name]
+		if duplicate || fn.Type != "FuncDecl" || fn.Name == "" || fn.ReturnType != "i64" || len(fn.Params) > 8 || len(fn.Body) != 1 {
+			return Module{}, fmt.Errorf("unsupported Aevix function shape: expected one statement and scalar i64 ABI")
+		}
+		symbols[fn.Name] = i
 	}
+	entry, ok := symbols[name]
+	if !ok {
+		return Module{}, fmt.Errorf("entry function %q not found", name)
+	}
+	m := Module{Entry: entry, Functions: make([]Flow, len(ast.Body))}
+	for i, fn := range ast.Body {
+		flow, err := lowerAevixFunction(fn, symbols, ast.Body)
+		if err != nil {
+			return Module{}, fmt.Errorf("%s: %w", fn.Name, err)
+		}
+		m.Functions[i] = flow
+	}
+	return m, m.Verify()
+}
+
+func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode) (Flow, error) {
 	locals := make(map[string]int, len(fn.Params))
 	for i, p := range fn.Params {
 		_, duplicate := locals[p.Name]
@@ -62,6 +83,30 @@ func LowerCheckedAevix(data []byte, name string) (Flow, error) {
 				return v, nil
 			}
 			return 0, fmt.Errorf("unsupported variable %q", id)
+		}
+		if n.Type == "Call" {
+			callee, ok := symbols[n.Callee]
+			if !ok || len(n.Args) != len(decls[callee].Params) {
+				return 0, fmt.Errorf("unsupported Aevix call to %q", n.Callee)
+			}
+			argv := make([]int, len(n.Args))
+			for i := range n.Args {
+				v, err := recur(b, &n.Args[i], depth+1)
+				if err != nil {
+					return 0, err
+				}
+				argv[i] = v
+			}
+			j := len(b.Values)
+			if j+b.Params >= 256 {
+				return 0, fmt.Errorf("bridge value limit reached")
+			}
+			if b.Calls == nil {
+				b.Calls = make(map[int]DirectCall)
+			}
+			b.Calls[j] = DirectCall{Callee: callee, Args: argv}
+			b.Values = append(b.Values, Inst{Op: Call})
+			return b.Params + j, nil
 		}
 		var op Op
 		switch n.Type {
@@ -110,7 +155,7 @@ func LowerCheckedAevix(data []byte, name string) (Flow, error) {
 			return Flow{}, err
 		}
 		f := Flow{Blocks: []Block{ret}}
-		return f, f.Verify()
+		return f, nil
 	}
 	cond := fn.Body[0].Condition
 	if fn.Body[0].Type != "If" || cond == nil || cond.Type != "CmpOp" || (cond.Op != "<" && cond.Op != "==") {
@@ -145,5 +190,5 @@ func LowerCheckedAevix(data []byte, name string) (Flow, error) {
 		return Flow{}, err
 	}
 	f := Flow{Blocks: []Block{b, yes, no}}
-	return f, f.Verify()
+	return f, nil
 }

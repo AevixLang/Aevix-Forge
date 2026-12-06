@@ -13,6 +13,11 @@ import (
 )
 
 func TestAevixBridgeDifferential(t *testing.T) {
+	t.Run("branch", func(t *testing.T) { checkAevixBridge(t, "choose.aev", false) })
+	t.Run("calls", func(t *testing.T) { checkAevixBridge(t, "call_module.aev", true) })
+}
+
+func checkAevixBridge(t *testing.T, example string, calls bool) {
 	root := os.Getenv("FORGE_AEVIX_REFERENCE")
 	if root == "" {
 		t.Skip("set FORGE_AEVIX_REFERENCE to an Aevix source checkout with built 0.13 tooling")
@@ -26,7 +31,7 @@ func TestAevixBridgeDifferential(t *testing.T) {
 	fe := filepath.Join(root, "backend", "build", "aevix-frontend")
 	se := filepath.Join(root, "backend", "build", "aevix-sema")
 	cli := filepath.Join(root, "aevix")
-	source, err := os.ReadFile("../../examples/choose.aev")
+	source, err := os.ReadFile(filepath.Join("../../examples", example))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +50,13 @@ func TestAevixBridgeDifferential(t *testing.T) {
 	}
 	write("forge.s", generated.Bytes())
 	var c, aev strings.Builder
-	c.WriteString("#include <stdint.h>\n#include <stdio.h>\n#include <inttypes.h>\nextern int64_t aevix_forge_entry(int64_t,int64_t);\nint main(void){ const int64_t cases[][2]={\n")
+	c.WriteString("#include <stdint.h>\n#include <stdio.h>\n#include <inttypes.h>\n")
+	if calls {
+		c.WriteString("extern int64_t aevix_forge_entry(int64_t,int64_t,int64_t,int64_t,int64_t);\n")
+	} else {
+		c.WriteString("extern int64_t aevix_forge_entry(int64_t,int64_t);\n")
+	}
+	c.WriteString("int main(void){ const int64_t cases[][3]={\n")
 	aev.Write(source)
 	seed := rand.New(rand.NewSource(1337))
 	cases := [][2]int{{-7, 8}, {9, 2}, {5, 5}, {-1, -5}}
@@ -53,10 +64,19 @@ func TestAevixBridgeDifferential(t *testing.T) {
 		cases = append(cases, [2]int{seed.Intn(8192) - 4096, seed.Intn(8192) - 4096})
 	}
 	for i, pair := range cases {
-		fmt.Fprintf(&c, "{%d,%d},\n", pair[0], pair[1])
-		fmt.Fprintf(&aev, "let a%d: i64 = %d; let b%d: i64 = %d; print choose(a%d,b%d);\n", i, pair[0], i, pair[1], i, i)
+		fmt.Fprintf(&c, "{%d,%d,%d},\n", pair[0], pair[1], i%32)
+		fmt.Fprintf(&aev, "let a%d: i64 = %d; let b%d: i64 = %d; ", i, pair[0], i, pair[1])
+		if calls {
+			fmt.Fprintf(&aev, "let n%d: i64 = %d; let one%d: i64 = 1; let zero%d: i64 = 0; print choose(a%d,b%d,n%d,one%d,zero%d);\n", i, i%32, i, i, i, i, i, i, i)
+		} else {
+			fmt.Fprintf(&aev, "print choose(a%d,b%d);\n", i, i)
+		}
 	}
-	c.WriteString("}; for(unsigned i=0;i<sizeof(cases)/sizeof(cases[0]);i++) printf(\"%\" PRId64 \"\\n\",aevix_forge_entry(cases[i][0],cases[i][1])); return 0;}\n")
+	c.WriteString("}; for(unsigned i=0;i<sizeof(cases)/sizeof(cases[0]);i++) printf(\"%\" PRId64 \"\\n\",aevix_forge_entry(cases[i][0],cases[i][1]")
+	if calls {
+		c.WriteString(",cases[i][2],1,0")
+	}
+	c.WriteString(")); return 0;}\n")
 	write("native.c", []byte(c.String()))
 	write("oracle.aev", []byte(aev.String()))
 	call := func(exe string, args ...string) []byte {
@@ -75,6 +95,9 @@ func TestAevixBridgeDifferential(t *testing.T) {
 	got, want := call(filepath.Join(dir, "native")), call(cli, "run", "oracle.aev")
 	if bytes.Count(got, []byte("\n")) != len(cases) || !bytes.Equal(got, want) {
 		t.Fatalf("native/LLVM mismatch\nForge:\n%s\nLLVM:\n%s", got, want)
+	}
+	if calls {
+		return
 	}
 	for kind, body := range map[string]string{
 		"unsupported": "func choose(a: i64, b: i64): i64 { return a / b; }",

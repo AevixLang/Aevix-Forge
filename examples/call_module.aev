@@ -1,0 +1,17 @@
+func mix(a: i64, b: i64): i64 {
+    return a * b;
+}
+func choose(a: i64, b: i64, n: i64, one: i64, zero: i64): i64 {
+    if (a < b) {
+        return mix(a, b) + down(n, one, zero);
+    } else {
+        return mix(b, a) - down(n, one, zero);
+    }
+}
+func down(n: i64, one: i64, zero: i64): i64 {
+    if (n == zero) {
+        return zero;
+    } else {
+        return down(n - one, one, zero) + n;
+    }
+}
