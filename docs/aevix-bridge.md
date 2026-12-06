@@ -68,3 +68,18 @@ expressions are available in this mode. This is still not project mode:
 imports, arbitrary print types, files, native link configuration and the
 package toolchain are outside the subset. Link matching Aevix runtime.o for
 checked division/remainder.
+
+To link in one command on macOS ARM64:
+
+```sh
+forge-aevix -frontend /…/aevix-frontend -sema /…/aevix-sema \
+  -program -o report examples/standalone_report.aev
+./report
+```
+
+The driver links the `runtime.o` next to the resolved checker with Xcode,
+verifies the resulting Mach-O and atomically installs it at the output path.
+It rejects symlinks and unrelated non-executable outputs. A failed parse,
+semantic check or link leaves the last executable intact. Omitting `-o`
+still emits assembly for inspection. This does not enable Forge in the
+regular Aevix CLI or add general project support.
