@@ -1,0 +1,6 @@
+let count: i64 = 20;
+let zero: i64 = 0;
+let ready: bool = count > zero;
+print "report 100%:", count, "ready", ready;
+print "quote \"ok\"\tutf8: Привет 二", !ready, "";
+print "escape\nline", count == zero, "report 100%:";

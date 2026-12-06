@@ -12,6 +12,13 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("i64", func(t *testing.T) { checkStandalone(t, "standalone_report.aev", "20 210 -210\n0\n") })
+	t.Run("text-and-bool", func(t *testing.T) {
+		checkStandalone(t, "standalone_labels.aev", "report 100%: 20 ready true\nquote \"ok\"\tutf8: \u041f\u0440\u0438\u0432\u0435\u0442 \u4e8c false \nescape\nline false report 100%:\n")
+	})
+}
+
+func checkStandalone(t *testing.T, example, expected string) {
 	root := os.Getenv("FORGE_AEVIX_REFERENCE")
 	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		t.Skip("requires Darwin ARM64 and built Aevix reference")
@@ -27,7 +34,7 @@ func TestStandaloneScalarProgram(t *testing.T) {
 		}
 		return p
 	}
-	src, err := os.ReadFile("../../examples/standalone_report.aev")
+	src, err := os.ReadFile(filepath.Join("../../examples", example))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +61,7 @@ func TestStandaloneScalarProgram(t *testing.T) {
 	call("xcrun", "clang", "-arch", "arm64", "-Wl,-dead_strip", "report.s", "-o", "report")
 	got := call(filepath.Join(d, "report"))
 	want := call(filepath.Join(root, "aevix"), "run", file)
-	if string(got) != "20 210 -210\n0\n" || !bytes.Equal(got, want) {
+	if string(got) != expected || !bytes.Equal(got, want) {
 		t.Fatalf("Forge %q; LLVM %q", got, want)
 	}
 }

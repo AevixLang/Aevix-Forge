@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"strings"
+	"unicode/utf8"
 )
 
 type aevNode struct {
@@ -38,6 +40,9 @@ func LowerCheckedAevixProgram(data []byte) (Module, error) {
 func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	if len(data) > 256<<10 {
 		return Module{}, fmt.Errorf("AST exceeds bridge limit")
+	}
+	if !utf8.Valid(data) {
+		return Module{}, fmt.Errorf("checked AST is not valid UTF-8")
 	}
 	var ast struct {
 		Type          string
@@ -449,11 +454,9 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 						return nil, err
 					}
 				}
-				value, err := l.expr(c, &s.Args[i], 0)
+				var err error
+				c, err = l.printValue(c, &s.Args[i])
 				if err != nil {
-					return nil, err
-				}
-				if _, err := l.append(c, Inst{Op: PrintWord, A: value}); err != nil {
 					return nil, err
 				}
 			}
@@ -685,6 +688,77 @@ func (l *aevLower) lowerLoop(c *aevCursor, s aevNode, depth int) (*aevCursor, er
 		l.jump(step, header.block, names)
 	}
 	return exit, nil
+}
+
+func (l *aevLower) printText(c *aevCursor, text string) error {
+	// Aevix uses printf precision with a string, which stops at its first NUL.
+	text, _, _ = strings.Cut(text, "\x00")
+	for i, old := range l.flow.Texts {
+		if old == text {
+			_, err := l.append(c, Inst{Op: PrintText, Imm: int64(i)})
+			return err
+		}
+	}
+	if len(l.flow.Texts) >= 64 {
+		return fmt.Errorf("program text table limit reached")
+	}
+	i := len(l.flow.Texts)
+	l.flow.Texts = append(l.flow.Texts, text)
+	_, err := l.append(c, Inst{Op: PrintText, Imm: int64(i)})
+	return err
+}
+
+func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
+	isBool := false
+	switch n.Type {
+	case "String":
+		var value string
+		if err := json.Unmarshal(n.Value, &value); err != nil {
+			return nil, fmt.Errorf("invalid string literal")
+		}
+		return c, l.printText(c, value)
+	case "Bool", "CmpOp", "And", "Or", "Not":
+		isBool = true
+	case "Variable":
+		var name string
+		if json.Unmarshal(n.Value, &name) == nil {
+			if ref, ok := c.cells[name]; ok {
+				isBool = l.isBool(ref)
+			}
+		}
+	}
+	if !isBool {
+		v, err := l.expr(c, n, 0)
+		if err != nil {
+			return nil, err
+		}
+		_, err = l.append(c, Inst{Op: PrintWord, A: v})
+		return c, err
+	}
+	yes, err := l.newBlock(c.names, c.cells)
+	if err != nil {
+		return nil, err
+	}
+	no, err := l.newBlock(c.names, c.cells)
+	if err != nil {
+		return nil, err
+	}
+	join, err := l.newBlock(c.names, c.cells)
+	if err != nil {
+		return nil, err
+	}
+	if err := l.branch(c, n, yes, no); err != nil {
+		return nil, err
+	}
+	if err := l.printText(yes, "true"); err != nil {
+		return nil, err
+	}
+	if err := l.printText(no, "false"); err != nil {
+		return nil, err
+	}
+	l.jump(yes, join.block, join.names)
+	l.jump(no, join.block, join.names)
+	return join, nil
 }
 
 func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {

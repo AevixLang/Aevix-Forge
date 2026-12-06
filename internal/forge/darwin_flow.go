@@ -37,8 +37,24 @@ func emitDarwinModule(w io.Writer, m Module) error {
 		emitDarwinFunction(&out, f, i, m.Entry, entryName)
 	}
 	if m.Program {
-		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_print_i64:\n.asciz \"%lld\"\n")
+		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_print_i64:\n.asciz \"%lld\"\nLforge_print_str:\n.asciz \"%s\"\n")
+		for i, t := range m.Functions[m.Entry].Texts {
+			fmt.Fprintf(&out, "Lforge_text_%d:\n", i)
+			for j := 0; j < len(t); j += 16 {
+				end := min(j+16, len(t))
+				out.WriteString(".byte ")
+				for k := j; k < end; k++ {
+					if k > j {
+						out.WriteByte(',')
+					}
+					fmt.Fprintf(&out, "%d", t[k])
+				}
+				out.WriteByte('\n')
+			}
+			out.WriteString(".byte 0\n")
+		}
 	}
+
 	// In a multi-function object private labels are not Mach-O symbol
 	// boundaries. Keep the module in one linker atom: otherwise dead-strip
 	// can remove a local helper before the first exported entry.
@@ -59,7 +75,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == SDiv || v.Op == SRem || v.Op == PrintWord || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == SDiv || v.Op == SRem || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	refBase := slots + f.Cells
@@ -118,6 +134,11 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				// Darwin places the unnamed printf argument in the stack argument area.
 				load(9, v.A)
 				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, Lforge_print_i64@PAGE\n\tadd x0, x0, Lforge_print_i64@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
+				continue
+			case PrintText:
+				// The string is always data; embedded percent signs cannot become format directives.
+				put("\tadrp x9, Lforge_text_%d@PAGE\n\tadd x9, x9, Lforge_text_%d@PAGEOFF\n", v.Imm, v.Imm)
+				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, Lforge_print_str@PAGE\n\tadd x0, x0, Lforge_print_str@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
 				continue
 			case PrintSpace, PrintLine:
 				ch := 32

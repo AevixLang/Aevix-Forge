@@ -16,6 +16,7 @@ const (
 	SDiv
 	SRem
 	PrintWord
+	PrintText
 	PrintSpace
 	PrintLine
 )
@@ -45,6 +46,7 @@ type Block struct {
 	End    Term
 }
 type Flow struct {
+	Texts   []string // indexed by PrintText; program entry only
 	Blocks  []Block
 	Cells   int
 	RefMask uint8
@@ -66,6 +68,19 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	}
 	if f.Cells < 0 || f.Cells > 64 {
 		return fmt.Errorf("invalid number of local cells")
+	}
+	if len(f.Texts) > 64 || (!allowPrint && len(f.Texts) != 0) {
+		return fmt.Errorf("invalid program text table")
+	}
+	textBytes := 0
+	for _, str := range f.Texts {
+		if len(str) > 64<<10 {
+			return fmt.Errorf("program string exceeds size limit")
+		}
+		textBytes += len(str)
+		if textBytes > 64<<10 {
+			return fmt.Errorf("program text table exceeds byte limit")
+		}
 	}
 	cellOK := func(ref CellRef) bool {
 		if ref.Incoming {
@@ -97,6 +112,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			here := b.Params + j
 			switch v.Op {
 			case Const:
+			case PrintText:
+				if !allowPrint || v.Imm < 0 || v.Imm >= int64(len(f.Texts)) {
+					return fmt.Errorf("block %d value %d: invalid text reference", i, here)
+				}
+				kinds[here] = unavailable
 			case PrintWord, PrintSpace, PrintLine:
 				if !allowPrint || (v.Op == PrintWord && !isWord(v.A, here)) {
 					return fmt.Errorf("block %d value %d: invalid program output operation", i, here)

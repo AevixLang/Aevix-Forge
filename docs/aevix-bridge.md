@@ -63,8 +63,9 @@ stderr/exit status on both invalid cases. The default Aevix backend is unchanged
 Run `forge-aevix -frontend /…/aevix-frontend -sema /…/aevix-sema -program examples/standalone_report.aev > report.s`,
 then `xcrun clang -arch arm64 report.s -o report && ./report`. The bridge
 generates `main` directly and macOS links it without a handwritten C
-harness. Top-level scalar statements and `print` of the supported i64
-expressions are available in this mode. This is still not project mode:
+harness. Top-level scalar statements and `print` of the supported i64 and bool
+expressions and string literals are available in this mode. Literal text is
+UTF-8 data, never a format string; dynamic strings are not implemented. This is still not project mode:
 imports, arbitrary print types, files, native link configuration and the
 package toolchain are outside the subset. Link matching Aevix runtime.o for
 checked division/remainder.
