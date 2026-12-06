@@ -25,6 +25,7 @@ type callSig struct {
 type Module struct {
 	Functions []Flow
 	Entry     int
+	Program   bool
 }
 
 func (m Module) Verify() error {
@@ -43,10 +44,13 @@ func (m Module) Verify() error {
 		if uint16(f.RefMask)>>arity != 0 {
 			return fmt.Errorf("function %d: reference mask exceeds signature", i)
 		}
+		if m.Program && i == m.Entry && arity != 0 {
+			return fmt.Errorf("program entry must take no arguments")
+		}
 		signatures[i] = callSig{arity, f.RefMask}
 	}
 	for i, f := range m.Functions {
-		if err := f.verify(signatures[:len(m.Functions)]); err != nil {
+		if err := f.verify(signatures[:len(m.Functions)], m.Program && i == m.Entry); err != nil {
 			return fmt.Errorf("function %d: %w", i, err)
 		}
 	}

@@ -57,3 +57,14 @@ Aevix `runtime.o` for arithmetic traps. Forge checks zero divisors and
 `MIN/-1` before using ARM64 division; the runtime preserves Aevix diagnostics
 and exit codes. The differential test compares successful output and exact
 stderr/exit status on both invalid cases. The default Aevix backend is unchanged.
+
+## Standalone scalar program
+
+Run `forge-aevix -frontend /…/aevix-frontend -sema /…/aevix-sema -program examples/standalone_report.aev > report.s`,
+then `xcrun clang -arch arm64 report.s -o report && ./report`. The bridge
+generates `main` directly and macOS links it without a handwritten C
+harness. Top-level scalar statements and `print` of the supported i64
+expressions are available in this mode. This is still not project mode:
+imports, arbitrary print types, files, native link configuration and the
+package toolchain are outside the subset. Link matching Aevix runtime.o for
+checked division/remainder.

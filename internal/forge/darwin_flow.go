@@ -26,9 +26,18 @@ func EmitDarwinARM64Module(w io.Writer, m Module) error {
 
 func emitDarwinModule(w io.Writer, m Module) error {
 	var out strings.Builder
-	out.WriteString(".text\n.globl _aevix_forge_entry\n")
+	out.WriteString(".text\n")
+	entryName := "_aevix_forge_entry"
+	if m.Program {
+		entryName = "_main"
+	}
+	fmt.Fprintf(&out, ".globl %s\n", entryName)
+
 	for i, f := range m.Functions {
-		emitDarwinFunction(&out, f, i, m.Entry)
+		emitDarwinFunction(&out, f, i, m.Entry, entryName)
+	}
+	if m.Program {
+		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_print_i64:\n.asciz \"%lld\"\n")
 	}
 	// In a multi-function object private labels are not Mach-O symbol
 	// boundaries. Keep the module in one linker atom: otherwise dead-strip
@@ -43,14 +52,14 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	return err
 }
 
-func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int) {
+func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string) {
 	nonLeaf := false
 	slots := 0
 	for _, b := range f.Blocks {
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == SDiv || v.Op == SRem
+			nonLeaf = nonLeaf || v.Op == SDiv || v.Op == SRem || v.Op == PrintWord || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	refBase := slots + f.Cells
@@ -82,7 +91,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int) {
 	}
 	put(".p2align 2\n")
 	if index == entry {
-		put("_aevix_forge_entry:\n")
+		put("%s:\n", entryName)
 	}
 	put("Lforge_function_%d:\n", index)
 	if nonLeaf {
@@ -104,6 +113,20 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int) {
 	for i, b := range f.Blocks {
 		put("Lforge_block_%d_%d:\n", index, i)
 		for j, v := range b.Values {
+			switch v.Op {
+			case PrintWord:
+				// Darwin places the unnamed printf argument in the stack argument area.
+				load(9, v.A)
+				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, Lforge_print_i64@PAGE\n\tadd x0, x0, Lforge_print_i64@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
+				continue
+			case PrintSpace, PrintLine:
+				ch := 32
+				if v.Op == PrintLine {
+					ch = 10
+				}
+				put("\tmov w0, #%d\n\tbl _putchar\n", ch)
+				continue
+			}
 			if v.Op == Call {
 				call := b.Calls[j]
 				for arg, value := range call.Args {

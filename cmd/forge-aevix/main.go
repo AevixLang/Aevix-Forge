@@ -17,9 +17,10 @@ func main() {
 	fe := flag.String("frontend", "", "absolute path to the trusted native Aevix frontend")
 	sema := flag.String("sema", "", "absolute path to the matching trusted Aevix semantic checker")
 	fn := flag.String("function", "", "name of the exported entry function")
+	program := flag.Bool("program", false, "emit a standalone program entry instead of an exported function")
 	flag.Parse()
-	if flag.NArg() != 1 || !filepath.IsAbs(*fe) || !filepath.IsAbs(*sema) || *fn == "" {
-		fmt.Fprintln(os.Stderr, "usage: forge-aevix -frontend /path -sema /path -function name input.aev")
+	if flag.NArg() != 1 || !filepath.IsAbs(*fe) || !filepath.IsAbs(*sema) || (*program == (*fn != "")) {
+		fmt.Fprintln(os.Stderr, "usage: forge-aevix -frontend /path -sema /path (-function name | -program) input.aev")
 		os.Exit(2)
 	}
 	if err := run(*fe, *sema, *fn, flag.Arg(0), os.Stdout); err != nil {
@@ -75,7 +76,12 @@ func run(fe, sema, fn, source string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	flow, err := forge.LowerCheckedAevix(checked, fn)
+	var flow forge.Module
+	if fn == "" {
+		flow, err = forge.LowerCheckedAevixProgram(checked)
+	} else {
+		flow, err = forge.LowerCheckedAevix(checked, fn)
+	}
 	if err != nil {
 		return err
 	}

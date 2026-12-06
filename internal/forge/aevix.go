@@ -27,6 +27,15 @@ type aevNode struct {
 // LowerCheckedAevix decodes the schema-7 output after the native checker
 // has accepted the exact source snapshot. It recognizes only scalar modules.
 func LowerCheckedAevix(data []byte, name string) (Module, error) {
+	return lowerCheckedAevix(data, name, false)
+}
+
+// LowerCheckedAevixProgram lowers top-level scalar statements to native main.
+func LowerCheckedAevixProgram(data []byte) (Module, error) {
+	return lowerCheckedAevix(data, "", true)
+}
+
+func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	if len(data) > 256<<10 {
 		return Module{}, fmt.Errorf("AST exceeds bridge limit")
 	}
@@ -38,12 +47,19 @@ func LowerCheckedAevix(data []byte, name string) (Module, error) {
 	if err := json.Unmarshal(data, &ast); err != nil {
 		return Module{}, fmt.Errorf("read checked AST: %w", err)
 	}
-	if ast.SchemaVersion != 7 || ast.Type != "Program" || len(ast.Body) < 1 || len(ast.Body) > 32 {
-		return Module{}, fmt.Errorf("unsupported Aevix module: expected schema 7 and 1 to 32 functions")
+	if ast.SchemaVersion != 7 || ast.Type != "Program" || len(ast.Body) < 1 || len(ast.Body) > 256 {
+		return Module{}, fmt.Errorf("unsupported Aevix module: expected nonempty schema 7 module within size limits")
 	}
 	cellMode := false
 	symbols := make(map[string]int, len(ast.Body))
-	for i, fn := range ast.Body {
+	var decls, body []aevNode
+	for _, fn := range ast.Body {
+		if program && fn.Type != "FuncDecl" {
+			body = append(body, fn)
+			continue
+		}
+		i := len(decls)
+		decls = append(decls, fn)
 		id := fn.name()
 		_, duplicate := symbols[id]
 		if duplicate || fn.Type != "FuncDecl" || id == "" || fn.ReturnType != "i64" || len(fn.Params) > 8 || len(fn.Body) == 0 {
@@ -54,18 +70,24 @@ func LowerCheckedAevix(data []byte, name string) (Module, error) {
 			cellMode = cellMode || p.IsRef
 		}
 	}
+	if len(decls) > 32 || (program && (len(decls) > 31 || len(body) == 0)) {
+		return Module{}, fmt.Errorf("program function limit or empty entry")
+	}
 	entry, ok := symbols[name]
-	if !ok {
+	if program {
+		entry = len(decls)
+		decls = append(decls, aevNode{Name: json.RawMessage(`"program"`), Body: body})
+	} else if !ok {
 		return Module{}, fmt.Errorf("entry function %q not found", name)
 	}
-	for _, p := range ast.Body[entry].Params {
+	for _, p := range decls[entry].Params {
 		if p.IsRef {
 			return Module{}, fmt.Errorf("unsupported Aevix parameter: exported entry must be by-value")
 		}
 	}
-	m := Module{Entry: entry, Functions: make([]Flow, len(ast.Body))}
-	for i, fn := range ast.Body {
-		flow, err := lowerAevixFunction(fn, symbols, ast.Body, cellMode)
+	m := Module{Entry: entry, Functions: make([]Flow, len(decls)), Program: program}
+	for i, fn := range decls {
+		flow, err := lowerAevixFunction(fn, symbols, decls, cellMode, program && i == entry)
 		if err != nil {
 			return Module{}, fmt.Errorf("%s: %w", fn.name(), err)
 		}
@@ -88,6 +110,7 @@ type aevLower struct {
 	decls     []aevNode
 	cellMode  bool
 	boolCells uint64
+	program   bool
 }
 type aevCursor struct {
 	block  int
@@ -119,7 +142,7 @@ func (l *aevLower) continueLoop(c *aevCursor, loop *aevLoop) error {
 	return nil
 }
 
-func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cellMode bool) (Flow, error) {
+func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cellMode, program bool) (Flow, error) {
 	names := make([]string, 0, len(fn.Params))
 	seen := make(map[string]bool, len(fn.Params))
 	for _, p := range fn.Params {
@@ -130,7 +153,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cel
 		seen[id] = true
 		names = append(names, id)
 	}
-	l := aevLower{symbols: symbols, decls: decls, cellMode: cellMode}
+	l := aevLower{symbols: symbols, decls: decls, cellMode: cellMode, program: program}
 	entry, err := l.newBlock(names, nil)
 	if err != nil {
 		return Flow{}, err
@@ -152,7 +175,14 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cel
 		return Flow{}, err
 	}
 	if end != nil {
-		return Flow{}, fmt.Errorf("unsupported function: an exit lacks a return")
+		if !program {
+			return Flow{}, fmt.Errorf("unsupported function: an exit lacks a return")
+		}
+		v, err := l.append(end, Inst{Op: Const})
+		if err != nil {
+			return Flow{}, err
+		}
+		l.flow.Blocks[end.block].End = Term{Op: Ret, Value: v}
 	}
 	return l.flow, nil
 }
@@ -409,7 +439,31 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			return nil, fmt.Errorf("unsupported statements after terminated path")
 		}
 		switch s.Type {
+		case "Print":
+			if !l.program || len(s.Args) == 0 {
+				return nil, fmt.Errorf("unsupported print: need program entry and scalar args")
+			}
+			for i := range s.Args {
+				if i > 0 {
+					if _, err := l.append(c, Inst{Op: PrintSpace}); err != nil {
+						return nil, err
+					}
+				}
+				value, err := l.expr(c, &s.Args[i], 0)
+				if err != nil {
+					return nil, err
+				}
+				if _, err := l.append(c, Inst{Op: PrintWord, A: value}); err != nil {
+					return nil, err
+				}
+			}
+			if _, err := l.append(c, Inst{Op: PrintLine}); err != nil {
+				return nil, err
+			}
 		case "Return":
+			if l.program {
+				return nil, fmt.Errorf("explicit program return is not supported")
+			}
 			v, err := l.assignedValue(c, s.Value)
 			if err != nil {
 				return nil, err

@@ -1,0 +1,17 @@
+func sum_report(n: i64, zero: i64, one: i64): i64 {
+    let count: i64 = n;
+    let total: i64 = zero;
+    while (count > zero) {
+        total += count;
+        count -= one;
+    }
+    return total;
+}
+let n: i64 = 20;
+let zero: i64 = 0;
+let one: i64 = 1;
+let total: i64 = sum_report(n, zero, one);
+if (total > zero) {
+    print n, total, zero - total;
+}
+print zero;

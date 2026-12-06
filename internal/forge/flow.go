@@ -15,6 +15,9 @@ const (
 	StoreCell
 	SDiv
 	SRem
+	PrintWord
+	PrintSpace
+	PrintLine
 )
 
 type TermOp uint8
@@ -54,10 +57,10 @@ func (f Flow) Verify() error {
 	if f.RefMask != 0 {
 		return fmt.Errorf("standalone flow cannot take reference parameters")
 	}
-	return f.verify(nil)
+	return f.verify(nil, false)
 }
 
-func (f Flow) verify(signatures []callSig) error {
+func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if len(f.Blocks) < 1 || len(f.Blocks) > 64 {
 		return fmt.Errorf("expected 1 to 64 blocks")
 	}
@@ -94,6 +97,11 @@ func (f Flow) verify(signatures []callSig) error {
 			here := b.Params + j
 			switch v.Op {
 			case Const:
+			case PrintWord, PrintSpace, PrintLine:
+				if !allowPrint || (v.Op == PrintWord && !isWord(v.A, here)) {
+					return fmt.Errorf("block %d value %d: invalid program output operation", i, here)
+				}
+				kinds[here] = unavailable
 			case LoadCell, StoreCell:
 				addr, ok := b.Memory[j]
 				if !ok || !cellOK(addr) {
