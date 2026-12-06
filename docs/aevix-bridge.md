@@ -22,3 +22,15 @@ CFG does not authorize default replacement: validate the entire Aevix native,
 stdlib, Family and release suites on both targets and compare all entry points
 from actual source with LLVM as an independent baseline. See the
 [performance gate](benchmark-protocol.md).
+
+## Differential check
+
+```sh
+FORGE_AEVIX_REFERENCE=/absolute/path/to/built/aevix go test -count=1 -v ./cmd/forge-aevix
+```
+
+The test builds the Forge assembly, runs 64 inputs (including both arms
+and signed values), compares stdout with the same function on the existing
+Aevix/LLVM path, and checks that unsupported or invalid inputs emit nothing.
+The reference checkout is never modified. The test only runs on macOS ARM64
+with an explicit reference checkout and the matching LLVM and Xcode tools.
