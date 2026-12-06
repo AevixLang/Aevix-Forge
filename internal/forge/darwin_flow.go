@@ -50,11 +50,23 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int) {
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 	}
-	frame := (slots*8 + 15) &^ 15
+	refBase := slots + f.Cells
+	frameSlots := refBase
+	if f.RefMask != 0 {
+		frameSlots += f.Blocks[0].Params
+	}
+	frame := (frameSlots*8 + 15) &^ 15
 	out.Grow(256 + slots*84)
 	put := func(pattern string, args ...any) { fmt.Fprintf(out, pattern, args...) }
 	load := func(r, slot int) { put("\tldr x%d, [sp, #%d]\n", r, 8*slot) }
 	store := func(r, slot int) { put("\tstr x%d, [sp, #%d]\n", r, 8*slot) }
+	addr := func(reg int, ref CellRef) {
+		if ref.Incoming {
+			load(reg, refBase+ref.Index)
+		} else {
+			put("\tadd x%d, sp, #%d\n", reg, 8*(slots+ref.Index))
+		}
+	}
 	edge := func(e Edge) {
 		// Read every input before writing any destination, including self-edges.
 		for i, v := range e.Args {
@@ -77,7 +89,14 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int) {
 		put("\tsub sp, sp, #%d\n", frame)
 	}
 	for i := 0; i < f.Blocks[0].Params; i++ {
-		store(i, i)
+		if f.RefMask&(1<<i) != 0 {
+			store(i, refBase+i)
+		} else {
+			store(i, i)
+		}
+	}
+	for i := 0; i < f.Cells; i++ {
+		put("\tstr xzr, [sp, #%d]\n", 8*(slots+i))
 	}
 	for i, b := range f.Blocks {
 		put("Lforge_block_%d_%d:\n", index, i)
@@ -85,10 +104,25 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int) {
 			if v.Op == Call {
 				call := b.Calls[j]
 				for arg, value := range call.Args {
-					load(arg, value)
+					if ref, ok := call.Refs[arg]; ok {
+						addr(arg, ref)
+					} else {
+						load(arg, value)
+					}
 				}
 				put("\tbl Lforge_function_%d\n", call.Callee)
 				store(0, b.Params+j)
+				continue
+			}
+			if v.Op == LoadCell || v.Op == StoreCell {
+				addr(10, b.Memory[j])
+				if v.Op == LoadCell {
+					put("\tldr x9, [x10]\n")
+					store(9, b.Params+j)
+				} else {
+					load(9, v.A)
+					put("\tstr x9, [x10]\n")
+				}
 				continue
 			}
 			if v.Op == Const {
