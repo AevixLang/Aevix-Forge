@@ -70,6 +70,43 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	return err
 }
 
+// Keep address-free word cells in callee-saved registers. The verifier
+// forbids pointer values outside direct call ref operands, so excluding all
+// cells addressed by calls is enough to preserve aliasing.
+func darwinCellRegisters(f Flow) (regs [64]int, count int) {
+	var addressed [64]bool
+	var uses [64]int
+	for _, b := range f.Blocks {
+		for _, call := range b.Calls {
+			for _, ref := range call.Refs {
+				if !ref.Incoming {
+					addressed[ref.Index] = true
+				}
+			}
+		}
+		for _, ref := range b.Memory {
+			if !ref.Incoming {
+				uses[ref.Index]++
+			}
+		}
+	}
+	for count < 10 {
+		best := -1
+		for i := 0; i < f.Cells; i++ {
+			if !addressed[i] && regs[i] == 0 && uses[i] >= 2 &&
+				f.TextCells&(uint64(1)<<i) == 0 && (best < 0 || uses[i] > uses[best]) {
+				best = i
+			}
+		}
+		if best < 0 {
+			break
+		}
+		regs[best] = 19 + count
+		count++
+	}
+	return regs, count
+}
+
 func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow) {
 	nonLeaf := false
 	slots := 0
@@ -91,6 +128,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	}
 	epochBase := frameSlots
 	frameSlots += f.Epochs
+	cellRegs, savedRegs := darwinCellRegisters(f)
+	savedBase := frameSlots
+	frameSlots += savedRegs
 	frame := (frameSlots*8 + 15) &^ 15
 	out.Grow(256 + slots*84)
 	put := func(pattern string, args ...any) { fmt.Fprintf(out, pattern, args...) }
@@ -124,6 +164,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	if frame != 0 {
 		put("\tsub sp, sp, #%d\n", frame)
 	}
+	for i := 0; i < savedRegs; i++ {
+		store(19+i, savedBase+i)
+	}
 	for i := 0; i < f.Blocks[0].Params; i++ {
 		if f.RefMask&(1<<i) != 0 {
 			store(i, refBase+i)
@@ -132,7 +175,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		}
 	}
 	for i := 0; i < f.Cells; i++ {
-		if f.TextCells&(uint64(1)<<i) != 0 {
+		if reg := cellRegs[i]; reg != 0 {
+			put("\tmov x%d, xzr\n", reg)
+		} else if f.TextCells&(uint64(1)<<i) != 0 {
 			put("\tadrp x9, Lforge_text_0@PAGE\n\tadd x9, x9, Lforge_text_0@PAGEOFF\n")
 			store(9, slots+i)
 			put("\tstr xzr, [sp, #%d]\n", 8*(textLenBase+i))
@@ -248,7 +293,17 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				continue
 			}
 			if v.Op == LoadCell || v.Op == StoreCell {
-				addr(10, b.Memory[j])
+				ref := b.Memory[j]
+				if !ref.Incoming && cellRegs[ref.Index] != 0 {
+					reg := cellRegs[ref.Index]
+					if v.Op == LoadCell {
+						store(reg, b.Params+j)
+					} else {
+						load(reg, v.A)
+					}
+					continue
+				}
+				addr(10, ref)
 				if v.Op == LoadCell {
 					put("\tldr x9, [x10]\n")
 					store(9, b.Params+j)
@@ -304,6 +359,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		case Ret:
 			if !f.Void {
 				load(0, b.End.Value)
+			}
+			for i := 0; i < savedRegs; i++ {
+				load(19+i, savedBase+i)
 			}
 			if frame != 0 {
 				put("\tadd sp, sp, #%d\n", frame)
