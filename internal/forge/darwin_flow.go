@@ -6,21 +6,41 @@ import (
 	"strings"
 )
 
-// EmitDarwinARM64Flow emits a leaf function using parallel edge copies. The
-// stack layout is reused for each block; no values survive an edge unless
-// explicitly passed. x9-x16 are caller-saved scratch registers.
+// EmitDarwinARM64Flow emits a verified standalone function.
 func EmitDarwinARM64Flow(w io.Writer, f Flow) error {
-	if err := f.Verify(); err != nil {
+	return EmitDarwinARM64Module(w, Module{Functions: []Flow{f}})
+}
+
+// EmitDarwinARM64Module emits one C-exported entry and private, numeric
+// labels for the remaining functions. A caller has a 16-byte aligned frame
+// and keeps live operands in its stack slots across the call.
+func EmitDarwinARM64Module(w io.Writer, m Module) error {
+	if err := m.Verify(); err != nil {
 		return err
 	}
+	var out strings.Builder
+	out.WriteString(".text\n.globl _aevix_forge_entry\n")
+	for i, f := range m.Functions {
+		emitDarwinFunction(&out, f, i, m.Entry)
+	}
+	out.WriteString(".subsections_via_symbols\n")
+	n, err := io.WriteString(w, out.String())
+	if err == nil && n != out.Len() {
+		return io.ErrShortWrite
+	}
+	return err
+}
+
+func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int) {
+	nonLeaf := false
 	slots := 0
 	for _, b := range f.Blocks {
 		slots = max(slots, b.Params+len(b.Values))
+		nonLeaf = nonLeaf || len(b.Calls) > 0
 	}
 	frame := (slots*8 + 15) &^ 15
-	var out strings.Builder
 	out.Grow(256 + slots*84)
-	put := func(pattern string, args ...any) { fmt.Fprintf(&out, pattern, args...) }
+	put := func(pattern string, args ...any) { fmt.Fprintf(out, pattern, args...) }
 	load := func(r, slot int) { put("\tldr x%d, [sp, #%d]\n", r, 8*slot) }
 	store := func(r, slot int) { put("\tstr x%d, [sp, #%d]\n", r, 8*slot) }
 	edge := func(e Edge) {
@@ -31,9 +51,16 @@ func EmitDarwinARM64Flow(w io.Writer, f Flow) error {
 		for i := range e.Args {
 			store(9+i, i)
 		}
-		put("\tb Lforge_block_%d\n", e.To)
+		put("\tb Lforge_block_%d_%d\n", index, e.To)
 	}
-	put(".text\n.p2align 2\n.globl _aevix_forge_entry\n_aevix_forge_entry:\n")
+	put(".p2align 2\n")
+	if index == entry {
+		put("_aevix_forge_entry:\n")
+	}
+	put("Lforge_function_%d:\n", index)
+	if nonLeaf {
+		put("\tstp x29, x30, [sp, #-16]!\n\tmov x29, sp\n")
+	}
 	if frame != 0 {
 		put("\tsub sp, sp, #%d\n", frame)
 	}
@@ -41,8 +68,17 @@ func EmitDarwinARM64Flow(w io.Writer, f Flow) error {
 		store(i, i)
 	}
 	for i, b := range f.Blocks {
-		put("Lforge_block_%d:\n", i)
+		put("Lforge_block_%d_%d:\n", index, i)
 		for j, v := range b.Values {
+			if v.Op == Call {
+				call := b.Calls[j]
+				for arg, value := range call.Args {
+					load(arg, value)
+				}
+				put("\tbl Lforge_function_%d\n", call.Callee)
+				store(0, b.Params+j)
+				continue
+			}
 			if v.Op == Const {
 				val := uint64(v.Imm)
 				put("\tmovz x9, #%d\n", uint16(val))
@@ -79,21 +115,18 @@ func EmitDarwinARM64Flow(w io.Writer, f Flow) error {
 			if frame != 0 {
 				put("\tadd sp, sp, #%d\n", frame)
 			}
+			if nonLeaf {
+				put("\tldp x29, x30, [sp], #16\n")
+			}
 			put("\tret\n")
 		case Jump:
 			edge(b.End.Yes)
 		case Branch:
 			load(9, b.End.Value)
-			put("\tcbz x9, Lforge_else_%d\n", i)
+			put("\tcbz x9, Lforge_else_%d_%d\n", index, i)
 			edge(b.End.Yes)
-			put("Lforge_else_%d:\n", i)
+			put("Lforge_else_%d_%d:\n", index, i)
 			edge(b.End.No)
 		}
 	}
-	put(".subsections_via_symbols\n")
-	n, err := io.WriteString(w, out.String())
-	if err == nil && n != out.Len() {
-		return io.ErrShortWrite
-	}
-	return err
 }
