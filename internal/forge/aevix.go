@@ -533,6 +533,10 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			}
 			l.flow.Blocks[c.block].End = Term{Op: Ret, Value: v}
 			c = nil
+		case "Call":
+			if _, err := l.lowerCall(c, &s, 0, false); err != nil {
+				return nil, err
+			}
 		case "Defer":
 			if err := l.captureDefer(c, s.Deferred); err != nil {
 				return nil, err
@@ -1142,53 +1146,9 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		}
 	}
 	if n.Type == "Call" {
-		callee, ok := l.symbols[n.Callee]
-		if !ok || l.decls[callee].isVoid() || len(n.Args) != len(l.decls[callee].Params) {
-			return 0, fmt.Errorf("unsupported Aevix call to %q", n.Callee)
-		}
-		params := l.decls[callee].Params
-		for _, pos := range n.RefArgs {
-			if pos < 0 || pos >= len(params) || !params[pos].IsRef {
-				return 0, fmt.Errorf("invalid explicit ref argument")
-			}
-		}
-		argv := make([]int, len(n.Args))
-		var refs map[int]CellRef
-		for i := range n.Args {
-			if params[i].IsRef {
-				var name string
-				arg := n.Args[i]
-				if arg.Type != "Variable" || json.Unmarshal(arg.Value, &name) != nil {
-					return 0, fmt.Errorf("ref argument requires an addressable i64 variable")
-				}
-				ref, ok := c.cells[name]
-				if !ok || l.isBool(ref) || l.isText(ref) {
-					return 0, fmt.Errorf("ref argument is not an addressable i64")
-				}
-				if refs == nil {
-					refs = make(map[int]CellRef)
-				}
-				refs[i] = ref
-				argv[i] = -1
-			} else {
-				v, err := l.expr(c, &n.Args[i], depth+1)
-				if err != nil {
-					return 0, err
-				}
-				argv[i] = v
-			}
-		}
-		j := len(b.Values)
-		if j+b.Params >= 256 {
-			return 0, fmt.Errorf("bridge value limit reached")
-		}
-		if b.Calls == nil {
-			b.Calls = make(map[int]DirectCall)
-		}
-		b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs}
-		b.Values = append(b.Values, Inst{Op: Call})
-		return b.Params + j, nil
+		return l.lowerCall(c, n, depth, true)
 	}
+
 	var op Op
 	switch n.Type {
 	case "Add":
@@ -1218,4 +1178,55 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 	id := b.Params + len(b.Values)
 	b.Values = append(b.Values, Inst{Op: op, A: a, B: right})
 	return id, nil
+}
+
+func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue bool) (int, error) {
+	b := &l.flow.Blocks[c.block]
+
+	callee, ok := l.symbols[n.Callee]
+	if !ok || (requireValue && l.decls[callee].isVoid()) || len(n.Args) != len(l.decls[callee].Params) {
+		return 0, fmt.Errorf("unsupported Aevix call to %q", n.Callee)
+	}
+	params := l.decls[callee].Params
+	for _, pos := range n.RefArgs {
+		if pos < 0 || pos >= len(params) || !params[pos].IsRef {
+			return 0, fmt.Errorf("invalid explicit ref argument")
+		}
+	}
+	argv := make([]int, len(n.Args))
+	var refs map[int]CellRef
+	for i := range n.Args {
+		if params[i].IsRef {
+			var name string
+			arg := n.Args[i]
+			if arg.Type != "Variable" || json.Unmarshal(arg.Value, &name) != nil {
+				return 0, fmt.Errorf("ref argument requires an addressable i64 variable")
+			}
+			ref, ok := c.cells[name]
+			if !ok || l.isBool(ref) || l.isText(ref) {
+				return 0, fmt.Errorf("ref argument is not an addressable i64")
+			}
+			if refs == nil {
+				refs = make(map[int]CellRef)
+			}
+			refs[i] = ref
+			argv[i] = -1
+		} else {
+			v, err := l.expr(c, &n.Args[i], depth+1)
+			if err != nil {
+				return 0, err
+			}
+			argv[i] = v
+		}
+	}
+	j := len(b.Values)
+	if j+b.Params >= 256 {
+		return 0, fmt.Errorf("bridge value limit reached")
+	}
+	if b.Calls == nil {
+		b.Calls = make(map[int]DirectCall)
+	}
+	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs}
+	b.Values = append(b.Values, Inst{Op: Call})
+	return b.Params + j, nil
 }

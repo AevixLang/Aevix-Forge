@@ -41,7 +41,7 @@ func TestStandaloneScalarProgram(t *testing.T) {
 	})
 
 	t.Run("defer", func(t *testing.T) {
-		checkStandalone(t, "defer_cleanup.aev", "0\n1\n9\n1\n2\n3\n1\n0\n0\n11\n10\n9\n")
+		checkStandalone(t, "defer_cleanup.aev", "0\n1\n9\n1\n2\n3\n1\n0\n0\n11\n12\n11\n10\n9\n")
 	})
 }
 

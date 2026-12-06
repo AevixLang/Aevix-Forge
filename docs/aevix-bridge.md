@@ -116,7 +116,8 @@ epoch cleanup on continue, break, return and normal exits. General epoch arrays 
 
 ## Deferred calls
 
-Internal void functions with by-value i64 parameters can be deferred.
+Internal void functions with by-value i64 parameters can be called or deferred.
+Ordinary direct calls may ignore an i64 result.
 The bridge captures arguments when the statement executes and invokes
 calls in LIFO order when exiting their lexical block. It runs each
 frame's deferred calls before restoring that frame's epoch. Continue,

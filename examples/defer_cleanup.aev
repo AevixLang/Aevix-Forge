@@ -36,3 +36,6 @@ for (let i: i64 = 0; i < two; i += one) {
 }
 print eval(two, one, nine, zero);
 print eval(zero, one, nine, zero);
+note(x);
+bump(ref x, one);
+note(x);
