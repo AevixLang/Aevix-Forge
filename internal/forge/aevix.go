@@ -9,7 +9,7 @@ type aevNode struct {
 	Callee                 string
 	Args                   []aevNode
 	Type                   string
-	Name                   string
+	Name                   json.RawMessage
 	VarType                string `json:"var_type"`
 	ReturnType             string `json:"return_type"`
 	IsRef                  bool   `json:"is_ref"`
@@ -40,11 +40,12 @@ func LowerCheckedAevix(data []byte, name string) (Module, error) {
 	}
 	symbols := make(map[string]int, len(ast.Body))
 	for i, fn := range ast.Body {
-		_, duplicate := symbols[fn.Name]
-		if duplicate || fn.Type != "FuncDecl" || fn.Name == "" || fn.ReturnType != "i64" || len(fn.Params) > 8 || len(fn.Body) != 1 {
-			return Module{}, fmt.Errorf("unsupported Aevix function shape: expected one statement and scalar i64 ABI")
+		id := fn.name()
+		_, duplicate := symbols[id]
+		if duplicate || fn.Type != "FuncDecl" || id == "" || fn.ReturnType != "i64" || len(fn.Params) > 8 || len(fn.Body) == 0 {
+			return Module{}, fmt.Errorf("unsupported Aevix function shape: expected a body and scalar i64 ABI")
 		}
-		symbols[fn.Name] = i
+		symbols[id] = i
 	}
 	entry, ok := symbols[name]
 	if !ok {
@@ -54,141 +55,362 @@ func LowerCheckedAevix(data []byte, name string) (Module, error) {
 	for i, fn := range ast.Body {
 		flow, err := lowerAevixFunction(fn, symbols, ast.Body)
 		if err != nil {
-			return Module{}, fmt.Errorf("%s: %w", fn.Name, err)
+			return Module{}, fmt.Errorf("%s: %w", fn.name(), err)
 		}
 		m.Functions[i] = flow
 	}
 	return m, m.Verify()
 }
 
+func (n aevNode) name() string {
+	var id string
+	if json.Unmarshal(n.Name, &id) != nil {
+		return ""
+	}
+	return id
+}
+
+type aevLower struct {
+	flow    Flow
+	symbols map[string]int
+	decls   []aevNode
+}
+type aevCursor struct {
+	block  int
+	names  []string
+	values map[string]int
+}
+type aevLoop struct {
+	header, exit int
+	names        []string
+}
+
 func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode) (Flow, error) {
-	locals := make(map[string]int, len(fn.Params))
-	for i, p := range fn.Params {
-		_, duplicate := locals[p.Name]
-		if p.Type != "Param" || p.Name == "" || p.VarType != "i64" || p.IsRef || duplicate {
+	names := make([]string, 0, len(fn.Params))
+	seen := make(map[string]bool, len(fn.Params))
+	for _, p := range fn.Params {
+		id := p.name()
+		if p.Type != "Param" || id == "" || p.VarType != "i64" || p.IsRef || seen[id] {
 			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct by-value i64")
 		}
-		locals[p.Name] = i
+		seen[id] = true
+		names = append(names, id)
 	}
-	unary := func(b *Block, n *aevNode, depth int, recur func(*Block, *aevNode, int) (int, error)) (int, error) {
-		if n == nil || depth > 32 || len(b.Values)+b.Params >= 256 {
-			return 0, fmt.Errorf("missing expression or bridge limit reached")
+	l := aevLower{symbols: symbols, decls: decls}
+	entry, err := l.newBlock(names)
+	if err != nil {
+		return Flow{}, err
+	}
+	end, err := l.statements(entry, fn.Body, nil, 0)
+	if err != nil {
+		return Flow{}, err
+	}
+	if end != nil {
+		return Flow{}, fmt.Errorf("unsupported function: an exit lacks a return")
+	}
+	return l.flow, nil
+}
+
+func (l *aevLower) newBlock(names []string) (*aevCursor, error) {
+	if len(l.flow.Blocks) == 64 || len(names) > 8 {
+		return nil, fmt.Errorf("Aevix control-flow bridge limit reached")
+	}
+	c := &aevCursor{block: len(l.flow.Blocks), names: append([]string(nil), names...), values: make(map[string]int, len(names))}
+	for i, n := range names {
+		c.values[n] = i
+	}
+	l.flow.Blocks = append(l.flow.Blocks, Block{Params: len(names)})
+	return c, nil
+}
+
+func (l *aevLower) append(c *aevCursor, v Inst) (int, error) {
+	b := &l.flow.Blocks[c.block]
+	id := b.Params + len(b.Values)
+	if id >= 256 {
+		return 0, fmt.Errorf("Aevix block value limit reached")
+	}
+	b.Values = append(b.Values, v)
+	return id, nil
+}
+
+func (c *aevCursor) edge(target int, names []string) Edge {
+	args := make([]int, len(names))
+	for i, n := range names {
+		args[i] = c.values[n]
+	}
+	return Edge{To: target, Args: args}
+}
+
+func (l *aevLower) jump(c *aevCursor, target int, names []string) {
+	l.flow.Blocks[c.block].End = Term{Op: Jump, Yes: c.edge(target, names)}
+}
+
+// A Number expression normally has the language's default integer width.
+// Accept a bare literal only in a known i64 destination and only when it
+// fits the default signed range; never widen a whole untyped expression.
+func (l *aevLower) assignedValue(c *aevCursor, data json.RawMessage) (int, error) {
+	var n aevNode
+	if err := json.Unmarshal(data, &n); err != nil {
+		return 0, fmt.Errorf("expected an expression")
+	}
+	if n.Type == "Number" {
+		var v int64
+		if err := json.Unmarshal(n.Value, &v); err != nil || len(n.Value) == 0 || string(n.Value) == "null" || v < 0 || v > 2147483647 {
+			return 0, fmt.Errorf("literal outside the bridge's checked integer range")
 		}
-		if n.Type == "Variable" {
-			var id string
-			if err := json.Unmarshal(n.Value, &id); err != nil {
-				return 0, fmt.Errorf("invalid variable")
-			}
-			if v, ok := locals[id]; ok {
-				return v, nil
-			}
-			return 0, fmt.Errorf("unsupported variable %q", id)
+		return l.append(c, Inst{Op: Const, Imm: v})
+	}
+	return l.expr(c, &n, 0)
+}
+
+func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
+	if n == nil || n.Type != "CmpOp" {
+		return 0, false, fmt.Errorf("unsupported Aevix condition: expected a signed i64 comparison")
+	}
+	a, err := l.expr(c, n.Left, 0)
+	if err != nil {
+		return 0, false, err
+	}
+	b, err := l.expr(c, n.Right, 0)
+	if err != nil {
+		return 0, false, err
+	}
+	op, invert := Slt, false
+	switch n.Op {
+	case "<":
+	case ">":
+		a, b = b, a
+	case "<=":
+		a, b = b, a
+		invert = true
+	case ">=":
+		invert = true
+	case "==":
+		op = Eq
+	case "!=":
+		op = Eq
+		invert = true
+	default:
+		return 0, false, fmt.Errorf("unsupported Aevix comparison %q", n.Op)
+	}
+	v, err := l.append(c, Inst{Op: op, A: a, B: b})
+	return v, invert, err
+}
+
+func (l *aevLower) branch(c *aevCursor, cond *aevNode, yes, no *aevCursor) error {
+	v, invert, err := l.condition(c, cond)
+	if err != nil {
+		return err
+	}
+	if invert {
+		yes, no = no, yes
+	}
+	l.flow.Blocks[c.block].End = Term{Op: Branch, Value: v, Yes: c.edge(yes.block, yes.names), No: c.edge(no.block, no.names)}
+	return nil
+}
+
+// Body cursors own their lexical variable maps. Only the bindings visible on
+// entry to a branch/loop are passed to its join or backedge.
+func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth int) (*aevCursor, error) {
+	if depth > 16 {
+		return nil, fmt.Errorf("statement nesting limit reached")
+	}
+	for _, s := range body {
+		if c == nil {
+			return nil, fmt.Errorf("unsupported statements after terminated path")
 		}
-		if n.Type == "Call" {
-			callee, ok := symbols[n.Callee]
-			if !ok || len(n.Args) != len(decls[callee].Params) {
-				return 0, fmt.Errorf("unsupported Aevix call to %q", n.Callee)
+		switch s.Type {
+		case "Return":
+			v, err := l.assignedValue(c, s.Value)
+			if err != nil {
+				return nil, err
 			}
-			argv := make([]int, len(n.Args))
-			for i := range n.Args {
-				v, err := recur(b, &n.Args[i], depth+1)
-				if err != nil {
-					return 0, err
+			l.flow.Blocks[c.block].End = Term{Op: Ret, Value: v}
+			c = nil
+		case "Let":
+			name := s.name()
+			_, shadow := c.values[name]
+			if name == "" || s.VarType != "i64" || shadow || len(c.names) >= 8 {
+				return nil, fmt.Errorf("unsupported local: expected explicit i64 without shadowing and at most eight live bindings")
+			}
+			v, err := l.assignedValue(c, s.Value)
+			if err != nil {
+				return nil, err
+			}
+			c.names = append(c.names, name)
+			c.values[name] = v
+		case "Assign":
+			var dst aevNode
+			var name string
+			if err := json.Unmarshal(s.Name, &dst); err != nil || dst.Type != "Variable" || json.Unmarshal(dst.Value, &name) != nil {
+				return nil, fmt.Errorf("unsupported assignment target")
+			}
+			old, ok := c.values[name]
+			if !ok {
+				return nil, fmt.Errorf("unsupported assignment to %q", name)
+			}
+			v, err := l.assignedValue(c, s.Value)
+			if err != nil {
+				return nil, err
+			}
+			if s.Op != "=" {
+				op := Add
+				switch s.Op {
+				case "+=":
+				case "-=":
+					op = Sub
+				case "*=":
+					op = Mul
+				default:
+					return nil, fmt.Errorf("unsupported assignment %q", s.Op)
 				}
-				argv[i] = v
+				v, err = l.append(c, Inst{Op: op, A: old, B: v})
+				if err != nil {
+					return nil, err
+				}
 			}
-			j := len(b.Values)
-			if j+b.Params >= 256 {
-				return 0, fmt.Errorf("bridge value limit reached")
+			c.values[name] = v
+		case "If":
+			names := c.names
+			yes, err := l.newBlock(names)
+			if err != nil {
+				return nil, err
 			}
-			if b.Calls == nil {
-				b.Calls = make(map[int]DirectCall)
+			no, err := l.newBlock(names)
+			if err != nil {
+				return nil, err
 			}
-			b.Calls[j] = DirectCall{Callee: callee, Args: argv}
-			b.Values = append(b.Values, Inst{Op: Call})
-			return b.Params + j, nil
-		}
-		var op Op
-		switch n.Type {
-		case "Add":
-			op = Add
-		case "Sub":
-			op = Sub
-		case "Mul":
-			op = Mul
+			if err := l.branch(c, s.Condition, yes, no); err != nil {
+				return nil, err
+			}
+			yes, err = l.statements(yes, s.ThenBody, loop, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			no, err = l.statements(no, s.ElseBody, loop, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			if yes == nil && no == nil {
+				c = nil
+				continue
+			}
+			join, err := l.newBlock(names)
+			if err != nil {
+				return nil, err
+			}
+			if yes != nil {
+				l.jump(yes, join.block, names)
+			}
+			if no != nil {
+				l.jump(no, join.block, names)
+			}
+			c = join
+		case "While":
+			names := c.names
+			header, err := l.newBlock(names)
+			if err != nil {
+				return nil, err
+			}
+			bodyBlock, err := l.newBlock(names)
+			if err != nil {
+				return nil, err
+			}
+			exit, err := l.newBlock(names)
+			if err != nil {
+				return nil, err
+			}
+			l.jump(c, header.block, names)
+			if err := l.branch(header, s.Condition, bodyBlock, exit); err != nil {
+				return nil, err
+			}
+			tail, err := l.statements(bodyBlock, s.Body, &aevLoop{header.block, exit.block, names}, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			if tail != nil {
+				l.jump(tail, header.block, names)
+			}
+			c = exit
+		case "Break", "Continue":
+			if loop == nil {
+				return nil, fmt.Errorf("loop transfer outside loop")
+			}
+			target := loop.header
+			if s.Type == "Break" {
+				target = loop.exit
+			}
+			l.jump(c, target, loop.names)
+			c = nil
 		default:
-			return 0, fmt.Errorf("unsupported Aevix expression %q", n.Type)
+			return nil, fmt.Errorf("unsupported Aevix statement %q", s.Type)
 		}
-		a, err := recur(b, n.Left, depth+1)
-		if err != nil {
-			return 0, err
+	}
+	return c, nil
+}
+
+func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
+	b := &l.flow.Blocks[c.block]
+	if n == nil || depth > 32 || len(b.Values)+b.Params >= 256 {
+		return 0, fmt.Errorf("missing expression or bridge limit reached")
+	}
+	if n.Type == "Variable" {
+		var id string
+		if err := json.Unmarshal(n.Value, &id); err != nil {
+			return 0, fmt.Errorf("invalid variable")
 		}
-		c, err := recur(b, n.Right, depth+1)
-		if err != nil {
-			return 0, err
+		if v, ok := c.values[id]; ok {
+			return v, nil
 		}
-		if len(b.Values)+b.Params >= 256 {
+		return 0, fmt.Errorf("unsupported variable %q", id)
+	}
+	if n.Type == "Call" {
+		callee, ok := l.symbols[n.Callee]
+		if !ok || len(n.Args) != len(l.decls[callee].Params) {
+			return 0, fmt.Errorf("unsupported Aevix call to %q", n.Callee)
+		}
+		argv := make([]int, len(n.Args))
+		for i := range n.Args {
+			v, err := l.expr(c, &n.Args[i], depth+1)
+			if err != nil {
+				return 0, err
+			}
+			argv[i] = v
+		}
+		j := len(b.Values)
+		if j+b.Params >= 256 {
 			return 0, fmt.Errorf("bridge value limit reached")
 		}
-		id := b.Params + len(b.Values)
-		b.Values = append(b.Values, Inst{Op: op, A: a, B: c})
-		return id, nil
-	}
-	var expr func(*Block, *aevNode, int) (int, error)
-	expr = func(b *Block, n *aevNode, depth int) (int, error) { return unary(b, n, depth, expr) }
-	emitReturn := func(body []aevNode) (Block, error) {
-		b := Block{Params: len(fn.Params)}
-		if len(body) != 1 || body[0].Type != "Return" {
-			return b, fmt.Errorf("unsupported branch: expected a single return")
+		if b.Calls == nil {
+			b.Calls = make(map[int]DirectCall)
 		}
-		var n aevNode
-		if err := json.Unmarshal(body[0].Value, &n); err != nil {
-			return b, fmt.Errorf("return requires an expression")
-		}
-		v, err := expr(&b, &n, 0)
-		b.End = Term{Op: Ret, Value: v}
-		return b, err
+		b.Calls[j] = DirectCall{Callee: callee, Args: argv}
+		b.Values = append(b.Values, Inst{Op: Call})
+		return b.Params + j, nil
 	}
-	if fn.Body[0].Type == "Return" {
-		ret, err := emitReturn(fn.Body)
-		if err != nil {
-			return Flow{}, err
-		}
-		f := Flow{Blocks: []Block{ret}}
-		return f, nil
+	var op Op
+	switch n.Type {
+	case "Add":
+		op = Add
+	case "Sub":
+		op = Sub
+	case "Mul":
+		op = Mul
+	default:
+		return 0, fmt.Errorf("unsupported Aevix expression %q", n.Type)
 	}
-	cond := fn.Body[0].Condition
-	if fn.Body[0].Type != "If" || cond == nil || cond.Type != "CmpOp" || (cond.Op != "<" && cond.Op != "==") {
-		return Flow{}, fmt.Errorf("unsupported Aevix statement or comparison")
-	}
-	b := Block{Params: len(fn.Params)}
-	a, err := expr(&b, cond.Left, 0)
+	a, err := l.expr(c, n.Left, depth+1)
 	if err != nil {
-		return Flow{}, err
+		return 0, err
 	}
-	c, err := expr(&b, cond.Right, 0)
+	right, err := l.expr(c, n.Right, depth+1)
 	if err != nil {
-		return Flow{}, err
+		return 0, err
 	}
-	op := Slt
-	if cond.Op == "==" {
-		op = Eq
+	if len(b.Values)+b.Params >= 256 {
+		return 0, fmt.Errorf("bridge value limit reached")
 	}
-	v := b.Params + len(b.Values)
-	b.Values = append(b.Values, Inst{Op: op, A: a, B: c})
-	args := make([]int, b.Params)
-	for i := range args {
-		args[i] = i
-	}
-	b.End = Term{Op: Branch, Value: v, Yes: Edge{To: 1, Args: args}, No: Edge{To: 2, Args: args}}
-	yes, err := emitReturn(fn.Body[0].ThenBody)
-	if err != nil {
-		return Flow{}, err
-	}
-	no, err := emitReturn(fn.Body[0].ElseBody)
-	if err != nil {
-		return Flow{}, err
-	}
-	f := Flow{Blocks: []Block{b, yes, no}}
-	return f, nil
+	id := b.Params + len(b.Values)
+	b.Values = append(b.Values, Inst{Op: op, A: a, B: right})
+	return id, nil
 }

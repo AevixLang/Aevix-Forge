@@ -15,6 +15,7 @@ import (
 func TestAevixBridgeDifferential(t *testing.T) {
 	t.Run("branch", func(t *testing.T) { checkAevixBridge(t, "choose.aev", false) })
 	t.Run("calls", func(t *testing.T) { checkAevixBridge(t, "call_module.aev", true) })
+	t.Run("loops", func(t *testing.T) { checkAevixBridge(t, "loop_state.aev", true) })
 }
 
 func checkAevixBridge(t *testing.T, example string, calls bool) {
@@ -64,10 +65,21 @@ func checkAevixBridge(t *testing.T, example string, calls bool) {
 		cases = append(cases, [2]int{seed.Intn(8192) - 4096, seed.Intn(8192) - 4096})
 	}
 	for i, pair := range cases {
-		fmt.Fprintf(&c, "{%d,%d,%d},\n", pair[0], pair[1], i%32)
+		n := i % 32
+		if example == "loop_state.aev" {
+			n = i%32 - 3
+			// Impactful equality and break cases instead of only broad random inputs.
+			if i%4 == 0 {
+				pair[0] = i/4 + 1
+			}
+			if i%4 <= 1 {
+				pair[1] = i%12 + 5
+			}
+		}
+		fmt.Fprintf(&c, "{%d,%d,%d},\n", pair[0], pair[1], n)
 		fmt.Fprintf(&aev, "let a%d: i64 = %d; let b%d: i64 = %d; ", i, pair[0], i, pair[1])
 		if calls {
-			fmt.Fprintf(&aev, "let n%d: i64 = %d; let one%d: i64 = 1; let zero%d: i64 = 0; print choose(a%d,b%d,n%d,one%d,zero%d);\n", i, i%32, i, i, i, i, i, i, i)
+			fmt.Fprintf(&aev, "let n%d: i64 = %d; let one%d: i64 = 1; let zero%d: i64 = 0; print choose(a%d,b%d,n%d,one%d,zero%d);\n", i, n, i, i, i, i, i, i, i)
 		} else {
 			fmt.Fprintf(&aev, "print choose(a%d,b%d);\n", i, i)
 		}
