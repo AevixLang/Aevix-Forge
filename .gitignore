@@ -1,0 +1,4 @@
+/forge
+*.o
+*.s
+.DS_Store
