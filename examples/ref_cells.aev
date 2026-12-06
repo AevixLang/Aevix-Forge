@@ -1,0 +1,23 @@
+func bump(x: ref i64, delta: i64): i64 {
+    x += delta;
+    return x;
+}
+func pair(x: ref i64, y: ref i64, delta: i64): i64 {
+    x += bump(ref y, delta);
+    return x + y;
+}
+func choose(a: i64, b: i64, n: i64, one: i64, zero: i64): i64 {
+    let x: i64 = a;
+    let y: i64 = b;
+    let i: i64 = 0;
+    while (i < n) {
+        let local: i64 = i;
+        x += pair(ref local, ref y, one);
+        i += one;
+    }
+    if (a < b) {
+        x += bump(ref x, n);
+        return pair(ref x, ref y, n) + x;
+    }
+    return pair(x, y, n) + x - y + zero;
+}

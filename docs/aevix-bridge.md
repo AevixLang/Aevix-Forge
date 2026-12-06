@@ -14,7 +14,11 @@ accepts small nonnegative integer literals in direct i64 destinations, not
 general implicit-width literal expressions. No shadowing and at most eight
 visible scalar bindings in this prototype. Expressions support references,
 wrapping add/sub/mul over i64 values, signed comparisons for branching, and
-direct calls (including recursion).
+direct calls (including recursion). Internal functions can take `ref i64`.
+Modules with refs use zeroed private frame cells for ordinary variables;
+callee borrows can only designate a local cell or an incoming ref. No ref
+can become a word, be returned, or be stored. Passing the same cell to two
+ref parameters of one call is rejected, matching Aevix. Entry arguments remain by value.
 Function declarations only: no globals, imports, foreign or indirect calls.
 Output exports the C-ABI symbol `aevix_forge_entry`. The prototype
 does not invoke LLVM IR, opt or llc on the Forge path; it still depends on
@@ -36,8 +40,8 @@ from actual source with LLVM as an independent baseline. See the
 FORGE_AEVIX_REFERENCE=/absolute/path/to/built/aevix go test -count=1 -v ./cmd/forge-aevix
 ```
 
-The test builds the Forge assembly, runs four sets of 64 inputs (including both arms,
-signed values, recursion, loop state, skips and early exits), compares stdout with the same function on the existing
+The test builds the Forge assembly, runs five sets of 64 inputs (including both arms,
+signed values, recursion, loop state, skips, early exits and forwarded references and self-mutation in a compound assignment), compares stdout with the same function on the existing
 Aevix/LLVM path, and checks that unsupported or invalid inputs emit nothing.
 The eight-register scalar call path is verified separately against C. See the
 [Apple ARM64 ABI](https://developer.apple.com/documentation/xcode/writing-arm64-code-for-apple-platforms)

@@ -3,11 +3,13 @@ package forge
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 )
 
 type aevNode struct {
 	Callee                 string
 	Args                   []aevNode
+	RefArgs                []int `json:"explicit_ref_args"`
 	Type                   string
 	Name                   json.RawMessage
 	VarType                string `json:"var_type"`
@@ -39,6 +41,7 @@ func LowerCheckedAevix(data []byte, name string) (Module, error) {
 	if ast.SchemaVersion != 7 || ast.Type != "Program" || len(ast.Body) < 1 || len(ast.Body) > 32 {
 		return Module{}, fmt.Errorf("unsupported Aevix module: expected schema 7 and 1 to 32 functions")
 	}
+	cellMode := false
 	symbols := make(map[string]int, len(ast.Body))
 	for i, fn := range ast.Body {
 		id := fn.name()
@@ -47,14 +50,22 @@ func LowerCheckedAevix(data []byte, name string) (Module, error) {
 			return Module{}, fmt.Errorf("unsupported Aevix function shape: expected a body and scalar i64 ABI")
 		}
 		symbols[id] = i
+		for _, p := range fn.Params {
+			cellMode = cellMode || p.IsRef
+		}
 	}
 	entry, ok := symbols[name]
 	if !ok {
 		return Module{}, fmt.Errorf("entry function %q not found", name)
 	}
+	for _, p := range ast.Body[entry].Params {
+		if p.IsRef {
+			return Module{}, fmt.Errorf("unsupported Aevix parameter: exported entry must be by-value")
+		}
+	}
 	m := Module{Entry: entry, Functions: make([]Flow, len(ast.Body))}
 	for i, fn := range ast.Body {
-		flow, err := lowerAevixFunction(fn, symbols, ast.Body)
+		flow, err := lowerAevixFunction(fn, symbols, ast.Body, cellMode)
 		if err != nil {
 			return Module{}, fmt.Errorf("%s: %w", fn.name(), err)
 		}
@@ -72,27 +83,30 @@ func (n aevNode) name() string {
 }
 
 type aevLower struct {
-	flow    Flow
-	symbols map[string]int
-	decls   []aevNode
+	flow     Flow
+	symbols  map[string]int
+	decls    []aevNode
+	cellMode bool
 }
 type aevCursor struct {
 	block  int
 	names  []string
 	values map[string]int
+	cells  map[string]CellRef
 }
 type aevLoop struct {
 	header, exit     int
 	names, exitNames []string
 	step             *aevNode
 	stepBlock        *aevCursor
+	cells            map[string]CellRef
 }
 
 func (l *aevLower) continueLoop(c *aevCursor, loop *aevLoop) error {
 	target := loop.header
 	if loop.step != nil {
 		if loop.stepBlock == nil {
-			next, err := l.newBlock(loop.names)
+			next, err := l.newBlock(loop.names, loop.cells)
 			if err != nil {
 				return err
 			}
@@ -104,21 +118,33 @@ func (l *aevLower) continueLoop(c *aevCursor, loop *aevLoop) error {
 	return nil
 }
 
-func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode) (Flow, error) {
+func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cellMode bool) (Flow, error) {
 	names := make([]string, 0, len(fn.Params))
 	seen := make(map[string]bool, len(fn.Params))
 	for _, p := range fn.Params {
 		id := p.name()
-		if p.Type != "Param" || id == "" || p.VarType != "i64" || p.IsRef || seen[id] {
-			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct by-value i64")
+		if p.Type != "Param" || id == "" || p.VarType != "i64" || seen[id] {
+			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct i64 or ref i64")
 		}
 		seen[id] = true
 		names = append(names, id)
 	}
-	l := aevLower{symbols: symbols, decls: decls}
-	entry, err := l.newBlock(names)
+	l := aevLower{symbols: symbols, decls: decls, cellMode: cellMode}
+	entry, err := l.newBlock(names, nil)
 	if err != nil {
 		return Flow{}, err
+	}
+	if cellMode {
+		for i, name := range names {
+			if fn.Params[i].IsRef {
+				l.flow.RefMask |= 1 << i
+				entry.cells[name] = CellRef{Index: i, Incoming: true}
+			} else if err := l.bindCell(entry, name, i); err != nil {
+				return Flow{}, err
+			}
+		}
+		entry.names = nil
+		clear(entry.values)
 	}
 	end, err := l.statements(entry, fn.Body, nil, 0)
 	if err != nil {
@@ -130,11 +156,17 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode) (Fl
 	return l.flow, nil
 }
 
-func (l *aevLower) newBlock(names []string) (*aevCursor, error) {
+func (l *aevLower) newBlock(names []string, cells map[string]CellRef) (*aevCursor, error) {
 	if len(l.flow.Blocks) == 64 || len(names) > 8 {
 		return nil, fmt.Errorf("Aevix control-flow bridge limit reached")
 	}
 	c := &aevCursor{block: len(l.flow.Blocks), names: append([]string(nil), names...), values: make(map[string]int, len(names))}
+	if l.cellMode {
+		c.cells = maps.Clone(cells)
+		if c.cells == nil {
+			c.cells = make(map[string]CellRef)
+		}
+	}
 	for i, n := range names {
 		c.values[n] = i
 	}
@@ -150,6 +182,30 @@ func (l *aevLower) append(c *aevCursor, v Inst) (int, error) {
 	}
 	b.Values = append(b.Values, v)
 	return id, nil
+}
+
+func (l *aevLower) memory(c *aevCursor, op Op, ref CellRef, a int) (int, error) {
+	id, err := l.append(c, Inst{Op: op, A: a})
+	if err != nil {
+		return 0, err
+	}
+	b := &l.flow.Blocks[c.block]
+	if b.Memory == nil {
+		b.Memory = make(map[int]CellRef)
+	}
+	b.Memory[id-b.Params] = ref
+	return id, nil
+}
+
+func (l *aevLower) bindCell(c *aevCursor, name string, v int) error {
+	if l.flow.Cells >= 64 {
+		return fmt.Errorf("Aevix addressable slot limit reached")
+	}
+	slot := CellRef{Index: l.flow.Cells}
+	l.flow.Cells++
+	c.cells[name] = slot
+	_, err := l.memory(c, StoreCell, slot, v)
+	return err
 }
 
 func (c *aevCursor) edge(target int, names []string) Edge {
@@ -249,15 +305,22 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 		case "Let":
 			name := s.name()
 			_, shadow := c.values[name]
-			if name == "" || s.VarType != "i64" || shadow || len(c.names) >= 8 {
+			_, cellShadow := c.cells[name]
+			if name == "" || s.VarType != "i64" || shadow || cellShadow || len(c.names) >= 8 {
 				return nil, fmt.Errorf("unsupported local: expected explicit i64 without shadowing and at most eight live bindings")
 			}
 			v, err := l.assignedValue(c, s.Value)
 			if err != nil {
 				return nil, err
 			}
-			c.names = append(c.names, name)
-			c.values[name] = v
+			if l.cellMode {
+				if err := l.bindCell(c, name, v); err != nil {
+					return nil, err
+				}
+			} else {
+				c.names = append(c.names, name)
+				c.values[name] = v
+			}
 		case "Assign":
 			var dst aevNode
 			var name string
@@ -265,8 +328,18 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				return nil, fmt.Errorf("unsupported assignment target")
 			}
 			old, ok := c.values[name]
-			if !ok {
+			ref, addressable := c.cells[name]
+			if !ok && !addressable {
 				return nil, fmt.Errorf("unsupported assignment to %q", name)
+			}
+			// Match Aevix: a compound assignment reads the old value before a RHS
+			// call can mutate that same cell through an alias.
+			if addressable && s.Op != "=" {
+				var err error
+				old, err = l.memory(c, LoadCell, ref, 0)
+				if err != nil {
+					return nil, err
+				}
 			}
 			v, err := l.assignedValue(c, s.Value)
 			if err != nil {
@@ -288,14 +361,20 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					return nil, err
 				}
 			}
-			c.values[name] = v
+			if addressable {
+				if _, err := l.memory(c, StoreCell, ref, v); err != nil {
+					return nil, err
+				}
+			} else {
+				c.values[name] = v
+			}
 		case "If":
 			names := c.names
-			yes, err := l.newBlock(names)
+			yes, err := l.newBlock(names, c.cells)
 			if err != nil {
 				return nil, err
 			}
-			no, err := l.newBlock(names)
+			no, err := l.newBlock(names, c.cells)
 			if err != nil {
 				return nil, err
 			}
@@ -314,7 +393,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				c = nil
 				continue
 			}
-			join, err := l.newBlock(names)
+			join, err := l.newBlock(names, c.cells)
 			if err != nil {
 				return nil, err
 			}
@@ -353,6 +432,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 // fall-through go to the step block when it exists, not straight to the test.
 func (l *aevLower) lowerLoop(c *aevCursor, s aevNode, depth int) (*aevCursor, error) {
 	exitNames := append([]string(nil), c.names...)
+	exitCells := maps.Clone(c.cells)
 	if s.Type == "For" {
 		if s.Condition == nil {
 			return nil, fmt.Errorf("unsupported for without an explicit condition")
@@ -372,15 +452,15 @@ func (l *aevLower) lowerLoop(c *aevCursor, s aevNode, depth int) (*aevCursor, er
 		}
 	}
 	names := c.names
-	header, err := l.newBlock(names)
+	header, err := l.newBlock(names, c.cells)
 	if err != nil {
 		return nil, err
 	}
-	body, err := l.newBlock(names)
+	body, err := l.newBlock(names, c.cells)
 	if err != nil {
 		return nil, err
 	}
-	exit, err := l.newBlock(exitNames)
+	exit, err := l.newBlock(exitNames, exitCells)
 	if err != nil {
 		return nil, err
 	}
@@ -388,7 +468,7 @@ func (l *aevLower) lowerLoop(c *aevCursor, s aevNode, depth int) (*aevCursor, er
 	if err := l.branch(header, s.Condition, body, exit); err != nil {
 		return nil, err
 	}
-	loop := &aevLoop{header: header.block, exit: exit.block, names: names, exitNames: exitNames, step: s.Step}
+	loop := &aevLoop{header: header.block, exit: exit.block, names: names, exitNames: exitNames, step: s.Step, cells: c.cells}
 	tail, err := l.statements(body, s.Body, loop, depth+1)
 	if err != nil {
 		return nil, err
@@ -418,6 +498,9 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		if err := json.Unmarshal(n.Value, &id); err != nil {
 			return 0, fmt.Errorf("invalid variable")
 		}
+		if ref, ok := c.cells[id]; ok {
+			return l.memory(c, LoadCell, ref, 0)
+		}
 		if v, ok := c.values[id]; ok {
 			return v, nil
 		}
@@ -428,13 +511,37 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		if !ok || len(n.Args) != len(l.decls[callee].Params) {
 			return 0, fmt.Errorf("unsupported Aevix call to %q", n.Callee)
 		}
-		argv := make([]int, len(n.Args))
-		for i := range n.Args {
-			v, err := l.expr(c, &n.Args[i], depth+1)
-			if err != nil {
-				return 0, err
+		params := l.decls[callee].Params
+		for _, pos := range n.RefArgs {
+			if pos < 0 || pos >= len(params) || !params[pos].IsRef {
+				return 0, fmt.Errorf("invalid explicit ref argument")
 			}
-			argv[i] = v
+		}
+		argv := make([]int, len(n.Args))
+		var refs map[int]CellRef
+		for i := range n.Args {
+			if params[i].IsRef {
+				var name string
+				arg := n.Args[i]
+				if arg.Type != "Variable" || json.Unmarshal(arg.Value, &name) != nil {
+					return 0, fmt.Errorf("ref argument requires an addressable i64 variable")
+				}
+				ref, ok := c.cells[name]
+				if !ok {
+					return 0, fmt.Errorf("ref argument is not an addressable i64")
+				}
+				if refs == nil {
+					refs = make(map[int]CellRef)
+				}
+				refs[i] = ref
+				argv[i] = -1
+			} else {
+				v, err := l.expr(c, &n.Args[i], depth+1)
+				if err != nil {
+					return 0, err
+				}
+				argv[i] = v
+			}
 		}
 		j := len(b.Values)
 		if j+b.Params >= 256 {
@@ -443,7 +550,7 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		if b.Calls == nil {
 			b.Calls = make(map[int]DirectCall)
 		}
-		b.Calls[j] = DirectCall{Callee: callee, Args: argv}
+		b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs}
 		b.Values = append(b.Values, Inst{Op: Call})
 		return b.Params + j, nil
 	}

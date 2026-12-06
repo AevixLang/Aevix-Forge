@@ -19,6 +19,7 @@ func TestAevixBridgeDifferential(t *testing.T) {
 	t.Run("calls", func(t *testing.T) { checkAevixBridge(t, "call_module.aev", true) })
 	t.Run("loops", func(t *testing.T) { checkAevixBridge(t, "loop_state.aev", true) })
 	t.Run("counted-loops", func(t *testing.T) { checkAevixBridge(t, "for_state.aev", true) })
+	t.Run("references", func(t *testing.T) { checkAevixBridge(t, "ref_cells.aev", true) })
 }
 
 func checkAevixBridge(t *testing.T, example string, calls bool) {
@@ -69,7 +70,7 @@ func checkAevixBridge(t *testing.T, example string, calls bool) {
 	}
 	for i, pair := range cases {
 		n := i % 32
-		if example == "loop_state.aev" || example == "for_state.aev" {
+		if example == "loop_state.aev" || example == "for_state.aev" || example == "ref_cells.aev" {
 			n = i%32 - 3
 			// Impactful equality and break cases instead of only broad random inputs.
 			if i%4 == 0 {
@@ -117,9 +118,10 @@ func checkAevixBridge(t *testing.T, example string, calls bool) {
 		return
 	}
 	for kind, body := range map[string]string{
-		"unsupported": "func choose(a: i64, b: i64): i64 { return a / b; }",
-		"sema":        "func choose(a: i64, b: i64): i64 { return unknown; }",
-		"ref":         "func choose(a: ref i64, b: i64): i64 { return b; }",
+		"unsupported":   "func choose(a: i64, b: i64): i64 { return a / b; }",
+		"sema":          "func choose(a: i64, b: i64): i64 { return unknown; }",
+		"duplicate-ref": "func change(x: ref i64, y: ref i64): i64 { return x + y; } func choose(a: i64, b: i64): i64 { return change(ref a, ref a); }",
+		"ref":           "func choose(a: ref i64, b: i64): i64 { return b; }",
 	} {
 		t.Run(kind, func(t *testing.T) {
 			var out bytes.Buffer
@@ -127,7 +129,7 @@ func checkAevixBridge(t *testing.T, example string, calls bool) {
 			if err == nil || out.Len() != 0 {
 				t.Fatalf("must fail without emitting: %v", err)
 			}
-			if kind == "sema" && !strings.Contains(err.Error(), "native sema") {
+			if (kind == "sema" || kind == "duplicate-ref") && !strings.Contains(err.Error(), "native sema") {
 				t.Fatalf("wrong failing phase: %v", err)
 			}
 			if kind == "ref" && !strings.Contains(err.Error(), "unsupported Aevix parameter") {

@@ -114,12 +114,19 @@ func (f Flow) verify(signatures []callSig) error {
 					return fmt.Errorf("block %d value %d: call argument count mismatch", i, here)
 				}
 				refs := 0
+				var bound [8]CellRef
 				for pos, arg := range target.Args {
 					if sig.refs&(1<<pos) != 0 {
 						address, ok := target.Refs[pos]
 						if arg != -1 || !ok || !cellOK(address) {
 							return fmt.Errorf("block %d value %d: reference argument requires an addressable cell", i, here)
 						}
+						for _, prev := range bound[:refs] {
+							if prev == address {
+								return fmt.Errorf("block %d value %d: duplicate reference argument", i, here)
+							}
+						}
+						bound[refs] = address
 						refs++
 					} else if !isWord(arg, here) {
 						return fmt.Errorf("block %d value %d: call needs prior word operands", i, here)
