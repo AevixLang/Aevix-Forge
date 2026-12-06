@@ -11,6 +11,8 @@ const (
 	Ult
 	Slt
 	Call
+	LoadCell
+	StoreCell
 )
 
 type TermOp uint8
@@ -33,19 +35,38 @@ type Term struct {
 type Block struct {
 	Params int
 	Values []Inst
+	Memory map[int]CellRef    // indexed by instruction position
 	Calls  map[int]DirectCall // indexed by instruction position, not value ID
 	End    Term
 }
-type Flow struct{ Blocks []Block }
+type Flow struct {
+	Blocks  []Block
+	Cells   int
+	RefMask uint8
+}
 
 // Verify uses block-local SSA namespaces. A reference can only see a block's
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
-func (f Flow) Verify() error { return f.verify(nil) }
+func (f Flow) Verify() error {
+	if f.RefMask != 0 {
+		return fmt.Errorf("standalone flow cannot take reference parameters")
+	}
+	return f.verify(nil)
+}
 
-func (f Flow) verify(arities []int) error {
+func (f Flow) verify(signatures []callSig) error {
 	if len(f.Blocks) < 1 || len(f.Blocks) > 64 {
 		return fmt.Errorf("expected 1 to 64 blocks")
+	}
+	if f.Cells < 0 || f.Cells > 64 {
+		return fmt.Errorf("invalid number of local cells")
+	}
+	cellOK := func(ref CellRef) bool {
+		if ref.Incoming {
+			return ref.Index >= 0 && ref.Index < 8 && f.RefMask&(1<<ref.Index) != 0
+		}
+		return ref.Index >= 0 && ref.Index < f.Cells
 	}
 	total := 0
 	for i, b := range f.Blocks {
@@ -56,40 +77,80 @@ func (f Flow) verify(arities []int) error {
 		if b.Params+len(b.Values) > 256 || total > 256 {
 			return fmt.Errorf("block %d: value limit exceeded", i)
 		}
-		var kinds [256]bool // false is a word, true is a comparison result
-		callCount := 0
+		const word, condition, unavailable = 0, 1, 2
+		var kinds [256]uint8
+		if i == 0 {
+			for p := 0; p < b.Params; p++ {
+				if f.RefMask&(1<<p) != 0 {
+					kinds[p] = unavailable
+				}
+			}
+		}
+		callCount, memoryCount := 0, 0
+		isWord := func(v, before int) bool { return v >= 0 && v < before && kinds[v] == word }
 		for j, v := range b.Values {
 			here := b.Params + j
 			switch v.Op {
 			case Const:
+			case LoadCell, StoreCell:
+				addr, ok := b.Memory[j]
+				if !ok || !cellOK(addr) {
+					return fmt.Errorf("block %d value %d: invalid cell", i, here)
+				}
+				if v.Op == StoreCell {
+					if !isWord(v.A, here) {
+						return fmt.Errorf("block %d value %d: store requires a prior word", i, here)
+					}
+					kinds[here] = unavailable
+				}
+				memoryCount++
 			case Call:
 				target, ok := b.Calls[j]
-				if !ok || target.Callee < 0 || target.Callee >= len(arities) {
+				if !ok || target.Callee < 0 || target.Callee >= len(signatures) {
 					return fmt.Errorf("block %d value %d: call requires a resolved module target", i, here)
 				}
-				if len(target.Args) != arities[target.Callee] {
+				sig := signatures[target.Callee]
+				if len(target.Args) != sig.arity {
 					return fmt.Errorf("block %d value %d: call argument count mismatch", i, here)
 				}
-				for _, arg := range target.Args {
-					if arg < 0 || arg >= here || kinds[arg] {
+				refs := 0
+				for pos, arg := range target.Args {
+					if sig.refs&(1<<pos) != 0 {
+						address, ok := target.Refs[pos]
+						if arg != -1 || !ok || !cellOK(address) {
+							return fmt.Errorf("block %d value %d: reference argument requires an addressable cell", i, here)
+						}
+						refs++
+					} else if !isWord(arg, here) {
 						return fmt.Errorf("block %d value %d: call needs prior word operands", i, here)
 					}
 				}
+				if refs != len(target.Refs) {
+					return fmt.Errorf("block %d value %d: extraneous reference argument", i, here)
+				}
 				callCount++
 			case Add, Sub, Mul, Eq, Ult, Slt:
-				if v.A < 0 || v.B < 0 || v.A >= here || v.B >= here || kinds[v.A] || kinds[v.B] {
+				if !isWord(v.A, here) || !isWord(v.B, here) {
 					return fmt.Errorf("block %d value %d: expected earlier word operands", i, here)
 				}
-				kinds[here] = v.Op >= Eq
+				if v.Op >= Eq {
+					kinds[here] = condition
+				}
 			default:
 				return fmt.Errorf("block %d value %d: unsupported instruction", i, here)
 			}
 		}
-		if callCount != len(b.Calls) {
-			return fmt.Errorf("block %d: extraneous call descriptor", i)
+		if callCount != len(b.Calls) || memoryCount != len(b.Memory) {
+			return fmt.Errorf("block %d: extraneous operation descriptor", i)
 		}
 		limit := b.Params + len(b.Values)
-		value := func(v int, isBool bool) bool { return v >= 0 && v < limit && kinds[v] == isBool }
+		value := func(v int, isBool bool) bool {
+			want := uint8(word)
+			if isBool {
+				want = condition
+			}
+			return v >= 0 && v < limit && kinds[v] == want
+		}
 		check := func(e Edge) error {
 			if e.To <= 0 || e.To >= len(f.Blocks) {
 				return fmt.Errorf("block %d: invalid target %d (entry cannot be targeted)", i, e.To)
