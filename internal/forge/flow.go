@@ -23,6 +23,8 @@ const (
 	LenText
 	EqText
 	ConcatText
+	EpochBegin
+	EpochEnd
 	PrintSpace
 	PrintLine
 )
@@ -52,11 +54,13 @@ type Block struct {
 	End    Term
 }
 type Flow struct {
-	Texts     []string // interned UTF-8 bytes; program entry only
-	TextCells uint64
-	Blocks    []Block
-	Cells     int
-	RefMask   uint8
+	Texts      []string // interned UTF-8 bytes; program entry only
+	TextCells  uint64
+	Epochs     int         // syntactic epoch sites, numbered from one
+	TextOwners map[int]int // cell to owner site; missing means root
+	Blocks     []Block
+	Cells      int
+	RefMask    uint8
 }
 
 // Verify uses block-local SSA namespaces. A reference can only see a block's
@@ -72,6 +76,9 @@ func (f Flow) Verify() error {
 func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if len(f.Blocks) < 1 || len(f.Blocks) > 64 {
 		return fmt.Errorf("expected 1 to 64 blocks")
+	}
+	if f.Epochs < 0 || f.Epochs > 16 {
+		return fmt.Errorf("invalid epoch site count")
 	}
 	if f.Cells < 0 || f.Cells > 64 {
 		return fmt.Errorf("invalid number of local cells")
@@ -128,6 +135,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			here := b.Params + j
 			switch v.Op {
 			case Const:
+			case EpochBegin, EpochEnd:
+				if v.Imm < 1 || v.Imm > int64(f.Epochs) {
+					return fmt.Errorf("block %d value %d: invalid epoch site", i, here)
+				}
+				kinds[here] = unavailable
 			case PrintText:
 				if !allowPrint || v.Imm < 0 || v.Imm >= int64(len(f.Texts)) {
 					return fmt.Errorf("block %d value %d: invalid text reference", i, here)
@@ -291,7 +303,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if count != len(f.Blocks) {
 		return fmt.Errorf("unreachable block")
 	}
-	return nil
+	return f.verifyEpochs()
 }
 
 // ParseFlow reads Forge IR v1. The input is capped before tokenization.

@@ -77,7 +77,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == SDiv || v.Op == SRem || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == SDiv || v.Op == SRem || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -89,6 +89,8 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	if f.RefMask != 0 {
 		frameSlots += f.Blocks[0].Params
 	}
+	epochBase := frameSlots
+	frameSlots += f.Epochs
 	frame := (frameSlots*8 + 15) &^ 15
 	out.Grow(256 + slots*84)
 	put := func(pattern string, args ...any) { fmt.Fprintf(out, pattern, args...) }
@@ -146,6 +148,23 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				// Darwin places the unnamed printf argument in the stack argument area.
 				load(9, v.A)
 				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, Lforge_print_i64@PAGE\n\tadd x0, x0, Lforge_print_i64@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
+				continue
+			case EpochBegin:
+				put("\tbl ___aevix_epoch_begin\n")
+				store(0, epochBase+int(v.Imm)-1)
+				// An iteration reuses static frame slots. Clear prior pointers
+				// owned by this site before any source operation can load them.
+				for slot := 0; slot < f.Cells; slot++ {
+					if f.TextOwners[slot] == int(v.Imm) {
+						put("\tadrp x9, Lforge_text_0@PAGE\n\tadd x9, x9, Lforge_text_0@PAGEOFF\n")
+						store(9, slots+slot)
+						put("\tstr xzr, [sp, #%d]\n", 8*(textLenBase+slot))
+					}
+				}
+				continue
+			case EpochEnd:
+				load(0, epochBase+int(v.Imm)-1)
+				put("\tbl ___aevix_epoch_end\n")
 				continue
 			case SetText:
 				put("\tadrp x9, Lforge_text_%d@PAGE\n\tadd x9, x9, Lforge_text_%d@PAGEOFF\n", v.Imm, v.Imm)
