@@ -24,6 +24,12 @@ func TestStandaloneScalarProgram(t *testing.T) {
 	t.Run("concat", func(t *testing.T) {
 		checkStandalone(t, "standalone_concat.aev", " \u4e8c% 4 true\n\u4e8c% \u4e8c%\u4e8c% 8 true\n\u4e8c%\u4e8c% \u4e8c%\u4e8c%\u4e8c% 12 true\ntrue true false\n>\u4e8c%\u4e8c%\u4e8c%<\n")
 	})
+
+	// Cumulative root-arena allocation is 64 * 1500 * 1501 / 2,
+	// over the runtime's 64 MiB block size. Retain the first copy.
+	t.Run("concat-arena-boundary", func(t *testing.T) {
+		checkStandalone(t, "arena_concat_stress.aev", "96000 64 true true\n")
+	})
 }
 
 func checkStandalone(t *testing.T, example, expected string) {

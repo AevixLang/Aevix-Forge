@@ -1,0 +1,15 @@
+let chunk: string = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+let value: string = "";
+let saved: string = "";
+let i: i64 = 0;
+let zero: i64 = 0;
+let one: i64 = 1;
+let limit: i64 = 1500;
+while (i < limit) {
+    value = value + chunk;
+    if (i == zero) {
+        saved = value;
+    }
+    i += one;
+}
+print to_i64(len(value)), to_i64(len(saved)), saved == chunk, value != saved;
