@@ -10,6 +10,7 @@ const (
 	Eq Op = Mul + 1 + iota
 	Ult
 	Slt
+	Call
 )
 
 type TermOp uint8
@@ -32,6 +33,7 @@ type Term struct {
 type Block struct {
 	Params int
 	Values []Inst
+	Calls  map[int]DirectCall // indexed by instruction position, not value ID
 	End    Term
 }
 type Flow struct{ Blocks []Block }
@@ -39,7 +41,9 @@ type Flow struct{ Blocks []Block }
 // Verify uses block-local SSA namespaces. A reference can only see a block's
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
-func (f Flow) Verify() error {
+func (f Flow) Verify() error { return f.verify(nil) }
+
+func (f Flow) verify(arities []int) error {
 	if len(f.Blocks) < 1 || len(f.Blocks) > 64 {
 		return fmt.Errorf("expected 1 to 64 blocks")
 	}
@@ -53,10 +57,25 @@ func (f Flow) Verify() error {
 			return fmt.Errorf("block %d: value limit exceeded", i)
 		}
 		var kinds [256]bool // false is a word, true is a comparison result
+		callCount := 0
 		for j, v := range b.Values {
 			here := b.Params + j
 			switch v.Op {
 			case Const:
+			case Call:
+				target, ok := b.Calls[j]
+				if !ok || target.Callee < 0 || target.Callee >= len(arities) {
+					return fmt.Errorf("block %d value %d: call requires a resolved module target", i, here)
+				}
+				if len(target.Args) != arities[target.Callee] {
+					return fmt.Errorf("block %d value %d: call argument count mismatch", i, here)
+				}
+				for _, arg := range target.Args {
+					if arg < 0 || arg >= here || kinds[arg] {
+						return fmt.Errorf("block %d value %d: call needs prior word operands", i, here)
+					}
+				}
+				callCount++
 			case Add, Sub, Mul, Eq, Ult, Slt:
 				if v.A < 0 || v.B < 0 || v.A >= here || v.B >= here || kinds[v.A] || kinds[v.B] {
 					return fmt.Errorf("block %d value %d: expected earlier word operands", i, here)
@@ -65,6 +84,9 @@ func (f Flow) Verify() error {
 			default:
 				return fmt.Errorf("block %d value %d: unsupported instruction", i, here)
 			}
+		}
+		if callCount != len(b.Calls) {
+			return fmt.Errorf("block %d: extraneous call descriptor", i)
 		}
 		limit := b.Params + len(b.Values)
 		value := func(v int, isBool bool) bool { return v >= 0 && v < limit && kinds[v] == isBool }
