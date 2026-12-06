@@ -1,0 +1,16 @@
+func quotient(a: i64, b: i64): i64 {
+    let v: i64 = a;
+    v /= b;
+    return v;
+}
+func remain(a: i64, b: i64): i64 {
+    let v: i64 = a;
+    v = v % b;
+    return v;
+}
+func divide(a: i64, b: i64, mode: i64, zero: i64): i64 {
+    if (mode == zero) {
+        return a / b + quotient(a, b);
+    }
+    return a % b + remain(a, b);
+}

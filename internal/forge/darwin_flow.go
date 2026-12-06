@@ -49,6 +49,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int) {
 	for _, b := range f.Blocks {
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
+		for _, v := range b.Values {
+			nonLeaf = nonLeaf || v.Op == SDiv || v.Op == SRem
+		}
 	}
 	refBase := slots + f.Cells
 	frameSlots := refBase
@@ -143,6 +146,18 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int) {
 					put("\tsub x9, x9, x10\n")
 				case Mul:
 					put("\tmul x9, x9, x10\n")
+				case SDiv, SRem:
+					label := fmt.Sprintf("Lforge_arith_%d_%d_%d", index, i, j)
+					// Do not inherit ARM's defined zero/overflow result: Aevix must fail.
+					put("\tcbz x10, %s_zero\n\tcmn x10, #1\n\tb.ne %s_ok\n", label, label)
+					put("\tmovz x11, #32768, lsl #48\n\tcmp x9, x11\n\tb.ne %s_ok\n", label)
+					put("\tmov w0, #1\n\tb %s_fail\n%s_zero:\n\tmov w0, #0\n", label, label)
+					put("%s_fail:\n\tbl ___aevix_invalid_integer_arithmetic\n\tbrk #0\n%s_ok:\n", label, label)
+					if v.Op == SDiv {
+						put("\tsdiv x9, x9, x10\n")
+					} else {
+						put("\tsdiv x11, x9, x10\n\tmsub x9, x11, x10, x9\n")
+					}
 				case Eq, Ult, Slt:
 					cond := "eq"
 					if v.Op == Ult {

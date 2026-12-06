@@ -353,6 +353,8 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					op = Sub
 				case "*=":
 					op = Mul
+				case "/=":
+					op = SDiv
 				default:
 					return nil, fmt.Errorf("unsupported assignment %q", s.Op)
 				}
@@ -562,6 +564,10 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		op = Sub
 	case "Mul":
 		op = Mul
+	case "Div":
+		op = SDiv
+	case "Mod":
+		op = SRem
 	default:
 		return 0, fmt.Errorf("unsupported Aevix expression %q", n.Type)
 	}

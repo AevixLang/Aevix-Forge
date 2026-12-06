@@ -13,6 +13,8 @@ const (
 	Call
 	LoadCell
 	StoreCell
+	SDiv
+	SRem
 )
 
 type TermOp uint8
@@ -136,11 +138,11 @@ func (f Flow) verify(signatures []callSig) error {
 					return fmt.Errorf("block %d value %d: extraneous reference argument", i, here)
 				}
 				callCount++
-			case Add, Sub, Mul, Eq, Ult, Slt:
+			case Add, Sub, Mul, Eq, Ult, Slt, SDiv, SRem:
 				if !isWord(v.A, here) || !isWord(v.B, here) {
 					return fmt.Errorf("block %d value %d: expected earlier word operands", i, here)
 				}
-				if v.Op >= Eq {
+				if v.Op == Eq || v.Op == Ult || v.Op == Slt {
 					kinds[here] = condition
 				}
 			default:

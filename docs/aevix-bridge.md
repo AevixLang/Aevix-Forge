@@ -48,3 +48,9 @@ The eight-register scalar call path is verified separately against C. See the
 and [AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst).
 The reference checkout is never modified. The test only runs on macOS ARM64
 with an explicit reference checkout and the matching LLVM and Xcode tools.
+
+Signed i64 division and remainder (including assignments) require linking the
+Aevix `runtime.o` for arithmetic traps. Forge checks zero divisors and
+`MIN/-1` before using ARM64 division; the runtime preserves Aevix diagnostics
+and exit codes. The differential test compares successful output and exact
+stderr/exit status on both invalid cases. The default Aevix backend is unchanged.

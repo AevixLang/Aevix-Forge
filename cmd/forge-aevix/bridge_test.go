@@ -118,7 +118,7 @@ func checkAevixBridge(t *testing.T, example string, calls bool) {
 		return
 	}
 	for kind, body := range map[string]string{
-		"unsupported":   "func choose(a: i64, b: i64): i64 { return a / b; }",
+		"unsupported":   "func choose(a: i64, b: i64): i64 { return a / to_i64(3); }",
 		"sema":          "func choose(a: i64, b: i64): i64 { return unknown; }",
 		"duplicate-ref": "func change(x: ref i64, y: ref i64): i64 { return x + y; } func choose(a: i64, b: i64): i64 { return change(ref a, ref a); }",
 		"ref":           "func choose(a: ref i64, b: i64): i64 { return b; }",
@@ -135,7 +135,7 @@ func checkAevixBridge(t *testing.T, example string, calls bool) {
 			if kind == "ref" && !strings.Contains(err.Error(), "unsupported Aevix parameter") {
 				t.Fatalf("wrong failing phase: %v", err)
 			}
-			if kind == "unsupported" && !strings.Contains(err.Error(), "unsupported Aevix expression") {
+			if kind == "unsupported" && !strings.Contains(err.Error(), "unsupported Aevix call") {
 				t.Fatalf("wrong failing phase: %v", err)
 			}
 		})
