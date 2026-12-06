@@ -774,11 +774,18 @@ func (l *aevLower) newTextCell() (int, error) {
 }
 
 func (l *aevLower) isTextExpr(c *aevCursor, n *aevNode) bool {
-	if n == nil {
+	return l.isTextExprDepth(c, n, 0)
+}
+
+func (l *aevLower) isTextExprDepth(c *aevCursor, n *aevNode, depth int) bool {
+	if n == nil || depth > 32 {
 		return false
 	}
 	if n.Type == "String" {
 		return true
+	}
+	if n.Type == "Add" {
+		return l.isTextExprDepth(c, n.Left, depth+1) && l.isTextExprDepth(c, n.Right, depth+1)
 	}
 	if n.Type != "Variable" {
 		return false
@@ -807,6 +814,14 @@ func (l *aevLower) setText(c *aevCursor, slot int, n *aevNode) error {
 		_, err = l.append(c, Inst{Op: SetText, A: slot, Imm: int64(literal)})
 		return err
 	}
+	if n.Type == "Add" {
+		operand, err := l.textOperand(c, n)
+		if err != nil {
+			return err
+		}
+		_, err = l.append(c, Inst{Op: CopyText, A: slot, B: operand})
+		return err
+	}
 	operand, err := l.textOperand(c, n)
 	if err != nil {
 		return err
@@ -828,6 +843,22 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 		var name string
 		_ = json.Unmarshal(n.Value, &name)
 		return c.cells[name].Index, nil
+	}
+	if n != nil && n.Type == "Add" && l.isTextExpr(c, n) {
+		a, err := l.textOperand(c, n.Left)
+		if err != nil {
+			return 0, err
+		}
+		b, err := l.textOperand(c, n.Right)
+		if err != nil {
+			return 0, err
+		}
+		slot, err := l.newTextCell()
+		if err != nil {
+			return 0, err
+		}
+		_, err = l.append(c, Inst{Op: ConcatText, A: slot, B: a, Imm: int64(b)})
+		return slot, err
 	}
 	if n == nil || n.Type != "String" {
 		return 0, fmt.Errorf("expected a string literal or variable")
@@ -861,6 +892,14 @@ func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
 				isBool = l.isBool(ref)
 			}
 		}
+	}
+	if l.isTextExpr(c, n) {
+		slot, err := l.textOperand(c, n)
+		if err != nil {
+			return nil, err
+		}
+		_, err = l.append(c, Inst{Op: PrintTextCell, A: slot})
+		return c, err
 	}
 	if !isBool {
 		v, err := l.expr(c, n, 0)

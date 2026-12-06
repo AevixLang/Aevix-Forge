@@ -20,6 +20,10 @@ func TestStandaloneScalarProgram(t *testing.T) {
 	t.Run("string-variables", func(t *testing.T) {
 		checkStandalone(t, "standalone_strings.aev", "ok 2 true false\n\u041f\u0440\u0438\u0432\u0435\u0442 \u4e8c% 17 true true\nok 2 true false\ntrue ok\n 0 false\n")
 	})
+
+	t.Run("concat", func(t *testing.T) {
+		checkStandalone(t, "standalone_concat.aev", " \u4e8c% 4 true\n\u4e8c% \u4e8c%\u4e8c% 8 true\n\u4e8c%\u4e8c% \u4e8c%\u4e8c%\u4e8c% 12 true\ntrue true false\n>\u4e8c%\u4e8c%\u4e8c%<\n")
+	})
 }
 
 func checkStandalone(t *testing.T, example, expected string) {
@@ -62,7 +66,7 @@ func checkStandalone(t *testing.T, example, expected string) {
 		}
 		return b
 	}
-	call("xcrun", "clang", "-arch", "arm64", "-Wl,-dead_strip", "report.s", "-o", "report")
+	call("xcrun", "clang", "-arch", "arm64", "-Wl,-dead_strip", "report.s", filepath.Join(root, "backend", "build", "runtime.o"), "-lm", "-o", "report")
 	got := call(filepath.Join(d, "report"))
 	want := call(filepath.Join(root, "aevix"), "run", file)
 	if string(got) != expected || !bytes.Equal(got, want) {

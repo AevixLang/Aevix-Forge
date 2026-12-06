@@ -22,6 +22,7 @@ const (
 	CopyText
 	LenText
 	EqText
+	ConcatText
 	PrintSpace
 	PrintLine
 )
@@ -146,6 +147,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				} else {
 					kinds[here] = unavailable
 				}
+			case ConcatText:
+				if v.Imm < 0 || v.Imm >= int64(f.Cells) || !textCell(v.A) || !textCell(v.B) || !textCell(int(v.Imm)) || v.A == v.B || int64(v.A) == v.Imm {
+					return fmt.Errorf("block %d value %d: concat needs string operands and a distinct result cell", i, here)
+				}
+				kinds[here] = unavailable
 			case LenText, PrintTextCell:
 				if !textCell(v.A) {
 					return fmt.Errorf("block %d value %d: expected a string cell", i, here)

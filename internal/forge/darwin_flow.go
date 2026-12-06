@@ -37,13 +37,9 @@ func emitDarwinModule(w io.Writer, m Module) error {
 		emitDarwinFunction(&out, f, i, m.Entry, entryName)
 	}
 	if m.Program {
-		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_print_i64:\n.asciz \"%lld\"\nLforge_print_str:\n.asciz \"%s\"\n")
+		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_print_i64:\n.asciz \"%lld\"\nLforge_print_str:\n.asciz \"%s\"\nLforge_print_span:\n.asciz \"%.*s\"\n")
 		text := m.Functions[m.Entry].Texts
-		out.WriteString(".section __TEXT,__const\n.p2align 2\nLforge_text_records:\n")
-		for i, t := range text {
-			fmt.Fprintf(&out, ".long Lforge_text_%d-Lforge_text_bytes, %d\n", i, len(t))
-		}
-		out.WriteString("Lforge_text_bytes:\n")
+		out.WriteString(".section __TEXT,__const\n")
 		for i, t := range text {
 			fmt.Fprintf(&out, "Lforge_text_%d:\n", i)
 			for j := 0; j < len(t); j += 16 {
@@ -81,10 +77,14 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == SDiv || v.Op == SRem || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == SDiv || v.Op == SRem || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
-	refBase := slots + f.Cells
+	textLenBase := slots + f.Cells
+	refBase := textLenBase
+	if f.TextCells != 0 {
+		refBase += f.Cells
+	}
 	frameSlots := refBase
 	if f.RefMask != 0 {
 		frameSlots += f.Blocks[0].Params
@@ -130,7 +130,13 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		}
 	}
 	for i := 0; i < f.Cells; i++ {
-		put("\tstr xzr, [sp, #%d]\n", 8*(slots+i))
+		if f.TextCells&(uint64(1)<<i) != 0 {
+			put("\tadrp x9, Lforge_text_0@PAGE\n\tadd x9, x9, Lforge_text_0@PAGEOFF\n")
+			store(9, slots+i)
+			put("\tstr xzr, [sp, #%d]\n", 8*(textLenBase+i))
+		} else {
+			put("\tstr xzr, [sp, #%d]\n", 8*(slots+i))
+		}
 	}
 	for i, b := range f.Blocks {
 		put("Lforge_block_%d_%d:\n", index, i)
@@ -142,29 +148,57 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, Lforge_print_i64@PAGE\n\tadd x0, x0, Lforge_print_i64@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
 				continue
 			case SetText:
-				put("\tmov x9, #%d\n", v.Imm)
+				put("\tadrp x9, Lforge_text_%d@PAGE\n\tadd x9, x9, Lforge_text_%d@PAGEOFF\n", v.Imm, v.Imm)
 				store(9, slots+v.A)
+				put("\tmov x9, #%d\n", len(f.Texts[v.Imm]))
+				store(9, textLenBase+v.A)
 				continue
 			case CopyText:
 				load(9, slots+v.B)
+				load(10, textLenBase+v.B)
 				store(9, slots+v.A)
+				store(10, textLenBase+v.A)
 				continue
 			case EqText:
-				load(9, slots+v.A)
-				load(10, slots+v.B)
-				put("\tcmp x9, x10\n\tcset x9, eq\n")
+				label := fmt.Sprintf("Lforge_eq_text_%d_%d_%d", index, i, j)
+				load(2, textLenBase+v.A)
+				load(9, textLenBase+v.B)
+				put("\tcmp x2, x9\n\tb.ne %s_no\n", label)
+				load(0, slots+v.A)
+				load(1, slots+v.B)
+				put("\tbl _memcmp\n\tcmp w0, #0\n\tcset x9, eq\n\tb %s_done\n%s_no:\n\tmov x9, #0\n%s_done:\n", label, label, label)
 				store(9, b.Params+j)
 				continue
-			case LenText, PrintTextCell:
+			case ConcatText:
+				left, right, dst := v.B, int(v.Imm), v.A
+				label := fmt.Sprintf("Lforge_concat_%d_%d_%d", index, i, j)
+				load(0, textLenBase+left)
+				load(9, textLenBase+right)
+				put("\tadd x0, x0, x9\n\tlsr x9, x0, #31\n\tcbz x9, %s_alloc\n", label)
+				// The Aevix arena accepts only nonnegative signed i32 allocation sizes.
+				// Send overflow to its normal allocation-failure path without truncating.
+				put("\tmov w0, #-1\n\tbl ___aevix_alloc\n\tbrk #0\n%s_alloc:\n", label)
+				store(0, textLenBase+dst)
+				put("\tbl ___aevix_alloc\n")
+				store(0, slots+dst)
+				load(1, slots+left)
+				load(2, textLenBase+left)
+				put("\tbl _memcpy\n")
+				load(0, slots+dst)
+				load(9, textLenBase+left)
+				put("\tadd x0, x0, x9\n")
+				load(1, slots+right)
+				load(2, textLenBase+right)
+				put("\tbl _memcpy\n")
+				continue
+			case LenText:
+				load(9, textLenBase+v.A)
+				store(9, b.Params+j)
+				continue
+			case PrintTextCell:
 				load(9, slots+v.A)
-				put("\tadrp x11, Lforge_text_records@PAGE\n\tadd x11, x11, Lforge_text_records@PAGEOFF\n\tadd x11, x11, x9, lsl #3\n")
-				if v.Op == LenText {
-					put("\tldr w9, [x11, #4]\n")
-					store(9, b.Params+j)
-					continue
-				}
-				put("\tldrsw x12, [x11]\n\tadrp x9, Lforge_text_bytes@PAGE\n\tadd x9, x9, Lforge_text_bytes@PAGEOFF\n\tadd x9, x9, x12\n")
-				emitDarwinPrintString(out)
+				load(10, textLenBase+v.A)
+				put("\tsub sp, sp, #16\n\tstr x10, [sp]\n\tstr x9, [sp, #8]\n\tadrp x0, Lforge_print_span@PAGE\n\tadd x0, x0, Lforge_print_span@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
 				continue
 			case PrintText:
 				// The string is always data; embedded percent signs cannot become format directives.

@@ -1,0 +1,14 @@
+let count: i64 = 3;
+let zero: i64 = 0;
+let one: i64 = 1;
+let mark: string = "%";
+let value: string = "";
+let old: string = value;
+while (count > zero) {
+    old = value;
+    value = value + ("二" + mark);
+    print old, value, to_i64(len(value)), old != value;
+    count -= one;
+}
+print value == "二%二%二%", ("" + "ok") == "ok", old == value;
+print ">" + value + "<";
