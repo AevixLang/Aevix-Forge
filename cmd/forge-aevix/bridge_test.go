@@ -21,6 +21,7 @@ func TestAevixBridgeDifferential(t *testing.T) {
 	t.Run("counted-loops", func(t *testing.T) { checkAevixBridge(t, "for_state.aev", true) })
 	t.Run("references", func(t *testing.T) { checkAevixBridge(t, "ref_cells.aev", true) })
 	t.Run("short-circuit", func(t *testing.T) { checkAevixBridge(t, "short_circuit.aev", true) })
+	t.Run("boolean-locals", func(t *testing.T) { checkAevixBridge(t, "bool_locals.aev", true) })
 }
 
 func checkAevixBridge(t *testing.T, example string, calls bool) {
@@ -81,7 +82,7 @@ func checkAevixBridge(t *testing.T, example string, calls bool) {
 				pair[1] = i%12 + 5
 			}
 		}
-		if example == "short_circuit.aev" {
+		if example == "short_circuit.aev" || example == "bool_locals.aev" {
 			// Zero divisors are intentional: correct short-circuit code never
 			// reaches a / b on those inputs. Also hit both outcomes of each branch.
 			if i%4 == 0 {
@@ -123,7 +124,7 @@ func checkAevixBridge(t *testing.T, example string, calls bool) {
 		}
 		return out
 	}
-	if example == "short_circuit.aev" {
+	if example == "short_circuit.aev" || example == "bool_locals.aev" {
 		call("xcrun", "clang", "-arch", "arm64", "forge.s", "native.c", filepath.Join(root, "backend", "build", "runtime.o"), "-lm", "-o", "native")
 	} else {
 		call("xcrun", "clang", "-arch", "arm64", "forge.s", "native.c", "-o", "native")

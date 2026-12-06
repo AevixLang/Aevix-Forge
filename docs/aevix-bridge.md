@@ -14,7 +14,9 @@ accepts small nonnegative integer literals in direct i64 destinations, not
 general implicit-width literal expressions. No shadowing and at most eight
 visible scalar bindings in this prototype. Expressions support references,
 wrapping add/sub/mul over i64 values, signed comparisons, bool literals,
-and short-circuit `&&`, `||`, `!` in conditions, plus
+and short-circuit `&&`, `||`, `!` in conditions and local `bool`
+initialization and reassignment. Bool storage is private; bool argument and
+result ABI is not supported. Also supported are
 direct calls (including recursion). Internal functions can take `ref i64`.
 Modules with refs use zeroed private frame cells for ordinary variables;
 callee borrows can only designate a local cell or an incoming ref. No ref
@@ -41,7 +43,7 @@ from actual source with LLVM as an independent baseline. See the
 FORGE_AEVIX_REFERENCE=/absolute/path/to/built/aevix go test -count=1 -v ./cmd/forge-aevix
 ```
 
-The test builds the Forge assembly, runs six sets of 64 inputs (including both arms,
+The test builds the Forge assembly, runs seven sets of 64 inputs (including both arms,
 signed values, recursion, loop state, skips, early exits and forwarded references and self-mutation in a compound assignment, short-circuit effects and skipped zero division), compares stdout with the same function on the existing
 Aevix/LLVM path, and checks that unsupported or invalid inputs emit nothing.
 The eight-register scalar call path is verified separately against C. See the

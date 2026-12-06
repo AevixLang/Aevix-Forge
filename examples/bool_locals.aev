@@ -1,0 +1,19 @@
+func choose(a: i64, b: i64, n: i64, one: i64, zero: i64): i64 {
+    let gate: bool = b != zero && a / b > zero;
+    let active: bool = true;
+    let count: i64 = n;
+    while (active && count > zero) {
+        let local: bool = gate || a < b;
+        if (local) {
+            count -= one;
+        } else {
+            active = false;
+        }
+        gate = !gate;
+    }
+    active = !active && (b == zero || gate);
+    if (active) {
+        return count + a;
+    }
+    return count - b;
+}

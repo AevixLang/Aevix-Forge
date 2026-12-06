@@ -83,10 +83,11 @@ func (n aevNode) name() string {
 }
 
 type aevLower struct {
-	flow     Flow
-	symbols  map[string]int
-	decls    []aevNode
-	cellMode bool
+	flow      Flow
+	symbols   map[string]int
+	decls     []aevNode
+	cellMode  bool
+	boolCells uint64
 }
 type aevCursor struct {
 	block  int
@@ -161,7 +162,7 @@ func (l *aevLower) newBlock(names []string, cells map[string]CellRef) (*aevCurso
 		return nil, fmt.Errorf("Aevix control-flow bridge limit reached")
 	}
 	c := &aevCursor{block: len(l.flow.Blocks), names: append([]string(nil), names...), values: make(map[string]int, len(names))}
-	if l.cellMode {
+	if l.cellMode || len(cells) > 0 {
 		c.cells = maps.Clone(cells)
 		if c.cells == nil {
 			c.cells = make(map[string]CellRef)
@@ -206,6 +207,45 @@ func (l *aevLower) bindCell(c *aevCursor, name string, v int) error {
 	c.cells[name] = slot
 	_, err := l.memory(c, StoreCell, slot, v)
 	return err
+}
+
+// Bool cells are implementation details of the checked source bridge: only
+// canonical 0/1 is stored, and they are never exposed to word expressions or ref.
+func (l *aevLower) isBool(ref CellRef) bool {
+	return !ref.Incoming && l.boolCells&(uint64(1)<<ref.Index) != 0
+}
+
+func (l *aevLower) assignBool(c *aevCursor, ref CellRef, data json.RawMessage) (*aevCursor, error) {
+	var cond aevNode
+	if err := json.Unmarshal(data, &cond); err != nil {
+		return nil, fmt.Errorf("expected a bool expression")
+	}
+	yes, err := l.newBlock(c.names, c.cells)
+	if err != nil {
+		return nil, err
+	}
+	no, err := l.newBlock(c.names, c.cells)
+	if err != nil {
+		return nil, err
+	}
+	join, err := l.newBlock(c.names, c.cells)
+	if err != nil {
+		return nil, err
+	}
+	if err := l.branch(c, &cond, yes, no); err != nil {
+		return nil, err
+	}
+	for i, arm := range []*aevCursor{no, yes} {
+		v, err := l.append(arm, Inst{Op: Const, Imm: int64(i)})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := l.memory(arm, StoreCell, ref, v); err != nil {
+			return nil, err
+		}
+		l.jump(arm, join.block, join.names)
+	}
+	return join, nil
 }
 
 func (c *aevCursor) edge(target int, names []string) Edge {
@@ -305,6 +345,25 @@ func (l *aevLower) branchCondition(c *aevCursor, cond *aevNode, yes, no *aevCurs
 			return fmt.Errorf("invalid logical negation")
 		}
 		return l.branchCondition(c, &operand, no, yes, depth+1)
+	case "Variable":
+		var name string
+		if e := json.Unmarshal(cond.Value, &name); e != nil {
+			return fmt.Errorf("invalid bool variable")
+		}
+		ref, ok := c.cells[name]
+		if !ok || !l.isBool(ref) {
+			return fmt.Errorf("expected a local bool variable")
+		}
+		value, e := l.memory(c, LoadCell, ref, 0)
+		if e != nil {
+			return e
+		}
+		zero, e := l.append(c, Inst{Op: Const})
+		if e != nil {
+			return e
+		}
+		v, err = l.append(c, Inst{Op: Eq, A: value, B: zero})
+		yes, no = no, yes
 	case "Bool":
 		// Keep both syntactic edges for the verifier. Native execution selects
 		// only the expected one; a later CFG optimizer can fold the comparison.
@@ -361,6 +420,24 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			name := s.name()
 			_, shadow := c.values[name]
 			_, cellShadow := c.cells[name]
+			if s.VarType == "bool" {
+				if name == "" || shadow || cellShadow || l.flow.Cells >= 64 {
+					return nil, fmt.Errorf("unsupported bool local declaration")
+				}
+				ref := CellRef{Index: l.flow.Cells}
+				l.boolCells |= uint64(1) << ref.Index
+				l.flow.Cells++
+				join, err := l.assignBool(c, ref, s.Value)
+				if err != nil {
+					return nil, err
+				}
+				if join.cells == nil {
+					join.cells = make(map[string]CellRef)
+				}
+				join.cells[name] = ref
+				c = join
+				continue
+			}
 			if name == "" || s.VarType != "i64" || shadow || cellShadow || len(c.names) >= 8 {
 				return nil, fmt.Errorf("unsupported local: expected explicit i64 without shadowing and at most eight live bindings")
 			}
@@ -386,6 +463,17 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			ref, addressable := c.cells[name]
 			if !ok && !addressable {
 				return nil, fmt.Errorf("unsupported assignment to %q", name)
+			}
+			if addressable && l.isBool(ref) {
+				if s.Op != "=" {
+					return nil, fmt.Errorf("unsupported bool assignment operator")
+				}
+				var err error
+				c, err = l.assignBool(c, ref, s.Value)
+				if err != nil {
+					return nil, err
+				}
+				continue
 			}
 			// Match Aevix: a compound assignment reads the old value before a RHS
 			// call can mutate that same cell through an alias.
@@ -556,6 +644,9 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 			return 0, fmt.Errorf("invalid variable")
 		}
 		if ref, ok := c.cells[id]; ok {
+			if l.isBool(ref) {
+				return 0, fmt.Errorf("bool variable is not an i64 expression")
+			}
 			return l.memory(c, LoadCell, ref, 0)
 		}
 		if v, ok := c.values[id]; ok {
@@ -584,7 +675,7 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 					return 0, fmt.Errorf("ref argument requires an addressable i64 variable")
 				}
 				ref, ok := c.cells[name]
-				if !ok {
+				if !ok || l.isBool(ref) {
 					return 0, fmt.Errorf("ref argument is not an addressable i64")
 				}
 				if refs == nil {
