@@ -16,6 +16,7 @@ type aevNode struct {
 	Op                     string
 	Value                  json.RawMessage
 	Left, Right, Condition *aevNode
+	Init, Step             *aevNode
 	Params, Body           []aevNode
 	ThenBody               []aevNode `json:"then_body"`
 	ElseBody               []aevNode `json:"else_body"`
@@ -81,8 +82,26 @@ type aevCursor struct {
 	values map[string]int
 }
 type aevLoop struct {
-	header, exit int
-	names        []string
+	header, exit     int
+	names, exitNames []string
+	step             *aevNode
+	stepBlock        *aevCursor
+}
+
+func (l *aevLower) continueLoop(c *aevCursor, loop *aevLoop) error {
+	target := loop.header
+	if loop.step != nil {
+		if loop.stepBlock == nil {
+			next, err := l.newBlock(loop.names)
+			if err != nil {
+				return err
+			}
+			loop.stepBlock = next
+		}
+		target = loop.stepBlock.block
+	}
+	l.jump(c, target, loop.names)
+	return nil
 }
 
 func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode) (Flow, error) {
@@ -306,47 +325,87 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				l.jump(no, join.block, names)
 			}
 			c = join
-		case "While":
-			names := c.names
-			header, err := l.newBlock(names)
+		case "While", "For":
+			var err error
+			c, err = l.lowerLoop(c, s, depth)
 			if err != nil {
 				return nil, err
 			}
-			bodyBlock, err := l.newBlock(names)
-			if err != nil {
-				return nil, err
-			}
-			exit, err := l.newBlock(names)
-			if err != nil {
-				return nil, err
-			}
-			l.jump(c, header.block, names)
-			if err := l.branch(header, s.Condition, bodyBlock, exit); err != nil {
-				return nil, err
-			}
-			tail, err := l.statements(bodyBlock, s.Body, &aevLoop{header.block, exit.block, names}, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			if tail != nil {
-				l.jump(tail, header.block, names)
-			}
-			c = exit
 		case "Break", "Continue":
 			if loop == nil {
 				return nil, fmt.Errorf("loop transfer outside loop")
 			}
-			target := loop.header
 			if s.Type == "Break" {
-				target = loop.exit
+				l.jump(c, loop.exit, loop.exitNames)
+			} else if err := l.continueLoop(c, loop); err != nil {
+				return nil, err
 			}
-			l.jump(c, target, loop.names)
 			c = nil
 		default:
 			return nil, fmt.Errorf("unsupported Aevix statement %q", s.Type)
 		}
 	}
 	return c, nil
+}
+
+// A for initializer belongs to the loop scope, unlike a while. Break and
+// the false condition edge pass only outer bindings. Continue and natural
+// fall-through go to the step block when it exists, not straight to the test.
+func (l *aevLower) lowerLoop(c *aevCursor, s aevNode, depth int) (*aevCursor, error) {
+	exitNames := append([]string(nil), c.names...)
+	if s.Type == "For" {
+		if s.Condition == nil {
+			return nil, fmt.Errorf("unsupported for without an explicit condition")
+		}
+		if s.Step != nil && s.Step.Type != "Assign" {
+			return nil, fmt.Errorf("unsupported for step")
+		}
+		if s.Init != nil {
+			if s.Init.Type != "Let" && s.Init.Type != "Assign" {
+				return nil, fmt.Errorf("unsupported for initializer")
+			}
+			var err error
+			c, err = l.statements(c, []aevNode{*s.Init}, nil, depth+1)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	names := c.names
+	header, err := l.newBlock(names)
+	if err != nil {
+		return nil, err
+	}
+	body, err := l.newBlock(names)
+	if err != nil {
+		return nil, err
+	}
+	exit, err := l.newBlock(exitNames)
+	if err != nil {
+		return nil, err
+	}
+	l.jump(c, header.block, names)
+	if err := l.branch(header, s.Condition, body, exit); err != nil {
+		return nil, err
+	}
+	loop := &aevLoop{header: header.block, exit: exit.block, names: names, exitNames: exitNames, step: s.Step}
+	tail, err := l.statements(body, s.Body, loop, depth+1)
+	if err != nil {
+		return nil, err
+	}
+	if tail != nil {
+		if err := l.continueLoop(tail, loop); err != nil {
+			return nil, err
+		}
+	}
+	if loop.stepBlock != nil {
+		step, err := l.statements(loop.stepBlock, []aevNode{*loop.step}, nil, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		l.jump(step, header.block, names)
+	}
+	return exit, nil
 }
 
 func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {

@@ -1,0 +1,26 @@
+func choose(a: i64, b: i64, n: i64, one: i64, zero: i64): i64 {
+    let total: i64 = b;
+    for (let i: i64 = 0; i < n; i += one) {
+        if (i == a) {
+            continue;
+        }
+        let j: i64 = i;
+        while (j > zero) {
+            total += j;
+            if (j == one) {
+                break;
+            }
+            j -= one;
+        }
+        if (total > b) {
+            break;
+        }
+        total += a;
+    }
+    for (let k: i64 = 0; k < n; k += one) {
+        total += k;
+        break;
+    }
+    let i: i64 = total;
+    return i;
+}

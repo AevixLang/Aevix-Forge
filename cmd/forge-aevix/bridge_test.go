@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"math/rand"
 	"os"
@@ -10,12 +11,14 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAevixBridgeDifferential(t *testing.T) {
 	t.Run("branch", func(t *testing.T) { checkAevixBridge(t, "choose.aev", false) })
 	t.Run("calls", func(t *testing.T) { checkAevixBridge(t, "call_module.aev", true) })
 	t.Run("loops", func(t *testing.T) { checkAevixBridge(t, "loop_state.aev", true) })
+	t.Run("counted-loops", func(t *testing.T) { checkAevixBridge(t, "for_state.aev", true) })
 }
 
 func checkAevixBridge(t *testing.T, example string, calls bool) {
@@ -66,7 +69,7 @@ func checkAevixBridge(t *testing.T, example string, calls bool) {
 	}
 	for i, pair := range cases {
 		n := i % 32
-		if example == "loop_state.aev" {
+		if example == "loop_state.aev" || example == "for_state.aev" {
 			n = i%32 - 3
 			// Impactful equality and break cases instead of only broad random inputs.
 			if i%4 == 0 {
@@ -93,7 +96,9 @@ func checkAevixBridge(t *testing.T, example string, calls bool) {
 	write("oracle.aev", []byte(aev.String()))
 	call := func(exe string, args ...string) []byte {
 		t.Helper()
-		cmd := exec.Command(exe, args...)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, exe, args...)
 		cmd.Dir = dir
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr

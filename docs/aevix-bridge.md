@@ -6,10 +6,15 @@ snapshot, then emits Darwin ARM64 assembly from Forge. Pass the matching tool
 pair from an Aevix 0.13.0 toolchain. The existing stable Aevix CLI is not changed.
 
 The accepted module is 1 to 32 functions with 0 to 8 distinct by-value
-`i64` parameters and an `i64` return. A function may return an expression or
-use one explicit `if/else` with a return in each arm. Operators are parameter
-references, wrapping add/sub/mul and signed less-than or equality for the
-condition, plus direct calls to these functions (including recursion).
+`i64` parameters and an `i64` return. Functions may contain explicit `i64` locals, assignments (`=`, `+=`, `-=`,
+`*=`), `if/else`, `while` and numeric `for` with an explicit condition,
+`break`, `continue` and `return`. Branches and loops pass visible bindings as
+block parameters; initializer bindings exit scope after a `for`. The bridge
+accepts small nonnegative integer literals in direct i64 destinations, not
+general implicit-width literal expressions. No shadowing and at most eight
+visible scalar bindings in this prototype. Expressions support references,
+wrapping add/sub/mul over i64 values, signed comparisons for branching, and
+direct calls (including recursion).
 Function declarations only: no globals, imports, foreign or indirect calls.
 Output exports the C-ABI symbol `aevix_forge_entry`. The prototype
 does not invoke LLVM IR, opt or llc on the Forge path; it still depends on
@@ -31,8 +36,8 @@ from actual source with LLVM as an independent baseline. See the
 FORGE_AEVIX_REFERENCE=/absolute/path/to/built/aevix go test -count=1 -v ./cmd/forge-aevix
 ```
 
-The test builds the Forge assembly, runs two sets of 64 inputs (including both arms,
-signed values and recursion), compares stdout with the same function on the existing
+The test builds the Forge assembly, runs four sets of 64 inputs (including both arms,
+signed values, recursion, loop state, skips and early exits), compares stdout with the same function on the existing
 Aevix/LLVM path, and checks that unsupported or invalid inputs emit nothing.
 The eight-register scalar call path is verified separately against C. See the
 [Apple ARM64 ABI](https://developer.apple.com/documentation/xcode/writing-arm64-code-for-apple-platforms)
