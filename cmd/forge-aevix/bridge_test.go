@@ -20,6 +20,7 @@ func TestAevixBridgeDifferential(t *testing.T) {
 	t.Run("loops", func(t *testing.T) { checkAevixBridge(t, "loop_state.aev", true) })
 	t.Run("counted-loops", func(t *testing.T) { checkAevixBridge(t, "for_state.aev", true) })
 	t.Run("references", func(t *testing.T) { checkAevixBridge(t, "ref_cells.aev", true) })
+	t.Run("short-circuit", func(t *testing.T) { checkAevixBridge(t, "short_circuit.aev", true) })
 }
 
 func checkAevixBridge(t *testing.T, example string, calls bool) {
@@ -80,6 +81,19 @@ func checkAevixBridge(t *testing.T, example string, calls bool) {
 				pair[1] = i%12 + 5
 			}
 		}
+		if example == "short_circuit.aev" {
+			// Zero divisors are intentional: correct short-circuit code never
+			// reaches a / b on those inputs. Also hit both outcomes of each branch.
+			if i%4 == 0 {
+				pair[1] = 0
+			}
+			if i%4 == 1 {
+				pair[0] = pair[1]
+			}
+			if i%4 == 2 {
+				pair[0], pair[1] = 1, 2
+			}
+		}
 		fmt.Fprintf(&c, "{%d,%d,%d},\n", pair[0], pair[1], n)
 		fmt.Fprintf(&aev, "let a%d: i64 = %d; let b%d: i64 = %d; ", i, pair[0], i, pair[1])
 		if calls {
@@ -109,7 +123,11 @@ func checkAevixBridge(t *testing.T, example string, calls bool) {
 		}
 		return out
 	}
-	call("xcrun", "clang", "-arch", "arm64", "forge.s", "native.c", "-o", "native")
+	if example == "short_circuit.aev" {
+		call("xcrun", "clang", "-arch", "arm64", "forge.s", "native.c", filepath.Join(root, "backend", "build", "runtime.o"), "-lm", "-o", "native")
+	} else {
+		call("xcrun", "clang", "-arch", "arm64", "forge.s", "native.c", "-o", "native")
+	}
 	got, want := call(filepath.Join(dir, "native")), call(cli, "run", "oracle.aev")
 	if bytes.Count(got, []byte("\n")) != len(cases) || !bytes.Equal(got, want) {
 		t.Fatalf("native/LLVM mismatch\nForge:\n%s\nLLVM:\n%s", got, want)

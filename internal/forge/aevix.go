@@ -273,12 +273,67 @@ func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
 }
 
 func (l *aevLower) branch(c *aevCursor, cond *aevNode, yes, no *aevCursor) error {
-	v, invert, err := l.condition(c, cond)
+	return l.branchCondition(c, cond, yes, no, 0)
+}
+
+// Logical expressions are control flow, not eager word arithmetic. The RHS
+// lives in a separate block with only the edge that requires evaluation.
+func (l *aevLower) branchCondition(c *aevCursor, cond *aevNode, yes, no *aevCursor, depth int) error {
+	if cond == nil || depth > 32 {
+		return fmt.Errorf("missing condition or logical nesting limit reached")
+	}
+	var v int
+	var err error
+	switch cond.Type {
+	case "And", "Or":
+		rhs, e := l.newBlock(c.names, c.cells)
+		if e != nil {
+			return e
+		}
+		if cond.Type == "And" {
+			e = l.branchCondition(c, cond.Left, rhs, no, depth+1)
+		} else {
+			e = l.branchCondition(c, cond.Left, yes, rhs, depth+1)
+		}
+		if e != nil {
+			return e
+		}
+		return l.branchCondition(rhs, cond.Right, yes, no, depth+1)
+	case "Not":
+		var operand aevNode
+		if e := json.Unmarshal(cond.Value, &operand); e != nil {
+			return fmt.Errorf("invalid logical negation")
+		}
+		return l.branchCondition(c, &operand, no, yes, depth+1)
+	case "Bool":
+		// Keep both syntactic edges for the verifier. Native execution selects
+		// only the expected one; a later CFG optimizer can fold the comparison.
+		var bit int64
+		switch string(cond.Value) {
+		case "true":
+		case "false":
+			bit = 1
+		default:
+			return fmt.Errorf("invalid bool literal")
+		}
+		a, e := l.append(c, Inst{Op: Const, Imm: bit})
+		if e != nil {
+			return e
+		}
+		b, e := l.append(c, Inst{Op: Const})
+		if e != nil {
+			return e
+		}
+		v, err = l.append(c, Inst{Op: Eq, A: a, B: b})
+	default:
+		var invert bool
+		v, invert, err = l.condition(c, cond)
+		if invert {
+			yes, no = no, yes
+		}
+	}
 	if err != nil {
 		return err
-	}
-	if invert {
-		yes, no = no, yes
 	}
 	l.flow.Blocks[c.block].End = Term{Op: Branch, Value: v, Yes: c.edge(yes.block, yes.names), No: c.edge(no.block, no.names)}
 	return nil

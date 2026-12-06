@@ -1,0 +1,24 @@
+func touch(cell: ref i64, delta: i64): i64 {
+    cell += delta;
+    return cell;
+}
+func choose(a: i64, b: i64, n: i64, one: i64, zero: i64): i64 {
+    let state: i64 = n;
+    if (false && touch(ref state, a) == zero) {
+        return b;
+    }
+    if (true || touch(ref state, b) == zero) {
+        state += one;
+    }
+    if ((b != zero && a / b > zero) || !(a < b)) {
+        state += touch(ref state, one);
+    }
+    if (b == zero || touch(ref state, a) > zero) {
+        state += b;
+    }
+    while (n > zero && (state < n || !(a == b))) {
+        n -= one;
+        state += one;
+    }
+    return state;
+}
