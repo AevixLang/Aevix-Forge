@@ -1,0 +1,4 @@
+import "math";
+func scaled(a: i64, b: i64): i64 {
+    return times(a, b) + b;
+}

@@ -88,3 +88,15 @@ It rejects symlinks and unrelated non-executable outputs. A failed parse,
 semantic check or link leaves the last executable intact. Omitting `-o`
 still emits assembly for inspection. This does not enable Forge in the
 regular Aevix CLI or add general project support.
+
+## Local imports
+
+`examples/import_report/main.aev` imports a module with an alias and a
+transitive sibling module. The driver discovers imports from native
+parse-only ASTs of the copied bytes, snapshots at most 24 local `.aev`
+files under the entry's directory, then uses the existing Aevix resolver
+and checker on the complete snapshot. The relative graph may contain
+ordinary sibling paths, nested paths and `lib.aev` module directories.
+It rejects missing modules, cycles, symlinks, parent or absolute paths,
+and `std:` / package imports; it does not search the caller's environment
+or project `lib/` fallback. This is a safe subset, not package support.

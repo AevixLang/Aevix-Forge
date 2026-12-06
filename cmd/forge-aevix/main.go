@@ -50,28 +50,25 @@ func readBounded(path string, max int64) ([]byte, error) {
 }
 
 func run(fe, sema, fn, source string, out io.Writer) error {
-	data, err := readBounded(source, 64<<10)
-	if err != nil {
-		return err
-	}
 	dir, err := os.MkdirTemp("", "forge-aevix-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	snapshot := filepath.Join(dir, "input.aev")
 	ast := filepath.Join(dir, "ast.json")
-	if err := os.WriteFile(snapshot, data, 0600); err != nil {
-		return err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	call := func(exe string, args ...string) error {
 		cmd := exec.CommandContext(ctx, exe, args...)
 		cmd.Dir = dir
+		cmd.Env = localFrontendEnv(os.Environ())
 		cmd.Stdout = os.Stderr
 		cmd.Stderr = os.Stderr
 		return cmd.Run()
+	}
+	snapshot, err := snapshotLocalSources(dir, fe, source, call)
+	if err != nil {
+		return err
 	}
 	if err := call(fe, snapshot, "-o", ast); err != nil {
 		return fmt.Errorf("native frontend: %w", err)

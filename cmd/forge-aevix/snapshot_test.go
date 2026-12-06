@@ -1,0 +1,73 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestLocalImportSnapshot(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("requires Darwin ARM64 and built Aevix reference")
+	}
+	fe := filepath.Join(root, "backend", "build", "aevix-frontend")
+	se := filepath.Join(root, "backend", "build", "aevix-sema")
+	d := t.TempDir()
+	exe := filepath.Join(d, "report")
+	src, err := filepath.Abs("../../examples/import_report/main.aev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := buildExecutable(fe, se, src, exe); err != nil {
+		t.Fatal(err)
+	}
+	got, err := exec.Command(exe).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reference := exec.Command(filepath.Join(root, "aevix"), "run", src)
+	// Keep reference compiler's local build cache out of the examples tree.
+	reference.Dir = d
+	want, err := reference.Output()
+	if err != nil {
+		t.Fatalf("LLVM reference: %v", err)
+	}
+	if string(got) != "42 local modules\n" || !bytes.Equal(got, want) {
+		t.Fatalf("Forge %q; LLVM %q", got, want)
+	}
+	write := func(name, text string) string {
+		t.Helper()
+		p := filepath.Join(d, name)
+		if err := os.WriteFile(p, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	outside := filepath.Join(t.TempDir(), "outside.aev")
+	if err := os.WriteFile(outside, []byte("func outside(a: i64): i64 { return a; }"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(d, "escape.aev")); err != nil {
+		t.Fatal(err)
+	}
+	for label, c := range map[string][2]string{
+		"escape":  {`import "escape";`, "symlink"},
+		"parent":  {`import "../secret";`, "nonlocal import"},
+		"package": {`import "example:math";`, "unsupported local import"},
+		"stdlib":  {`import "std:math";`, "unsupported local import"},
+		"missing": {`import "notpresent";`, "missing beside"},
+		"cycle":   {`import "probe";`, "cyclic local import"},
+	} {
+		t.Run(label, func(t *testing.T) {
+			var asm bytes.Buffer
+			if err := run(fe, se, "", write("probe.aev", c[0]), &asm); err == nil || !strings.Contains(err.Error(), c[1]) || asm.Len() != 0 {
+				t.Fatalf("invalid source should fail: %v %q", err, asm.String())
+			}
+		})
+	}
+}

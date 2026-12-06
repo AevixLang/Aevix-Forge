@@ -1,0 +1,4 @@
+import "modules/report" as report;
+let n: i64 = 20;
+let unit: i64 = 2;
+print report.scaled(n, unit), "local modules";
