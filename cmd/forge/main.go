@@ -2,7 +2,9 @@ package main
 
 import (
 	"aevixforge/internal/forge"
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 )
 
@@ -23,12 +25,44 @@ func main() {
 }
 
 func run(path string, optimize bool) error {
-	f, err := os.Open(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	p, err := forge.Parse(f)
+	defer file.Close()
+	return compile(file, os.Stdout, optimize)
+}
+
+func compile(in io.Reader, out io.Writer, optimize bool) error {
+	const limit = 64 << 10
+	src, err := io.ReadAll(io.LimitReader(in, limit+1))
+	if err != nil {
+		return err
+	}
+	if len(src) > limit {
+		return fmt.Errorf("IR exceeds %d bytes", limit)
+	}
+	for rest := src; len(rest) > 0; {
+		line, tail, _ := bytes.Cut(rest, []byte("\n"))
+		rest = tail
+		line, _, _ = bytes.Cut(line, []byte("#"))
+		fields := bytes.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if len(fields) == 2 && string(fields[0]) == "forge-ir" && string(fields[1]) == "1" {
+			if optimize {
+				return fmt.Errorf("--opt supports Forge IR v0 only")
+			}
+			f, err := forge.ParseFlow(src)
+			if err != nil {
+				return err
+			}
+			return forge.EmitDarwinARM64Flow(out, f)
+		}
+		break
+	}
+	p, err := forge.Parse(bytes.NewReader(src))
 	if err != nil {
 		return err
 	}
@@ -38,5 +72,5 @@ func run(path string, optimize bool) error {
 			return err
 		}
 	}
-	return forge.EmitDarwinARM64(os.Stdout, p)
+	return forge.EmitDarwinARM64(out, p)
 }
