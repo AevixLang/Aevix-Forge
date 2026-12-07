@@ -1,0 +1,8 @@
+let min: i32 = -2147483648;
+let neg: i32 = -1;
+let opposite: i32 = -min;
+let again: i32 = -neg;
+let first: string = arg(-1);
+let text: string = "abc";
+print min, neg, opposite, again;
+print len(first), byte_at(text, -1), byte_at(text, -2147483648);

@@ -37,6 +37,10 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 		}
 		ref, ok := c.cells[name]
 		return ok && l.isI32(ref)
+	case "Neg":
+		var inner aevNode
+		return json.Unmarshal(n.Value, &inner) == nil &&
+			(inner.Type == "Number" || l.isI32Expr(c, &inner, depth+1))
 	case "Call":
 		_, arrayLength := l.fixedArrayLength(c, n)
 		_, sliceLength := l.sliceLengthOperand(c, n)
@@ -77,6 +81,33 @@ func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 			return 0, fmt.Errorf("expected a signed i32 cell")
 		}
 		return l.memory(c, LoadCell, ref, 0)
+	}
+	if n.Type == "Neg" {
+		var inner aevNode
+		if json.Unmarshal(n.Value, &inner) != nil {
+			return 0, fmt.Errorf("invalid signed i32 negation")
+		}
+		if inner.Type == "Number" {
+			var magnitude uint32
+			if len(inner.Value) == 0 || string(inner.Value) == "null" ||
+				json.Unmarshal(inner.Value, &magnitude) != nil || magnitude > 1<<31 {
+				return 0, fmt.Errorf("negative literal outside i32 range")
+			}
+			return l.append(c, Inst{Op: Const, Imm: -int64(magnitude)})
+		}
+		v, err := l.exprI32(c, &inner, depth+1)
+		if err != nil {
+			return 0, err
+		}
+		zero, err := l.append(c, Inst{Op: Const})
+		if err != nil {
+			return 0, err
+		}
+		neg, err := l.append(c, Inst{Op: Sub, A: zero, B: v})
+		if err != nil {
+			return 0, err
+		}
+		return l.append(c, Inst{Op: SignI32, A: neg})
 	}
 	var value int
 	var err error

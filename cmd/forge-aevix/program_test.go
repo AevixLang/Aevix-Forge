@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("signed-i32-negation", func(t *testing.T) {
+		checkStandalone(t, "signed_i32_negation.aev", "-2147483648 -1 -2147483648 1\n0 -1 -1\n")
+	})
 	t.Run("text-byte-inspection", func(t *testing.T) {
 		checkStandalone(t, "text_bytes.aev", "4 231 140 171 9 -1 -1\n")
 	})
