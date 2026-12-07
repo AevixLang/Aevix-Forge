@@ -6,6 +6,18 @@ import (
 	"testing"
 )
 
+func TestProgramExitFromRegister(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("requires Darwin ARM64 and built Aevix reference")
+	}
+	source := `let one: i32 = 1;
+let code: i32 = argc() + one;
+exit(code);
+`
+	checkProgramTrap(t, root, source, "_exit", "", "")
+}
+
 func TestProgramDiagnosticExit(t *testing.T) {
 	root := os.Getenv("FORGE_AEVIX_REFERENCE")
 	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {

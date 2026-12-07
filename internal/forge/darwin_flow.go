@@ -979,7 +979,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		}
 		switch b.End.Op {
 		case Exit:
-			load(0, b.End.Value)
+			read(0, b.End.Value)
 			put("\tbl _exit\n\tbrk #0\n")
 		case Ret:
 			if !f.Void {
