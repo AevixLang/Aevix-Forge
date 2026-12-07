@@ -9,13 +9,13 @@ func TestArenaAllocationEffectsThroughRecursion(t *testing.T) {
 	}
 	functions := []Flow{fn(1), fn(0), fn(3),
 		{Blocks: []Block{{Values: []Inst{{Op: AllocSlice}}, End: Term{Op: Ret}}}}}
-	if got := arenaAllocationEffects(functions); got != 0b1100 {
-		t.Fatalf("disconnected recursive group, got effects %04b", got)
+	if alloc, recursive := arenaEpochBarrier(functions); alloc != 0b1100 || recursive != 0b0011 {
+		t.Fatalf("disconnected recursive group, got effects %04b and recursive reach %04b", alloc, recursive)
 	}
 	f := &functions[1].Blocks[0]
 	f.Values = append(f.Values, Inst{Op: Call})
 	f.Calls[1] = DirectCall{Callee: 2}
-	if got := arenaAllocationEffects(functions); got != 0b1111 {
-		t.Fatalf("recursive group reaches an allocation, got effects %04b", got)
+	if alloc, recursive := arenaEpochBarrier(functions); alloc != 0b1111 || recursive != 0b1111 {
+		t.Fatalf("recursive group reaches an allocation, got effects %04b and recursive reach %04b", alloc, recursive)
 	}
 }

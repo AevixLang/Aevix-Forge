@@ -33,10 +33,10 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	}
 	fmt.Fprintf(&out, ".globl %s\n", entryName)
 
-	allocating := arenaAllocationEffects(m.Functions)
+	allocating, recursiveReach := arenaEpochBarrier(m.Functions)
 	hasArrays := false
 	for i, f := range m.Functions {
-		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions, allocating)
+		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions, allocating, recursiveReach&(1<<i) != 0)
 		hasArrays = hasArrays || len(f.Arrays) != 0 || f.Slices != 0
 	}
 	if hasArrays {
@@ -106,7 +106,7 @@ func darwinCellRegisters(f Flow) (regs [64]int, count int) {
 	return regs, count
 }
 
-func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow, allocating uint32) {
+func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow, allocating uint32, recursiveDepth bool) {
 	nonLeaf := false
 	slots := 0
 	for _, b := range f.Blocks {
@@ -162,8 +162,8 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	// The lifetime verifier still sees every epoch marker. Runtime marks
 	// are unnecessary only when this function has no instruction that
 	// could allocate in the arena, including through another function.
-	needsRuntimeEpoch := false
-	if f.Epochs != 0 {
+	needsRuntimeEpoch := recursiveDepth
+	if f.Epochs != 0 && !needsRuntimeEpoch {
 		for _, b := range f.Blocks {
 			for j, v := range b.Values {
 				if (v.Op == Call && allocating&(1<<b.Calls[j].Callee) != 0) ||

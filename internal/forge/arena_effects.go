@@ -1,13 +1,12 @@
 package forge
 
-// arenaAllocationEffects computes a conservative transitive call summary
-// over a verified module. A function may allocate if any reachable callee
-// allocates or concatenates text. Retain the effect even for slices that a
-// native target could later place in a stack slot. The monotone bitset
-// iteration handles recursive cycles without recursion or unbounded work.
-func arenaAllocationEffects(functions []Flow) uint32 {
+// arenaEpochBarrier returns the transitive arena effects and a separate mask
+// of functions that can reach or are reachable from recursive groups. Their
+// marks still enforce the runtime's active-epoch depth limit.
+// Retain allocation effects even for slices that a target could place in
+// a stack slot. Bitset closure is bounded by the 32-function module limit.
+func arenaEpochBarrier(functions []Flow) (allocating, recursiveReach uint32) {
 	var callees [32]uint32
-	var allocating uint32
 	for i, f := range functions {
 		for _, b := range f.Blocks {
 			for j, v := range b.Values {
@@ -20,15 +19,28 @@ func arenaAllocationEffects(functions []Flow) uint32 {
 			}
 		}
 	}
-	for {
-		before := allocating
-		for i, edges := range callees[:len(functions)] {
-			if edges&allocating != 0 {
-				allocating |= 1 << i
+	for via := range functions {
+		for i := range functions {
+			if callees[i]&(1<<via) != 0 {
+				callees[i] |= callees[via]
 			}
 		}
-		if allocating == before {
-			return allocating
+	}
+	direct := allocating
+	var cycles uint32
+	for i, reachable := range callees[:len(functions)] {
+		if reachable&direct != 0 {
+			allocating |= 1 << i
+		}
+		if reachable&(1<<i) != 0 {
+			cycles |= 1 << i
+			recursiveReach |= reachable
 		}
 	}
+	for i, reachable := range callees[:len(functions)] {
+		if reachable&cycles != 0 {
+			recursiveReach |= 1 << i
+		}
+	}
+	return allocating, recursiveReach
 }
