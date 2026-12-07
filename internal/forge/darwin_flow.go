@@ -77,7 +77,7 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	return err
 }
 
-// Keep address-free word cells in callee-saved registers. The verifier
+// Keep address-free word and floating cells in callee-saved registers. The verifier
 // forbids pointer values outside direct call ref operands, so excluding all
 // cells addressed by calls is enough to preserve aliasing.
 func darwinCellRegisters(f Flow) (regs [64]int, count int) {
@@ -87,6 +87,12 @@ func darwinCellRegisters(f Flow) (regs [64]int, count int) {
 		for _, ref := range b.Memory {
 			if !ref.Incoming {
 				uses[ref.Index]++
+			}
+		}
+		for _, v := range b.Values {
+			switch v.Op {
+			case LoadF64, StoreF64, LoadF32, StoreF32:
+				uses[v.A]++
 			}
 		}
 	}
@@ -279,6 +285,10 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		// matching accesses can use a direct frame offset instead.
 		staticIndexes := [256]int{}
 		temps := darwinBlockTemps(b, f.Void)
+		var fpTemps [256]int
+		if f.F32Cells|f.F64Cells != 0 {
+			fpTemps = darwinFloatTemps(b, f.Void)
+		}
 		i32Positives := flowI32PositiveLoads(b, i32PositiveEntries[i])
 		read := func(reg, v int) {
 			if source := temps[v]; source != 0 {
@@ -305,6 +315,13 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				store(reg, v)
 			}
 		}
+		fpOperand := func(v, scratch int, prefix string) int {
+			if reg := fpTemps[v]; reg != 0 {
+				return reg
+			}
+			put("\tldr %s%d, [sp, #%d]\n", prefix, scratch, 8*v)
+			return scratch
+		}
 		put("Lforge_block_%d_%d:\n", index, i)
 		for j, v := range b.Values {
 			if omitted[b.Params+j] {
@@ -314,28 +331,69 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			switch op {
 			case F64Const:
 				emitDarwinWord(out, 9, uint64(v.Imm))
-				store(9, b.Params+j)
+				if dest := fpTemps[b.Params+j]; dest != 0 {
+					if narrow {
+						put("\tfmov s%d, w9\n", dest)
+					} else {
+						put("\tfmov d%d, x9\n", dest)
+					}
+				} else {
+					store(9, b.Params+j)
+				}
 				continue
 			case LoadF64:
-				load(9, slots+v.A)
-				store(9, b.Params+j)
+				if dest := fpTemps[b.Params+j]; dest != 0 {
+					if reg := cellRegs[v.A]; reg != 0 {
+						if narrow {
+							put("\tfmov s%d, w%d\n", dest, reg)
+						} else {
+							put("\tfmov d%d, x%d\n", dest, reg)
+						}
+					} else if narrow {
+						put("\tldr s%d, [sp, #%d]\n", dest, 8*(slots+v.A))
+					} else {
+						put("\tldr d%d, [sp, #%d]\n", dest, 8*(slots+v.A))
+					}
+				} else if reg := cellRegs[v.A]; reg != 0 {
+					store(reg, b.Params+j)
+				} else {
+					load(9, slots+v.A)
+					store(9, b.Params+j)
+				}
 				continue
 			case StoreF64:
-				load(9, v.B)
-				store(9, slots+v.A)
+				if src := fpTemps[v.B]; src != 0 {
+					dest := cellRegs[v.A]
+					if dest == 0 {
+						dest = 9
+					}
+					if narrow {
+						put("\tfmov w%d, s%d\n", dest, src)
+					} else {
+						put("\tfmov x%d, d%d\n", dest, src)
+					}
+					if dest == 9 {
+						store(dest, slots+v.A)
+					}
+				} else if reg := cellRegs[v.A]; reg != 0 {
+					load(reg, v.B)
+				} else {
+					load(9, v.B)
+					store(9, slots+v.A)
+				}
 				continue
 			case AddF64, SubF64, MulF64, DivF64, NegF64, CmpF64:
 				reg := "d"
 				if narrow {
 					reg = "s"
 				}
-				put("\tldr %s0, [sp, #%d]\n", reg, 8*v.A)
+				a, dest := fpOperand(v.A, 0, reg), fpTemps[b.Params+j]
 				if op == NegF64 {
-					put("\tfneg %s0, %s0\n", reg, reg)
+					put("\tfneg %s%d, %s%d\n", reg, dest, reg, a)
 				} else {
-					put("\tldr %s1, [sp, #%d]\n", reg, 8*v.B)
+					rhs := fpOperand(v.B, 1, reg)
 					if op == CmpF64 {
-						put("\tfcmp %s0, %s1\n", reg, reg)
+						put("\tfcmp %s%d, %s%d\n", reg, a, reg, rhs)
 						cond := [...]string{"eq", "ne", "mi", "ls", "gt", "ge"}
 						put("\tcset w9, %s\n", cond[v.Imm])
 						if v.Imm == fpNE {
@@ -345,7 +403,10 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 						continue
 					}
 					mnemonics := [...]string{"fadd", "fsub", "fmul", "fdiv"}
-					put("\t%s %s0, %s0, %s1\n", mnemonics[op-AddF64], reg, reg, reg)
+					put("\t%s %s%d, %s%d, %s%d\n", mnemonics[op-AddF64], reg, dest, reg, a, reg, rhs)
+				}
+				if dest != 0 {
+					continue
 				}
 				if narrow {
 					put("\tfmov w9, s0\n")
