@@ -78,6 +78,11 @@ func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 		if l.isI32Call(n) {
 			return l.lowerCall(c, n, depth, true)
 		}
+		if n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0 {
+			if width := l.floatExprWidth(c, &n.Args[0], depth+1); width != 0 {
+				return l.floatToInt(c, &n.Args[0], depth+1, width, false)
+			}
+		}
 		value, err = l.expr(c, &n.Args[0], depth+1)
 		if err != nil {
 			return 0, err

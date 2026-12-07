@@ -5,6 +5,21 @@ import (
 	"testing"
 )
 
+func TestFloatToIntegerRejectsInvalidSourceWidth(t *testing.T) {
+	f := Flow{Blocks: []Block{{Values: []Inst{
+		{Op: F32Const, Imm: 0x3f800000}, {Op: FloatToI32, Imm: 32, A: 0},
+	}, End: Term{Op: Ret, Value: 1}}}}
+	if err := f.Verify(); err != nil {
+		t.Fatal(err)
+	}
+	for _, width := range []int64{0, 64} {
+		f.Blocks[0].Values[1].Imm = width
+		if err := f.Verify(); err == nil || !strings.Contains(err.Error(), "invalid checked conversion") {
+			t.Fatalf("width %d was accepted: %v", width, err)
+		}
+	}
+}
+
 func TestFloatConversionsAreTyped(t *testing.T) {
 	f := Flow{Blocks: []Block{{Values: []Inst{
 		{Op: Const, Imm: 123}, {Op: SignedToF32, A: 0},

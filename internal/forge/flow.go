@@ -72,6 +72,8 @@ const (
 	SignedToF64
 	UnsignedToF32
 	UnsignedToF64
+	FloatToI32 // truncate toward zero, then range-check; Imm is source width
+	FloatToU32
 )
 
 func fpWidthOp(op Op) (Op, bool) {
@@ -307,6 +309,14 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				kinds[here] = floating64
 				if op == NarrowF64 || op == SignedToF32 || op == UnsignedToF32 {
 					kinds[here] = floating32
+				}
+			case FloatToI32, FloatToU32:
+				kind := uint8(floating64)
+				if v.Imm == 32 {
+					kind = floating32
+				}
+				if (v.Imm != 32 && v.Imm != 64) || v.B != 0 || !isFP(v.A, here, kind) {
+					return fmt.Errorf("invalid checked conversion from floating value")
 				}
 			case AllocSlice:
 				if !validSlice(v.Imm) || !isWord(v.A, here) || v.B != 0 {

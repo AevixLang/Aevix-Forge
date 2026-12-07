@@ -120,7 +120,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -439,6 +439,35 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				} else {
 					put("\tstr d0, [sp, #%d]\n", 8*(b.Params+j))
 				}
+				continue
+			case FloatToI32, FloatToU32:
+				prefix, wordPrefix := "d", "x"
+				upper, sign := uint64(0x41e0000000000000), uint64(1)<<63
+				if v.Imm == 32 {
+					prefix, wordPrefix = "s", "w"
+					upper, sign = 0x4f000000, 1<<31
+				}
+				conv := "fcvtzs"
+				bad := fmt.Sprintf("Lforge_fp_cast_bad_%d_%d_%d", index, i, j)
+				ok := fmt.Sprintf("Lforge_fp_cast_ok_%d_%d_%d", index, i, j)
+				put("\tldr %s0, [sp, #%d]\n\tfrintz %s0, %s0\n", prefix, 8*v.A, prefix, prefix)
+				if op == FloatToU32 {
+					conv = "fcvtzu"
+					if v.Imm == 32 {
+						upper = 0x4f800000
+					} else {
+						upper = 0x41f0000000000000
+					}
+					put("\tfcmp %s0, #0.0\n", prefix)
+				} else {
+					emitDarwinWord(out, 9, upper|sign)
+					put("\tfmov %s1, %s9\n\tfcmp %s0, %s1\n", prefix, wordPrefix, prefix, prefix)
+				}
+				put("\tb.vs %s\n\tb.mi %s\n", bad, bad)
+				emitDarwinWord(out, 9, upper)
+				put("\tfmov %s1, %s9\n\tfcmp %s0, %s1\n\tb.mi %s\n", prefix, wordPrefix, prefix, prefix, ok)
+				put("%s:\n\tbl ___aevix_invalid_numeric_conversion\n\tbrk #0\n%s:\n\t%s x9, %s0\n", bad, ok, conv, prefix)
+				store(9, b.Params+j)
 				continue
 			case PrintF64:
 				if narrow {

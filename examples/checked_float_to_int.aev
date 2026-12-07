@@ -1,0 +1,10 @@
+let zero: f32 = 0.0;
+let half: f32 = 0.5;
+let negative: f32 = zero - half;
+let near_signed: f32 = 2147483520.0;
+let near_unsigned: f32 = 4294967040.0;
+let a: f64 = -0.75;
+let b: f64 = 2147483647.9;
+let c: f64 = -2147483648.9;
+print to_u32(a), to_i32(b), to_i32(c);
+print to_u32(negative), to_i32(near_signed), to_u32(near_unsigned);

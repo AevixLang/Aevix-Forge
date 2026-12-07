@@ -1,5 +1,17 @@
 package forge
 
+func (l *aevLower) floatToInt(c *aevCursor, source *aevNode, depth, width int, unsigned bool) (int, error) {
+	value, err := l.exprFloat(c, source, depth, width)
+	if err != nil {
+		return 0, err
+	}
+	op := FloatToI32
+	if unsigned {
+		op = FloatToU32
+	}
+	return l.append(c, Inst{Op: op, A: value, Imm: int64(width)})
+}
+
 func floatConversionWidth(n *aevNode) int {
 	if n.Type != "Call" || len(n.Args) != 1 || len(n.RefArgs) != 0 {
 		return 0

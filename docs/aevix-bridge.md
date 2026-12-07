@@ -150,7 +150,9 @@ A plain float literal can initialize a binary32 local, but float operands
 in arithmetic and comparisons must have matching widths. No f32 unary
 negation or floating remainder yet. Explicit `to_f32` and `to_f64`
 can convert supported integers or floats, using the destination width
-without double rounding. Float-to-integer conversions are not yet supported.
+without double rounding. Explicit `to_i32` and `to_u32` from floating
+inputs truncate toward zero before a range check. NaN, infinity, and
+out-of-range truncations report the numeric conversion error.
 Direct private calls may take and return `f32`/`f64` by value, including
 across local modules. One argument uses one private register lane; the
 bits travel in general registers, not the public C floating-point ABI.
