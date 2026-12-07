@@ -20,6 +20,8 @@ func TestVerifiedSliceDescriptor(t *testing.T) {
 		edit func(*Flow)
 	}{
 		{"duplicate-allocation", func(f *Flow) { f.Blocks[0].Values[1].Imm = 0 }},
+		{"unsigned-without-narrow", func(f *Flow) { f.SliceUnsigned = 1 }},
+		{"width-outside-descriptors", func(f *Flow) { f.SliceNarrow = 4 }},
 		{"missing-allocation", func(f *Flow) { f.Blocks[0].Values[1] = Inst{Op: Const} }},
 		{"length-before-allocation", func(f *Flow) { f.Blocks[0].Values[0] = Inst{Op: LenSlice} }},
 		{"unchecked-index", func(f *Flow) { f.Blocks[0].Values[4].A = 0 }},

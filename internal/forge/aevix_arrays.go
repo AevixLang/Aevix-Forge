@@ -122,7 +122,7 @@ func (l *aevLower) assignArray(c *aevCursor, id int, raw json.RawMessage) error 
 
 func (l *aevLower) arrayIndex(c *aevCursor, node *aevNode, depth int) (checked, id int, load, store Op, err error) {
 	if node.Object == nil || node.Object.Type != "Variable" || node.Index == nil || depth > 32 {
-		err = fmt.Errorf("indexing requires a local i64 array or slice")
+		err = fmt.Errorf("indexing requires a supported local array or slice")
 		return
 	}
 	var name string
@@ -132,7 +132,7 @@ func (l *aevLower) arrayIndex(c *aevCursor, node *aevNode, depth int) (checked, 
 	}
 	ref, ok := c.cells[name]
 	if !ok || (!l.isArray(ref) && !l.isSlice(ref)) {
-		err = fmt.Errorf("indexing requires a local i64 array or slice")
+		err = fmt.Errorf("indexing requires a supported local array or slice")
 		return
 	}
 	check := CheckIndex
@@ -161,6 +161,14 @@ func (l *aevLower) arrayIndex(c *aevCursor, node *aevNode, depth int) (checked, 
 	return
 }
 
+func (l *aevLower) loadIndexed(c *aevCursor, node *aevNode, depth int) (int, error) {
+	index, id, load, _, err := l.arrayIndex(c, node, depth)
+	if err != nil {
+		return 0, err
+	}
+	return l.append(c, Inst{Op: load, A: index, Imm: int64(id)})
+}
+
 func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw json.RawMessage) error {
 	var arithmetic Op
 	switch op {
@@ -174,7 +182,7 @@ func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw jso
 	case "/=":
 		arithmetic = SDiv
 	default:
-		return fmt.Errorf("unsupported fixed array element assignment %q", op)
+		return fmt.Errorf("unsupported array element assignment %q", op)
 	}
 	checked, id, load, store, err := l.arrayIndex(c, node, 0)
 	if err != nil {
@@ -187,6 +195,14 @@ func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw jso
 		if err != nil {
 			return err
 		}
+	}
+	if typ := l.indexedSliceType(c, node); typ == "i32" || typ == "u32" {
+		value, err := l.narrowAssignmentValue(c, old, op, raw, typ == "u32")
+		if err != nil {
+			return err
+		}
+		_, err = l.append(c, Inst{Op: store, A: checked, B: value, Imm: int64(id)})
+		return err
 	}
 	var rhs aevNode
 	if json.Unmarshal(raw, &rhs) != nil {

@@ -48,7 +48,7 @@ const (
 )
 
 // The Aevix arena allocator takes a signed 32-bit byte count.
-const maxI64SliceLength = (1<<31 - 1) / 8
+func maxSliceLength(bytes int) int { return (1<<31 - 1) / bytes }
 
 type TermOp uint8
 
@@ -75,21 +75,30 @@ type Block struct {
 	End    Term
 }
 type Flow struct {
-	I32Args     uint8 // private call boundary: arguments sign-extended from low 32 bits
-	I32Result   bool  // returned word is sign-extended from low 32 bits
-	U32Args     uint8 // private call boundary: arguments zero-extended from low 32 bits
-	U32Result   bool  // returned word is zero-extended from low 32 bits
-	Void        bool
-	Texts       []string // interned UTF-8 bytes; program entry only
-	TextCells   uint64
-	Epochs      int         // syntactic epoch sites, numbered from one
-	TextOwners  map[int]int // cell to owner site; missing means root
-	Blocks      []Block
-	Cells       int
-	Arrays      []int       // lengths of separate, non-addressable i64 arrays
-	Slices      int         // separately stored, non-addressable i64 slice descriptors
-	SliceOwners map[int]int // descriptor to local epoch site; missing means root
-	RefMask     uint8
+	I32Args       uint8 // private call boundary: arguments sign-extended from low 32 bits
+	I32Result     bool  // returned word is sign-extended from low 32 bits
+	U32Args       uint8 // private call boundary: arguments zero-extended from low 32 bits
+	U32Result     bool  // returned word is zero-extended from low 32 bits
+	Void          bool
+	Texts         []string // interned UTF-8 bytes; program entry only
+	TextCells     uint64
+	Epochs        int         // syntactic epoch sites, numbered from one
+	TextOwners    map[int]int // cell to owner site; missing means root
+	Blocks        []Block
+	Cells         int
+	Arrays        []int       // lengths of separate, non-addressable i64 arrays
+	Slices        int         // separately stored, non-addressable i64 slice descriptors
+	SliceOwners   map[int]int // descriptor to local epoch site; missing means root
+	SliceNarrow   uint8       // descriptors with 32-bit elements
+	SliceUnsigned uint8       // unsigned subset of the 32-bit elements
+	RefMask       uint8
+}
+
+func (f Flow) sliceElementBytes(id int) int {
+	if f.SliceNarrow&(1<<id) != 0 {
+		return 4
+	}
+	return 8
 }
 
 // Verify uses block-local SSA namespaces. A reference can only see a block's
@@ -114,6 +123,9 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	}
 	if f.Slices < 0 || f.Slices > 8 {
 		return fmt.Errorf("expected at most eight slice descriptors")
+	}
+	if f.SliceNarrow>>f.Slices != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 {
+		return fmt.Errorf("invalid slice element widths")
 	}
 	validSlice := func(id int64) bool { return id >= 0 && id < int64(f.Slices) }
 	words := 0

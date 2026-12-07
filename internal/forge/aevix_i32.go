@@ -13,6 +13,8 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 		return false
 	}
 	switch n.Type {
+	case "Index":
+		return l.indexedSliceType(c, n) == "i32"
 	case "MemberAccess":
 		_, typ, err := l.structField(c, n)
 		return err == nil && typ == "i32"
@@ -39,6 +41,12 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if n == nil || depth > 32 {
 		return 0, fmt.Errorf("signed i32 expression exceeds bridge limits")
+	}
+	if n.Type == "Index" {
+		if l.indexedSliceType(c, n) != "i32" {
+			return 0, fmt.Errorf("expected a i32 slice element")
+		}
+		return l.loadIndexed(c, n, depth+1)
 	}
 	if n.Type == "MemberAccess" {
 		ref, typ, err := l.structField(c, n)
@@ -129,6 +137,15 @@ func (l *aevLower) storeNarrow(c *aevCursor, ref CellRef, op string, data json.R
 			return err
 		}
 	}
+	value, err := l.narrowAssignmentValue(c, old, op, data, unsigned)
+	if err != nil {
+		return err
+	}
+	_, err = l.memory(c, StoreCell, ref, value)
+	return err
+}
+
+func (l *aevLower) narrowAssignmentValue(c *aevCursor, old int, op string, data json.RawMessage, unsigned bool) (int, error) {
 	assign := l.assignedI32
 	wrap := SignI32
 	if unsigned {
@@ -137,7 +154,7 @@ func (l *aevLower) storeNarrow(c *aevCursor, ref CellRef, op string, data json.R
 	}
 	v, err := assign(c, data)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if op != "=" {
 		arithmetic := Add
@@ -153,21 +170,20 @@ func (l *aevLower) storeNarrow(c *aevCursor, ref CellRef, op string, data json.R
 				arithmetic = UDiv32
 			}
 		default:
-			return fmt.Errorf("unsupported 32-bit assignment %q", op)
+			return 0, fmt.Errorf("unsupported 32-bit assignment %q", op)
 		}
 		v, err = l.append(c, Inst{Op: arithmetic, A: old, B: v})
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if arithmetic != SDiv32 && arithmetic != UDiv32 {
 			v, err = l.append(c, Inst{Op: wrap, A: v})
 			if err != nil {
-				return err
+				return 0, err
 			}
 		}
 	}
-	_, err = l.memory(c, StoreCell, ref, v)
-	return err
+	return v, nil
 }
 
 func (l *aevLower) isI32Call(n *aevNode) bool {

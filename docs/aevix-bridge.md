@@ -98,7 +98,7 @@ evaluates all elements before replacing the destination. Other element
 types, slices, nested arrays, parameters and references are not supported.
 For a named local fixed array, `len(a)` is a compile-time signed i32 value.
 
-A root-scope or direct epoch local `new i64[n]` accepts a positive integer literal or a runtime i32/u32/i64 count,
+A root-scope or direct epoch local `new T[n]` for i64, i32 or u32 accepts a positive integer literal or a runtime i32/u32/i64 count,
 checks the full count against the arena byte limit, and zeroes the allocation.
 An invalid literal is rejected at compile time. `len(a)` returns signed i32;
 indexing and indexed assignments

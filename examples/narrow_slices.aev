@@ -1,0 +1,13 @@
+let zero: i32 = 0;
+let one: i32 = 1;
+let neg: i32 = zero - one;
+let big: u32 = 4294967295;
+let uone: u32 = 1;
+let a = new i32[2];
+let b = new u32[2];
+a[0] = neg;
+b[1] = big;
+print len(a), len(b), a[0], b[1];
+a[0] -= one;
+b[1] += uone;
+print a[0], b[1], to_i64(a[0]) + to_i64(b[1]);

@@ -645,11 +645,11 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				c = next
 				continue
 			}
-			if allocation, ok := i64SliceAllocation(s); ok {
+			if allocation, typ, ok := sliceAllocation(s); ok {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported slice local declaration")
 				}
-				if err := l.declareSlice(c, name, allocation, depth); err != nil {
+				if err := l.declareSlice(c, name, typ, allocation, depth); err != nil {
 					return nil, err
 				}
 				continue
@@ -1327,11 +1327,10 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		return l.memory(c, LoadCell, ref, 0)
 	}
 	if n.Type == "Index" {
-		index, id, load, _, err := l.arrayIndex(c, n, depth+1)
-		if err != nil {
-			return 0, err
+		if typ := l.indexedSliceType(c, n); typ != "" && typ != "i64" {
+			return 0, fmt.Errorf("narrow slice element requires explicit widening in an i64 expression")
 		}
-		return l.append(c, Inst{Op: load, A: index, Imm: int64(id)})
+		return l.loadIndexed(c, n, depth+1)
 	}
 	if n.Type == "Variable" {
 		var id string

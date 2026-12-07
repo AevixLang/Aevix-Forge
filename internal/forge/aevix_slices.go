@@ -5,15 +5,44 @@ import (
 	"fmt"
 )
 
-func i64SliceAllocation(n aevNode) (*aevNode, bool) {
+func sliceAllocation(n aevNode) (*aevNode, string, bool) {
 	var v aevNode
-	if n.VarType != "" && n.VarType != "i64[]" {
-		return nil, false
+	if json.Unmarshal(n.Value, &v) != nil || v.Type != "New" || v.Size == nil {
+		return nil, "", false
 	}
-	if json.Unmarshal(n.Value, &v) != nil || v.Type != "New" || v.Base != "i64" || v.Size == nil {
-		return nil, false
+	typ, declared := v.Base, n.VarType
+	if typ == "int" {
+		typ = "i32"
 	}
-	return v.Size, true
+	if declared == "int[]" {
+		declared = "i32[]"
+	}
+	if (typ != "i64" && typ != "i32" && typ != "u32") || (declared != "" && declared != typ+"[]") {
+		return nil, "", false
+	}
+	return v.Size, typ, true
+}
+
+func (l *aevLower) indexedSliceType(c *aevCursor, n *aevNode) string {
+	if n.Object == nil || n.Object.Type != "Variable" {
+		return ""
+	}
+	var name string
+	if json.Unmarshal(n.Object.Value, &name) != nil {
+		return ""
+	}
+	ref, ok := c.cells[name]
+	if !ok || !l.isSlice(ref) {
+		return ""
+	}
+	id := l.sliceCells[ref.Index]
+	if l.flow.SliceUnsigned&(1<<id) != 0 {
+		return "u32"
+	}
+	if l.flow.SliceNarrow&(1<<id) != 0 {
+		return "i32"
+	}
+	return "i64"
 }
 
 func (l *aevLower) isSlice(ref CellRef) bool {
@@ -38,7 +67,7 @@ func (l *aevLower) sliceLengthOperand(c *aevCursor, n *aevNode) (int, bool) {
 
 // Match the reference distinction between a directly invalid constant
 // (compile error) and an invalid value obtained at runtime (trap).
-func i64SliceLiteralLength(size *aevNode) (int64, bool, error) {
+func sliceLiteralLength(size *aevNode, bytes int) (int64, bool, error) {
 	node := size
 	negative := size.Type == "Neg"
 	var operand aevNode
@@ -58,13 +87,13 @@ func i64SliceLiteralLength(size *aevNode) (int64, bool, error) {
 	if negative || unsigned == 0 {
 		return 0, true, fmt.Errorf("new requires an explicit positive array size, e.g. new int[16]")
 	}
-	if unsigned > maxI64SliceLength {
+	if unsigned > uint64(maxSliceLength(bytes)) {
 		return 0, true, fmt.Errorf("array size exceeds the allocation limit")
 	}
 	return int64(unsigned), true, nil
 }
 
-func (l *aevLower) declareSlice(c *aevCursor, name string, size *aevNode, depth int) error {
+func (l *aevLower) declareSlice(c *aevCursor, name, typ string, size *aevNode, depth int) error {
 	owner := 0
 	if len(c.frames) > 0 {
 		owner = c.frames[len(c.frames)-1].epoch
@@ -72,7 +101,11 @@ func (l *aevLower) declareSlice(c *aevCursor, name string, size *aevNode, depth 
 	if (depth != 0 && owner == 0) || l.flow.Slices >= 8 || l.flow.Cells >= 64 {
 		return fmt.Errorf("slice allocation requires root or a direct epoch scope and an available descriptor")
 	}
-	literal, constant, err := i64SliceLiteralLength(size)
+	bytes := 8
+	if typ != "i64" {
+		bytes = 4
+	}
+	literal, constant, err := sliceLiteralLength(size, bytes)
 	if err != nil {
 		return err
 	}
@@ -94,6 +127,12 @@ func (l *aevLower) declareSlice(c *aevCursor, name string, size *aevNode, depth 
 	}
 	id := l.flow.Slices
 	l.flow.Slices++
+	if typ != "i64" {
+		l.flow.SliceNarrow |= 1 << id
+		if typ == "u32" {
+			l.flow.SliceUnsigned |= 1 << id
+		}
+	}
 	if owner != 0 {
 		if l.flow.SliceOwners == nil {
 			l.flow.SliceOwners = make(map[int]int)

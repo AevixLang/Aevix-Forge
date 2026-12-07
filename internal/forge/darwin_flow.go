@@ -263,20 +263,26 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			switch v.Op {
 			case AllocSlice:
 				base := sliceBase + 2*int(v.Imm)
+				width := f.sliceElementBytes(int(v.Imm))
+				shift := 3
+				if width == 4 {
+					shift = 2
+				}
+				limit := maxSliceLength(width)
 				read(9, v.A)
-				if lit := literals[v.A]; !lit.known || lit.value <= 0 || lit.value > maxI64SliceLength {
+				if lit := literals[v.A]; !lit.known || lit.value <= 0 || lit.value > int64(limit) {
 					valid := fmt.Sprintf("Lforge_slice_%d_%d_%d_valid", index, i, j)
 					invalid := fmt.Sprintf("Lforge_slice_%d_%d_%d_invalid", index, i, j)
 					// Reject zero and any count that does not fit INT32_MAX bytes.
 					// An unsigned comparison also rejects negative signed lengths.
-					put("\tcbz x9, %s\n\tmov x10, #%d\n\tcmp x9, x10\n\tb.ls %s\n%s:\n", invalid, maxI64SliceLength, valid, invalid)
+					put("\tcbz x9, %s\n\tmov x10, #%d\n\tcmp x9, x10\n\tb.ls %s\n%s:\n", invalid, limit, valid, invalid)
 					put("\tbl ___aevix_invalid_array_length\n\tbrk #0\n%s:\n", valid)
 				}
 				store(9, base+1)
-				put("\tlsl x0, x9, #3\n\tbl ___aevix_alloc\n")
+				put("\tlsl x0, x9, #%d\n\tbl ___aevix_alloc\n", shift)
 				store(0, base)
 				load(2, base+1)
-				put("\tlsl x2, x2, #3\n\tmov w1, #0\n\tbl _memset\n")
+				put("\tlsl x2, x2, #%d\n\tmov w1, #0\n\tbl _memset\n", shift)
 				continue
 			case LenSlice:
 				load(9, sliceBase+2*int(v.Imm)+1)
@@ -295,12 +301,23 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			case LoadSliceElement, StoreSliceElement:
 				read(9, v.A)
 				load(10, sliceBase+2*int(v.Imm))
+				wide := f.sliceElementBytes(int(v.Imm)) == 8
 				if v.Op == LoadSliceElement {
-					put("\tldr x11, [x10, x9, lsl #3]\n")
+					if wide {
+						put("\tldr x11, [x10, x9, lsl #3]\n")
+					} else if f.SliceUnsigned&(1<<v.Imm) != 0 {
+						put("\tldr w11, [x10, x9, lsl #2]\n")
+					} else {
+						put("\tldrsw x11, [x10, x9, lsl #2]\n")
+					}
 					write(11, b.Params+j)
 				} else {
 					read(11, v.B)
-					put("\tstr x11, [x10, x9, lsl #3]\n")
+					if wide {
+						put("\tstr x11, [x10, x9, lsl #3]\n")
+					} else {
+						put("\tstr w11, [x10, x9, lsl #2]\n")
+					}
 				}
 				continue
 			case CheckIndex:

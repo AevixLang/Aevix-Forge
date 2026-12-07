@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("narrow-slices", func(t *testing.T) {
+		checkStandalone(t, "narrow_slices.aev", "2 2 -1 4294967295\n-2 0 -2\n")
+	})
 	t.Run("unsigned-index", func(t *testing.T) {
 		checkStandalone(t, "unsigned_array_index.aev", "8 42\n")
 	})

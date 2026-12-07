@@ -41,6 +41,12 @@ let n: i64 = count(); print "before"; let a = new i64[n]; print len(a);
 			checkProgramTrap(t, root, prog, "___aevix_invalid_array_length", "before\n", "invalid array length or allocation too large\n")
 		})
 	}
+	t.Run("i32-cap-is-in-bytes", func(t *testing.T) {
+		prog := `func count(): i32 { return 536870912; }
+let n: i32 = count(); print "before"; let a = new i32[n]; print len(a);
+`
+		checkProgramTrap(t, root, prog, "___aevix_invalid_array_length", "before\n", "invalid array length or allocation too large\n")
+	})
 	for _, tt := range []struct{ name, index, line, actual string }{
 		{"negative-index", "zero - one", "print a[i];", "-1"},
 		{"upper-bound-before-rhs", "3", "a[i] = side();", "3"},

@@ -12,6 +12,8 @@ func (l *aevLower) isU32Expr(c *aevCursor, n *aevNode, depth int) bool {
 		return false
 	}
 	switch n.Type {
+	case "Index":
+		return l.indexedSliceType(c, n) == "u32"
 	case "MemberAccess":
 		_, typ, err := l.structField(c, n)
 		return err == nil && typ == "u32"
@@ -33,6 +35,12 @@ func (l *aevLower) isU32Expr(c *aevCursor, n *aevNode, depth int) bool {
 func (l *aevLower) exprU32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if n == nil || depth > 32 {
 		return 0, fmt.Errorf("unsigned u32 expression exceeds bridge limits")
+	}
+	if n.Type == "Index" {
+		if l.indexedSliceType(c, n) != "u32" {
+			return 0, fmt.Errorf("expected a u32 slice element")
+		}
+		return l.loadIndexed(c, n, depth+1)
 	}
 	if n.Type == "MemberAccess" {
 		ref, typ, err := l.structField(c, n)
