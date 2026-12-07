@@ -62,7 +62,7 @@ func TestLinuxNumericProgram(t *testing.T) {
 		}
 	}
 	out.Reset()
-	if err := runTargetProfile(fe, sema, "", "../../examples/atomic_report_output.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
+	if err := runTargetProfile(fe, sema, "", "../../examples/checked_substring.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
 		t.Fatal("unsupported Linux file runtime must not emit")
 	}
 	checkStandalone(t, "linux_numeric_program.aev", "55 10\n")
@@ -287,5 +287,22 @@ func TestLinuxFormatIntegerText(t *testing.T) {
 		if !strings.Contains(out.String(), "call "+name+"@PLT") {
 			t.Fatalf("missing %s", name)
 		}
+	}
+}
+
+func TestLinuxAtomicReportBridge(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	var plan linuxLinkPlan
+	if err := runTargetWithLinkPlan(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/atomic_report_output.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil, &plan); err != nil {
+		t.Fatal(err)
+	}
+	if !plan.requireRuntime || !strings.Contains(out.String(), "call __aevix_file_replace@PLT") {
+		t.Fatal("expected runtime-backed atomic output")
 	}
 }

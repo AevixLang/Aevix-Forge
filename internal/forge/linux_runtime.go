@@ -20,6 +20,8 @@ func linuxRuntimeName(op Op) string {
 		return "__aevix_alloc"
 	case FormatIntegerText:
 		return "__aevix_int_to_str"
+	case FileReplace:
+		return "__aevix_file_replace"
 	case ParseTextI32:
 		return "__aevix_parse_int"
 	default:

@@ -85,7 +85,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, ParseTextI32, FileOpen, FileStatus, FileClose, FileNext, StderrLine, EpochBegin, EpochEnd, ConcatText, FormatIntegerText:
+			case PrintWord, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, ParseTextI32, FileOpen, FileStatus, FileClose, FileNext, StderrLine, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -292,6 +292,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovq %%rax, %%rdi\n\tmovq %d(%%rsp), %%rsi\n\tmovq %d(%%rsp), %%rdx\n\tcall memcpy@PLT\n", cell(left), textLen(left))
 				put("\tmovq %d(%%rsp), %%rdi\n\taddq %d(%%rsp), %%rdi\n\tmovq %d(%%rsp), %%rsi\n\tmovq %d(%%rsp), %%rdx\n\tcall memcpy@PLT\n", cell(dest), textLen(left), cell(right), textLen(right))
 				continue
+			case FileReplace:
+				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tmovq %d(%%rsp), %%rdx\n\tmovl %d(%%rsp), %%ecx\n\tcall %s@PLT\n", cell(v.A), textLen(v.A), cell(v.B), textLen(v.B), linuxRuntimeName(v.Op))
+				put("\ttestl %%eax, %%eax\n\tsetne %%al\n\tmovzbq %%al, %%rax\n")
 			case FormatIntegerText:
 				name := linuxRuntimeName(v.Op)
 				switch v.Imm {
