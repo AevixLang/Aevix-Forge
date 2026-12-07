@@ -69,6 +69,11 @@ func (f Flow) verifyEpochs() error {
 					return fmt.Errorf("block %d: slice used outside its initialized epoch activation", id)
 				}
 			case Call:
+				for _, slot := range b.Calls[j].Texts {
+					if depth(slot) < 0 {
+						return fmt.Errorf("block %d: borrowed string used outside its epoch", id)
+					}
+				}
 				for _, descriptor := range b.Calls[j].Slices {
 					if owner := f.SliceOwners[descriptor]; owner != 0 &&
 						(live&(1<<descriptor) == 0 || !slices.Contains(stack, owner)) {

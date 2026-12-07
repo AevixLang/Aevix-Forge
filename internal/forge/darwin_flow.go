@@ -285,8 +285,16 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	for i := arrayBase; i < savedBase; i++ {
 		put("\tstr xzr, [sp, #%d]\n", 8*i)
 	}
+	var incomingTexts uint64
 	lane := 0
 	for i := 0; i < f.Blocks[0].Params; i++ {
+		if slot, ok := f.TextParams[i]; ok {
+			store(lane, slots+slot)
+			store(lane+1, textLenBase+slot)
+			incomingTexts |= uint64(1) << slot
+			lane += 2
+			continue
+		}
 		if id, ok := f.SliceParams[i]; ok {
 			store(lane, sliceBase+2*id)
 			store(lane+1, sliceBase+2*id+1)
@@ -309,6 +317,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		if reg := cellRegs[i]; reg != 0 {
 			put("\tmov x%d, xzr\n", reg)
 		} else if f.TextCells&(uint64(1)<<i) != 0 {
+			if incomingTexts&(uint64(1)<<i) != 0 {
+				continue
+			}
 			put("\tadrp x9, Lforge_text_0@PAGE\n\tadd x9, x9, Lforge_text_0@PAGEOFF\n")
 			store(9, slots+i)
 			put("\tstr xzr, [sp, #%d]\n", 8*(textLenBase+i))
@@ -811,6 +822,12 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				call := b.Calls[j]
 				lane := 0
 				for arg, value := range call.Args {
+					if slot, ok := call.Texts[arg]; ok {
+						load(lane, slots+slot)
+						load(lane+1, textLenBase+slot)
+						lane += 2
+						continue
+					}
 					if id, ok := call.Slices[arg]; ok {
 						load(lane, sliceBase+2*id)
 						load(lane+1, sliceBase+2*id+1)

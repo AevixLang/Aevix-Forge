@@ -216,13 +216,14 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 	for _, p := range fn.Params {
 		id := p.name()
 		isSlice := aevSliceParamType(p.VarType) != ""
+		isText := allowPrint && p.VarType == "string"
 		if p.Type != "Param" || id == "" || (p.VarType != "i64" && (p.IsRef ||
-			(p.VarType != "i32" && p.VarType != "u32" && p.VarType != "u64" && !isSlice && aevFloatWidth(p.VarType) == 0))) || seen[id] {
-			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct scalar, ref i64 or borrowed integer slice parameters")
+			(p.VarType != "i32" && p.VarType != "u32" && p.VarType != "u64" && !isSlice && !isText && aevFloatWidth(p.VarType) == 0))) || seen[id] {
+			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct scalar, ref i64, borrowed string or integer slice parameters")
 		}
 		seen[id] = true
-		cellMode = cellMode || isSlice || p.VarType == "i32" || p.VarType == "u32" || p.VarType == "u64" || aevFloatWidth(p.VarType) != 0
-		if isSlice {
+		cellMode = cellMode || isSlice || isText || p.VarType == "i32" || p.VarType == "u32" || p.VarType == "u64" || aevFloatWidth(p.VarType) != 0
+		if isSlice || isText {
 			lanes++
 		}
 		names = append(names, id)
@@ -252,6 +253,16 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 				if err := l.bindBorrowedSlice(entry, i, name, typ); err != nil {
 					return Flow{}, err
 				}
+			} else if fn.Params[i].VarType == "string" {
+				slot, err := l.newTextCell(entry)
+				if err != nil {
+					return Flow{}, err
+				}
+				if l.flow.TextParams == nil {
+					l.flow.TextParams = make(map[int]int)
+				}
+				l.flow.TextParams[i] = slot
+				entry.cells[name] = CellRef{Index: slot}
 			} else if width := aevFloatWidth(fn.Params[i].VarType); width != 0 {
 				if l.flow.Cells >= 64 {
 					return Flow{}, fmt.Errorf("no slot for incoming float")
@@ -1696,7 +1707,7 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 	}
 	argv := make([]int, len(n.Args))
 	var refs map[int]CellRef
-	var borrowed map[int]int
+	var borrowed, texts map[int]int
 	for i := range n.Args {
 		if params[i].IsRef {
 			var name string
@@ -1722,6 +1733,15 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 				borrowed = make(map[int]int)
 			}
 			borrowed[i], argv[i] = id, -1
+		} else if params[i].VarType == "string" {
+			slot, err := l.textOperand(c, &n.Args[i])
+			if err != nil {
+				return 0, err
+			}
+			if texts == nil {
+				texts = make(map[int]int)
+			}
+			texts[i], argv[i] = slot, -1
 		} else if width := aevFloatWidth(params[i].VarType); width != 0 {
 			arg := &n.Args[i]
 			if l.floatExprWidth(c, arg, 0) != width {
@@ -1774,7 +1794,7 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 	if b.Calls == nil {
 		b.Calls = make(map[int]DirectCall)
 	}
-	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed}
+	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed, Texts: texts}
 	b.Values = append(b.Values, Inst{Op: Call})
 	return b.Params + j, nil
 }

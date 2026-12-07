@@ -1,0 +1,18 @@
+func inspect(a: i64, left: string, b: i32, right: string, c: i64, d: u32) : i64 {
+    print left, len(left), right, len(right);
+    return a + to_i64(b) + c + to_i64(d);
+}
+func forward(text: string, extra: string) : i64 {
+    let a: i64 = 10;
+    let b: i32 = -3;
+    let c: i64 = 5;
+    let d: u32 = 4294967295;
+    return inspect(a, text, b, text + extra, c, d);
+}
+let root: string = "hello";
+epoch {
+    let local: string = root + "あ";
+    let result: i64 = forward(local, "!");
+    print result;
+}
+print root;

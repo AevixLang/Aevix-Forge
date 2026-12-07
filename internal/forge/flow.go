@@ -141,9 +141,10 @@ type Flow struct {
 	Void             bool
 	Texts            []string // function-local interned UTF-8 bytes, for program modules
 	TextCells        uint64
-	F64Cells         uint64 // floating cells have no word or reference access
-	F32Args, F64Args uint8  // private call boundary: checked floating bits
-	FloatResult      int    // zero for non-floating signatures, otherwise 32 or 64
+	TextParams       map[int]int // logical entry parameter to incoming string slot
+	F64Cells         uint64      // floating cells have no word or reference access
+	F32Args, F64Args uint8       // private call boundary: checked floating bits
+	FloatResult      int         // zero for non-floating signatures, otherwise 32 or 64
 	F32Cells         uint64
 	Epochs           int         // syntactic epoch sites, numbered from one
 	TextOwners       map[int]int // cell to owner site; missing means root
@@ -179,7 +180,7 @@ func (f Flow) sliceElementBytes(id int) int {
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
 func (f Flow) Verify() error {
-	if f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
+	if f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
 		return fmt.Errorf("standalone flow requires word return and by-value parameters")
 	}
 	return f.verify(nil, false)
@@ -261,7 +262,9 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		var arrayFor [256]int64
 		if i == 0 {
 			for p := 0; p < b.Params; p++ {
-				if _, borrowed := f.SliceParams[p]; borrowed || f.RefMask&(1<<p) != 0 {
+				_, slice := f.SliceParams[p]
+				_, text := f.TextParams[p]
+				if slice || text || f.RefMask&(1<<p) != 0 {
 					kinds[p] = unavailable
 				} else if f.F32Args&(1<<p) != 0 {
 					kinds[p] = floating32
@@ -475,7 +478,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if len(target.Args) != sig.arity {
 					return fmt.Errorf("block %d value %d: call argument count mismatch", i, here)
 				}
-				refs, borrowed := 0, 0
+				refs, borrowed, texts := 0, 0, 0
 				var bound [8]CellRef
 				for pos, arg := range target.Args {
 					if sig.refs&(1<<pos) != 0 {
@@ -496,6 +499,12 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 							return fmt.Errorf("block %d value %d: borrowed slice argument requires a descriptor with matching element type", i, here)
 						}
 						borrowed++
+					} else if sig.texts&(1<<pos) != 0 {
+						slot, ok := target.Texts[pos]
+						if arg != -1 || !ok || !textCell(slot) {
+							return fmt.Errorf("block %d value %d: borrowed string argument needs a text slot", i, here)
+						}
+						texts++
 					} else if (sig.f32|sig.f64)&(1<<pos) != 0 {
 						kind := uint8(floating64)
 						if sig.f32&(1<<pos) != 0 {
@@ -513,6 +522,9 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				}
 				if borrowed != len(target.Slices) {
 					return fmt.Errorf("block %d value %d: extraneous slice argument", i, here)
+				}
+				if texts != len(target.Texts) {
+					return fmt.Errorf("block %d value %d: extraneous borrowed string argument", i, here)
 				}
 				if sig.void {
 					kinds[here] = unavailable
