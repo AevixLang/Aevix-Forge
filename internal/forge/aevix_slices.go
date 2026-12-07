@@ -36,21 +36,52 @@ func (l *aevLower) sliceLengthOperand(c *aevCursor, n *aevNode) (int, bool) {
 	return l.sliceCells[ref.Index], true
 }
 
+// Match the reference distinction between a directly invalid constant
+// (compile error) and an invalid value obtained at runtime (trap).
+func i64SliceLiteralLength(size *aevNode) (int64, bool, error) {
+	node := size
+	negative := size.Type == "Neg"
+	var operand aevNode
+	if negative {
+		if json.Unmarshal(size.Value, &operand) != nil {
+			return 0, false, nil
+		}
+		node = &operand
+	}
+	if node.Type != "Number" {
+		return 0, false, nil
+	}
+	var unsigned uint64
+	if len(node.Value) == 0 || string(node.Value) == "null" || json.Unmarshal(node.Value, &unsigned) != nil {
+		return 0, true, fmt.Errorf("invalid integer literal for array size")
+	}
+	if negative || unsigned == 0 {
+		return 0, true, fmt.Errorf("new requires an explicit positive array size, e.g. new int[16]")
+	}
+	if unsigned > maxI64SliceLength {
+		return 0, true, fmt.Errorf("array size exceeds the allocation limit")
+	}
+	return int64(unsigned), true, nil
+}
+
 func (l *aevLower) declareSlice(c *aevCursor, name string, size *aevNode, depth int) error {
 	if c.block != 0 || depth != 0 || l.flow.Slices >= 8 || l.flow.Cells >= 64 {
 		return fmt.Errorf("slice allocation requires function entry and an available descriptor")
 	}
+	literal, constant, err := i64SliceLiteralLength(size)
+	if err != nil {
+		return err
+	}
 	var length int
-	var err error
 	switch {
+	case constant:
+		length, err = l.append(c, Inst{Op: Const, Imm: literal})
 	case l.isI32Expr(c, size, 0):
 		length, err = l.exprI32(c, size, 0)
 	case l.isU32Expr(c, size, 0):
 		length, err = l.exprU32(c, size, 0)
 	default:
-		// Literal-size and other width paths need the reference's separate
-		// compile-time checks. This path accepts resolved runtime i32/u32.
-		return fmt.Errorf("slice length requires a runtime i32 or u32 expression")
+		return fmt.Errorf("slice length requires an integer literal or a runtime i32/u32 expression")
 	}
 	if err != nil {
 		return err

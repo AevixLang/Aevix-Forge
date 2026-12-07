@@ -264,12 +264,14 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			case AllocSlice:
 				base := sliceBase + 2*int(v.Imm)
 				read(9, v.A)
-				valid := fmt.Sprintf("Lforge_slice_%d_%d_%d_valid", index, i, j)
-				invalid := fmt.Sprintf("Lforge_slice_%d_%d_%d_invalid", index, i, j)
-				// Reject zero and any count that does not fit INT32_MAX bytes.
-				// An unsigned comparison also rejects negative signed lengths.
-				put("\tcbz x9, %s\n\tmov x10, #0xfffffff\n\tcmp x9, x10\n\tb.ls %s\n%s:\n", invalid, valid, invalid)
-				put("\tbl ___aevix_invalid_array_length\n\tbrk #0\n%s:\n", valid)
+				if lit := literals[v.A]; !lit.known || lit.value <= 0 || lit.value > maxI64SliceLength {
+					valid := fmt.Sprintf("Lforge_slice_%d_%d_%d_valid", index, i, j)
+					invalid := fmt.Sprintf("Lforge_slice_%d_%d_%d_invalid", index, i, j)
+					// Reject zero and any count that does not fit INT32_MAX bytes.
+					// An unsigned comparison also rejects negative signed lengths.
+					put("\tcbz x9, %s\n\tmov x10, #%d\n\tcmp x9, x10\n\tb.ls %s\n%s:\n", invalid, maxI64SliceLength, valid, invalid)
+					put("\tbl ___aevix_invalid_array_length\n\tbrk #0\n%s:\n", valid)
+				}
 				store(9, base+1)
 				put("\tlsl x0, x9, #3\n\tbl ___aevix_alloc\n")
 				store(0, base)

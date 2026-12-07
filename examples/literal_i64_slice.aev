@@ -1,0 +1,6 @@
+let a = new i64[3];
+let b = new i64[2];
+print len(a), a[2], b[1];
+let n: i64 = 17;
+a[1] = n;
+print a[1], b[1];

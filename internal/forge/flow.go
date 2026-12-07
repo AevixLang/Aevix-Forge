@@ -47,6 +47,9 @@ const (
 	StoreSliceElement // A: checked slice index; B: word value; Imm: descriptor ID
 )
 
+// The Aevix arena allocator takes a signed 32-bit byte count.
+const maxI64SliceLength = (1<<31 - 1) / 8
+
 type TermOp uint8
 
 const (
