@@ -115,7 +115,9 @@ handle. File output and deferred file close are not supported.
 through to later statements. String `len` yields a byte count and
 `byte_at` returns an unsigned byte as `i32`, or `-1` outside the string.
 Explicit `i32` expressions accept signed literal indexes and unary
-negation. Negating the minimum `i32` wraps to itself, as in Aevix.
+negation. `i64` likewise supports its full negative literal range and
+unary negation of explicit signed values. Negating the minimum of either
+signed width wraps to itself, as in Aevix.
 
 Explicit fixed `i64[N]` local arrays support full literals, signed i32
 or default integer indexes, element reads and assignments `=`, `+=`,

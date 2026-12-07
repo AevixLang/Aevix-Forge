@@ -5,9 +5,12 @@ import (
 	"fmt"
 )
 
-// The checked AST does not annotate every node with its resolved type.
-// Do not guess widths: only a typed i32 local, an explicit conversion,
-// or arithmetic built entirely from such leaves enters this path.
+func negativeIntegerMagnitude(raw json.RawMessage) (uint64, bool) {
+	var magnitude uint64
+	ok := len(raw) != 0 && string(raw) != "null" && json.Unmarshal(raw, &magnitude) == nil
+	return magnitude, ok
+}
+
 func isArgCount(n *aevNode) bool {
 	return n.Callee == "argc" && len(n.Args) == 0 && len(n.RefArgs) == 0
 }
@@ -20,6 +23,8 @@ func isByteAt(n *aevNode) bool {
 	return n.Callee == "byte_at" && len(n.Args) == 2 && len(n.RefArgs) == 0
 }
 
+// The checked AST does not annotate every node with its resolved type.
+// Enter the i32 lane only for an explicitly supported shape.
 func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 	if n == nil || depth > 32 {
 		return false
@@ -39,8 +44,14 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 		return ok && l.isI32(ref)
 	case "Neg":
 		var inner aevNode
-		return json.Unmarshal(n.Value, &inner) == nil &&
-			(inner.Type == "Number" || l.isI32Expr(c, &inner, depth+1))
+		if json.Unmarshal(n.Value, &inner) != nil {
+			return false
+		}
+		if inner.Type == "Number" {
+			magnitude, ok := negativeIntegerMagnitude(inner.Value)
+			return ok && magnitude <= 1<<31
+		}
+		return l.isI32Expr(c, &inner, depth+1)
 	case "Call":
 		_, arrayLength := l.fixedArrayLength(c, n)
 		_, sliceLength := l.sliceLengthOperand(c, n)
@@ -88,9 +99,8 @@ func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 			return 0, fmt.Errorf("invalid signed i32 negation")
 		}
 		if inner.Type == "Number" {
-			var magnitude uint32
-			if len(inner.Value) == 0 || string(inner.Value) == "null" ||
-				json.Unmarshal(inner.Value, &magnitude) != nil || magnitude > 1<<31 {
+			magnitude, ok := negativeIntegerMagnitude(inner.Value)
+			if !ok || magnitude > 1<<31 {
 				return 0, fmt.Errorf("negative literal outside i32 range")
 			}
 			return l.append(c, Inst{Op: Const, Imm: -int64(magnitude)})

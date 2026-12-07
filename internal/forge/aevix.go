@@ -1600,6 +1600,29 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		return l.lowerCall(c, n, depth, true)
 	}
 
+	if n.Type == "Neg" {
+		var inner aevNode
+		if json.Unmarshal(n.Value, &inner) != nil {
+			return 0, fmt.Errorf("invalid signed integer negation")
+		}
+		if inner.Type == "Number" {
+			magnitude, ok := negativeIntegerMagnitude(inner.Value)
+			if !ok || magnitude > 1<<63 {
+				return 0, fmt.Errorf("negative literal outside i64 range")
+			}
+			return l.append(c, Inst{Op: Const, Imm: int64(0 - magnitude)})
+		}
+		v, err := l.expr(c, &inner, depth+1)
+		if err != nil {
+			return 0, err
+		}
+		zero, err := l.append(c, Inst{Op: Const})
+		if err != nil {
+			return 0, err
+		}
+		return l.append(c, Inst{Op: Sub, A: zero, B: v})
+	}
+
 	var op Op
 	switch n.Type {
 	case "Add":
