@@ -1,0 +1,31 @@
+enum Color { red, green, blue }
+func trace(v: i64): i64 {
+    print v;
+    return v;
+}
+let a: i64 = 10;
+let b: i64 = 20;
+let c: i64 = 30;
+let selected = Color.green;
+let exact: i64 = match (selected) {
+    case Color.red => trace(a),
+    case Color.green => trace(b),
+    case Color.blue => trace(c)
+};
+let fallback: i64 = match (selected) {
+    case Color.red => trace(a),
+    default => trace(c)
+};
+let zero: i32 = 0;
+let seven: i32 = 7;
+let signed: i32 = match (selected) {
+    case Color.red => seven,
+    default => zero - seven
+};
+let max: u32 = 4294967295;
+let one: u32 = 1;
+let unsigned: u32 = match (selected) {
+    case Color.green => max,
+    default => one
+};
+print exact, fallback, signed, unsigned;

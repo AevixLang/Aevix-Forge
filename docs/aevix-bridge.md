@@ -134,8 +134,10 @@ and reassignment accept matching enum values only. Program-level
 printing uses variant names. Equality and inequality compare tags
 within one type. Statement `match` supports distinct variants of one
 enum, either exhaustive or with a default arm. Enum parameters, returns,
-casts, integer/range patterns, and `match` as an expression remain outside
-the supported subset.
+casts, and integer/range patterns remain outside the supported subset.
+An enum `match` expression can initialize an explicitly typed `i64`, `i32`
+or `u32` local. Only the selected expression evaluates. Use in other
+expression positions or with other result types is not supported.
 
 ## Standalone scalar program
 

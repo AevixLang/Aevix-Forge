@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("enum-match-initializers", func(t *testing.T) {
+		checkStandalone(t, "enum_match_initializers.aev", "20\n30\n20 30 -7 4294967295\n")
+	})
 	t.Run("enum-match-cleanup", func(t *testing.T) {
 		checkStandalone(t, "enum_match_cleanup.aev", "11\n22\nend\n")
 	})

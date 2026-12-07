@@ -23,7 +23,7 @@ type aevNode struct {
 	Object, Index          *aevNode
 	Scrutinee              *aevNode
 	Cases                  []aevMatchCase
-	DefaultBody            []aevNode `json:"default_body"`
+	DefaultBody            json.RawMessage `json:"default_body"`
 	Elements               []aevNode
 	Variants               []string
 	Fields                 []aevNode
@@ -676,6 +676,17 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			name := s.name()
 			_, shadow := c.values[name]
 			_, cellShadow := c.cells[name]
+			if match := matchInitializer(s.Value); match != nil {
+				if name == "" || shadow || cellShadow || l.flow.Cells >= 64 {
+					return nil, fmt.Errorf("unsupported match initializer local declaration")
+				}
+				next, err := l.bindMatchInitializer(c, name, s.VarType, *match)
+				if err != nil {
+					return nil, err
+				}
+				c = next
+				continue
+			}
 			if typ := l.localEnumType(c, s); typ != "" {
 				if name == "" || shadow || cellShadow || l.flow.Cells >= 64 {
 					return nil, fmt.Errorf("unsupported enum local declaration")
