@@ -103,14 +103,18 @@ checks the full count against the arena byte limit, and zeroes the allocation.
 An invalid literal is rejected at compile time. `len(a)` returns signed i32;
 indexing and indexed assignments
 accept checked i32 or u32 indexes, with the destination checked before RHS
-effects. The pointer and length are private to the function frame and
-cannot be reassigned or passed out. The verifier checks that allocation
-precedes every access. Root descriptors initialize once. An epoch-local
+effects. The pointer and length live in private frame slots. The verifier checks
+that allocation precedes every access or call that borrows the slice. Root descriptors initialize once. An epoch-local
 descriptor initializes once per activation and is invalidated on rollback;
 a checked index cannot survive the descriptor's epoch. A root slice remains
 valid after rollback. A second local name (`let b = a`) shares the
-immutable descriptor and its mutable elements without copying. Rebinding,
-passing as an argument and returning a slice are not supported.
+immutable descriptor and its mutable elements without copying.
+A direct private call can borrow a named `i64[]`, `i32[]` or `u32[]`
+parameter, including across local modules. The caller retains ownership;
+mutations are visible through aliases, even when two parameters refer to
+one slice. Each borrow consumes two of the eight private ARM64 argument
+registers. Rebinding, returning, passing by `ref`, capture by `defer`, and
+exposure through the C ABI are not supported.
 
 
 Top-level flat structures with up to 16 `i64`, `i32`, `u32` or `bool` fields per

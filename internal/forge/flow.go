@@ -88,10 +88,21 @@ type Flow struct {
 	Cells         int
 	Arrays        []int       // lengths of separate, non-addressable i64 arrays
 	Slices        int         // separately stored, non-addressable i64 slice descriptors
+	SliceParams   map[int]int // logical entry parameter to incoming descriptor
 	SliceOwners   map[int]int // descriptor to local epoch site; missing means root
 	SliceNarrow   uint8       // descriptors with 32-bit elements
 	SliceUnsigned uint8       // unsigned subset of the 32-bit elements
 	RefMask       uint8
+}
+
+func (f Flow) sliceKind(id int) uint8 {
+	if f.SliceUnsigned&(1<<id) != 0 {
+		return 3
+	}
+	if f.SliceNarrow&(1<<id) != 0 {
+		return 2
+	}
+	return 1
 }
 
 func (f Flow) sliceElementBytes(id int) int {
@@ -105,7 +116,7 @@ func (f Flow) sliceElementBytes(id int) int {
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
 func (f Flow) Verify() error {
-	if f.Void || f.RefMask != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result {
+	if f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result {
 		return fmt.Errorf("standalone flow requires word return and by-value parameters")
 	}
 	return f.verify(nil, false)
@@ -180,7 +191,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		var arrayFor [256]int64
 		if i == 0 {
 			for p := 0; p < b.Params; p++ {
-				if f.RefMask&(1<<p) != 0 {
+				if _, borrowed := f.SliceParams[p]; borrowed || f.RefMask&(1<<p) != 0 {
 					kinds[p] = unavailable
 				}
 			}
@@ -301,7 +312,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if len(target.Args) != sig.arity {
 					return fmt.Errorf("block %d value %d: call argument count mismatch", i, here)
 				}
-				refs := 0
+				refs, borrowed := 0, 0
 				var bound [8]CellRef
 				for pos, arg := range target.Args {
 					if sig.refs&(1<<pos) != 0 {
@@ -316,12 +327,21 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 						}
 						bound[refs] = address
 						refs++
+					} else if kind := sig.slices[pos]; kind != 0 {
+						id, ok := target.Slices[pos]
+						if arg != -1 || !ok || !validSlice(int64(id)) || f.sliceKind(id) != kind {
+							return fmt.Errorf("block %d value %d: borrowed slice argument requires a descriptor with matching element type", i, here)
+						}
+						borrowed++
 					} else if !isWord(arg, here) {
 						return fmt.Errorf("block %d value %d: call needs prior word operands", i, here)
 					}
 				}
 				if refs != len(target.Refs) {
 					return fmt.Errorf("block %d value %d: extraneous reference argument", i, here)
+				}
+				if borrowed != len(target.Slices) {
+					return fmt.Errorf("block %d value %d: extraneous slice argument", i, here)
 				}
 				if sig.void {
 					kinds[here] = unavailable

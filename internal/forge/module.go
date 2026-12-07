@@ -2,15 +2,16 @@ package forge
 
 import "fmt"
 
-// DirectCall identifies a module-local function and its word operands.
+// DirectCall identifies a module-local function and its checked operands.
 type DirectCall struct {
 	Callee int
-	Args   []int // -1 at positions supplied by Refs
+	Args   []int // -1 at positions supplied by Refs or Slices
 	Refs   map[int]CellRef
+	Slices map[int]int // argument position to caller-owned descriptor
 }
 
 // Module has one exported entry, bounded functions, and no undefined/imported
-// symbols. All signatures in this slice are (word, ...) -> word.
+// symbols. Private signatures may borrow a checked slice descriptor.
 // CellRef selects either a Forge-owned zeroed i64 frame slot or the
 // pointee of a checked incoming reference. It is not a word value.
 type CellRef struct {
@@ -18,9 +19,10 @@ type CellRef struct {
 	Incoming bool
 }
 type callSig struct {
-	arity int
-	refs  uint8
-	void  bool
+	arity  int
+	refs   uint8
+	slices [8]uint8 // one-based element kind at each borrowed argument
+	void   bool
 }
 
 type Module struct {
@@ -34,7 +36,7 @@ func (m Module) Verify() error {
 		return fmt.Errorf("expected 1 to 32 functions with a valid module entry")
 	}
 	var signatures [32]callSig
-	if f := m.Functions[m.Entry]; f.Void || f.RefMask != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result {
+	if f := m.Functions[m.Entry]; f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result {
 		return fmt.Errorf("exported entry requires word return and by-value word parameters")
 	}
 	for i, f := range m.Functions {
@@ -53,7 +55,21 @@ func (m Module) Verify() error {
 		if m.Program && i == m.Entry && arity != 0 {
 			return fmt.Errorf("program entry must take no arguments")
 		}
-		signatures[i] = callSig{arity, f.RefMask, f.Void}
+		sig := callSig{arity: arity, refs: f.RefMask, void: f.Void}
+		var borrowed uint8
+		for pos, descriptor := range f.SliceParams {
+			if pos < 0 || pos >= arity || (f.RefMask|narrow)&(1<<pos) != 0 ||
+				descriptor < 0 || descriptor >= f.Slices || descriptor >= 8 ||
+				borrowed&(1<<descriptor) != 0 || f.SliceOwners[descriptor] != 0 {
+				return fmt.Errorf("function %d: invalid borrowed slice parameter", i)
+			}
+			borrowed |= 1 << descriptor
+			sig.slices[pos] = f.sliceKind(descriptor)
+		}
+		if arity+len(f.SliceParams) > 8 {
+			return fmt.Errorf("function %d: private ABI permits at most eight argument lanes", i)
+		}
+		signatures[i] = sig
 	}
 	for i, f := range m.Functions {
 		if i != m.Entry && (len(f.Texts) != 0 || f.TextCells != 0) {

@@ -1,0 +1,24 @@
+import "helpers";
+let at: i32 = 1;
+let input: i64 = 41;
+let one: i64 = 1;
+epoch {
+    let a = new i64[2];
+    let alias = a;
+    let first: i64 = forward_alias(a, alias, at, input);
+    print first, a[at], alias[at];
+    let x = new i64[2];
+    let y = new i64[2];
+    let second: i64 = forward_alias(x, y, at, input);
+    print second, x[at], y[at];
+    print edge_lane(one, one, one, one, one, one, a);
+}
+let s = new i32[2];
+let u = new u32[2];
+let zero: i32 = 0;
+let seven: i32 = 7;
+let signed: i32 = zero - seven;
+let unsigned: u32 = 4294967295;
+let s_result: i32 = update_signed(s, at, signed);
+let u_result: u32 = update_unsigned(u, at, unsigned);
+print s_result, u_result, s[at], u[at];

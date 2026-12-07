@@ -230,17 +230,30 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	if reciprocalReg != 0 {
 		emitDarwinWord(out, reciprocalReg, loopMultiplier)
 	}
+	// Save incoming slices before any register can be clobbered. Zero
+	// local storage first; incoming descriptor pairs aren't local defaults.
+	for i := arrayBase; i < savedBase; i++ {
+		put("\tstr xzr, [sp, #%d]\n", 8*i)
+	}
+	lane := 0
 	for i := 0; i < f.Blocks[0].Params; i++ {
+		if id, ok := f.SliceParams[i]; ok {
+			store(lane, sliceBase+2*id)
+			store(lane+1, sliceBase+2*id+1)
+			lane += 2
+			continue
+		}
 		if f.I32Args&(1<<i) != 0 {
-			put("\tsxtw x%d, w%d\n", i, i)
+			put("\tsxtw x%d, w%d\n", lane, lane)
 		} else if f.U32Args&(1<<i) != 0 {
-			put("\tmov w%d, w%d\n", i, i)
+			put("\tmov w%d, w%d\n", lane, lane)
 		}
 		if f.RefMask&(1<<i) != 0 {
-			store(i, refBase+i)
+			store(lane, refBase+i)
 		} else {
-			store(i, i)
+			store(lane, i)
 		}
+		lane++
 	}
 	for i := 0; i < f.Cells; i++ {
 		if reg := cellRegs[i]; reg != 0 {
@@ -252,9 +265,6 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		} else {
 			put("\tstr xzr, [sp, #%d]\n", 8*(slots+i))
 		}
-	}
-	for i := arrayBase; i < savedBase; i++ {
-		put("\tstr xzr, [sp, #%d]\n", 8*i)
 	}
 	for i, b := range f.Blocks {
 		var omitted [256]bool
@@ -522,12 +532,20 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			}
 			if v.Op == Call {
 				call := b.Calls[j]
+				lane := 0
 				for arg, value := range call.Args {
-					if ref, ok := call.Refs[arg]; ok {
-						addr(arg, ref)
-					} else {
-						load(arg, value)
+					if id, ok := call.Slices[arg]; ok {
+						load(lane, sliceBase+2*id)
+						load(lane+1, sliceBase+2*id+1)
+						lane += 2
+						continue
 					}
+					if ref, ok := call.Refs[arg]; ok {
+						addr(lane, ref)
+					} else {
+						load(lane, value)
+					}
+					lane++
 				}
 				put("\tbl Lforge_function_%d\n", call.Callee)
 				if !functions[call.Callee].Void {

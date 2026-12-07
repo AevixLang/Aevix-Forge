@@ -45,7 +45,7 @@ func (f Flow) verifyEpochs() error {
 			}
 			return i + 1
 		}
-		for _, ins := range b.Values {
+		for j, ins := range b.Values {
 			switch ins.Op {
 			case AllocSlice:
 				owner := f.SliceOwners[int(ins.Imm)]
@@ -67,6 +67,13 @@ func (f Flow) verifyEpochs() error {
 				if owner := f.SliceOwners[int(ins.Imm)]; owner != 0 &&
 					(live&(1<<ins.Imm) == 0 || !slices.Contains(stack, owner)) {
 					return fmt.Errorf("block %d: slice used outside its initialized epoch activation", id)
+				}
+			case Call:
+				for _, descriptor := range b.Calls[j].Slices {
+					if owner := f.SliceOwners[descriptor]; owner != 0 &&
+						(live&(1<<descriptor) == 0 || !slices.Contains(stack, owner)) {
+						return fmt.Errorf("block %d: borrowed slice used outside its initialized epoch activation", id)
+					}
 				}
 			case EpochBegin:
 				site := int(ins.Imm)

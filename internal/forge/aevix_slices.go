@@ -23,6 +23,34 @@ func sliceAllocation(n aevNode) (*aevNode, string, bool) {
 	return v.Size, typ, true
 }
 
+func aevSliceParamType(typ string) string {
+	switch typ {
+	case "i64[]":
+		return "i64"
+	case "i32[]", "int[]":
+		return "i32"
+	case "u32[]":
+		return "u32"
+	}
+	return ""
+}
+
+func (l *aevLower) bindBorrowedSlice(c *aevCursor, pos int, name, typ string) error {
+	id := l.flow.Slices
+	l.flow.Slices++
+	if typ != "i64" {
+		l.flow.SliceNarrow |= 1 << id
+		if typ == "u32" {
+			l.flow.SliceUnsigned |= 1 << id
+		}
+	}
+	if l.flow.SliceParams == nil {
+		l.flow.SliceParams = make(map[int]int)
+	}
+	l.flow.SliceParams[pos] = id
+	return l.bindLocalSlice(c, name, id)
+}
+
 func (l *aevLower) sliceType(id int) string {
 	if l.flow.SliceUnsigned&(1<<id) != 0 {
 		return "u32"

@@ -1,0 +1,18 @@
+func write_read(a: i64[], b: i64[], at: i32, value: i64): i64 {
+    a[at] = value;
+    return b[at];
+}
+func forward_alias(a: i64[], b: i64[], at: i32, value: i64): i64 {
+    return write_read(a, b, at, value);
+}
+func edge_lane(x: i64, y: i64, z: i64, p: i64, q: i64, r: i64, data: i64[]): i64 {
+    return x + y + z + p + q + r + data[1];
+}
+func update_signed(data: i32[], at: i32, value: i32): i32 {
+    data[at] = value;
+    return data[at];
+}
+func update_unsigned(data: u32[], at: i32, value: u32): u32 {
+    data[at] = value;
+    return data[at];
+}

@@ -41,6 +41,20 @@ let n: i64 = count(); print "before"; let a = new i64[n]; print len(a);
 			checkProgramTrap(t, root, prog, "___aevix_invalid_array_length", "before\n", "invalid array length or allocation too large\n")
 		})
 	}
+	t.Run("out-of-bounds-in-borrowed-callee", func(t *testing.T) {
+		prog := `func write_at(a: i64[], at: i32): i64 {
+    let val: i64 = 10;
+    a[at] = val;
+    return val;
+}
+let a = new i64[3];
+let i: i32 = 3;
+print "before";
+write_at(a, i);
+print "unreachable";
+`
+		checkProgramTrap(t, root, prog, "_exit", "before\narray index 3 out of bounds (size 3)\n", "")
+	})
 	t.Run("i32-cap-is-in-bytes", func(t *testing.T) {
 		prog := `func count(): i32 { return 536870912; }
 let n: i32 = count(); print "before"; let a = new i32[n]; print len(a);

@@ -11,11 +11,20 @@ import (
 )
 
 func TestLocalImportedAggregateProgram(t *testing.T) {
+	checkImportedProgram(t, "import_window", "38 4 4294967295\n38 4 0\n")
+}
+
+func TestLocalImportedBorrowedSlices(t *testing.T) {
+	checkImportedProgram(t, "import_slice_borrow", "41 41 41\n0 41 0\n47\n-7 4294967295 -7 4294967295\n")
+}
+
+func checkImportedProgram(t *testing.T, example, output string) {
+	t.Helper()
 	root := os.Getenv("FORGE_AEVIX_REFERENCE")
 	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		t.Skip("requires Darwin ARM64 and built Aevix reference")
 	}
-	src, err := filepath.Abs("../../examples/import_window/main.aev")
+	src, err := filepath.Abs(filepath.Join("../../examples", example, "main.aev"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +44,7 @@ func TestLocalImportedAggregateProgram(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LLVM reference: %v: %s", err, want)
 	}
-	if string(got) != "38 4 4294967295\n38 4 0\n" || !bytes.Equal(got, want) {
+	if string(got) != output || !bytes.Equal(got, want) {
 		t.Fatalf("Forge %q; LLVM %q", got, want)
 	}
 }

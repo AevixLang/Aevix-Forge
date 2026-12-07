@@ -198,14 +198,23 @@ func (l *aevLower) continueLoop(c *aevCursor, loop *aevLoop) error {
 func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, structs map[string]structLayout, cellMode, program, allowPrint bool) (Flow, error) {
 	names := make([]string, 0, len(fn.Params))
 	seen := make(map[string]bool, len(fn.Params))
+	lanes := len(fn.Params)
 	for _, p := range fn.Params {
 		id := p.name()
-		if p.Type != "Param" || id == "" || (p.VarType != "i64" && ((p.VarType != "i32" && p.VarType != "u32") || p.IsRef)) || seen[id] {
-			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct i64, ref i64 or by-value i32/u32")
+		isSlice := aevSliceParamType(p.VarType) != ""
+		if p.Type != "Param" || id == "" || (p.VarType != "i64" && (p.IsRef ||
+			(p.VarType != "i32" && p.VarType != "u32" && !isSlice))) || seen[id] {
+			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct scalar, ref i64 or borrowed integer slice parameters")
 		}
 		seen[id] = true
-		cellMode = cellMode || p.VarType == "i32" || p.VarType == "u32"
+		cellMode = cellMode || isSlice || p.VarType == "i32" || p.VarType == "u32"
+		if isSlice {
+			lanes++
+		}
 		names = append(names, id)
+	}
+	if lanes > 8 {
+		return Flow{}, fmt.Errorf("private ABI permits at most eight argument lanes")
 	}
 	l := aevLower{symbols: symbols, decls: decls, structs: structs, cellMode: cellMode, program: program, allowPrint: allowPrint}
 	l.flow.Void = !program && fn.isVoid()
@@ -223,6 +232,10 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 			if fn.Params[i].IsRef {
 				l.flow.RefMask |= 1 << i
 				entry.cells[name] = CellRef{Index: i, Incoming: true}
+			} else if typ := aevSliceParamType(fn.Params[i].VarType); typ != "" {
+				if err := l.bindBorrowedSlice(entry, i, name, typ); err != nil {
+					return Flow{}, err
+				}
 			} else {
 				if err := l.bindCell(entry, name, i); err != nil {
 					return Flow{}, err
@@ -1414,7 +1427,6 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 }
 
 func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue bool) (int, error) {
-	b := &l.flow.Blocks[c.block]
 
 	callee, ok := l.symbols[n.Callee]
 	if !ok || (requireValue && l.decls[callee].isVoid()) || len(n.Args) != len(l.decls[callee].Params) {
@@ -1428,6 +1440,7 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 	}
 	argv := make([]int, len(n.Args))
 	var refs map[int]CellRef
+	var borrowed map[int]int
 	for i := range n.Args {
 		if params[i].IsRef {
 			var name string
@@ -1444,6 +1457,15 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 			}
 			refs[i] = ref
 			argv[i] = -1
+		} else if want := aevSliceParamType(params[i].VarType); want != "" {
+			id, ok := l.localSlice(c, &n.Args[i])
+			if !ok || l.sliceType(id) != want {
+				return 0, fmt.Errorf("slice argument requires a named slice with matching element type")
+			}
+			if borrowed == nil {
+				borrowed = make(map[int]int)
+			}
+			borrowed[i], argv[i] = id, -1
 		} else {
 			arg := &n.Args[i]
 			integerExpr := l.expr
@@ -1465,6 +1487,7 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 			argv[i] = v
 		}
 	}
+	b := &l.flow.Blocks[c.block]
 	j := len(b.Values)
 	if j+b.Params >= 256 {
 		return 0, fmt.Errorf("bridge value limit reached")
@@ -1472,7 +1495,7 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 	if b.Calls == nil {
 		b.Calls = make(map[int]DirectCall)
 	}
-	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs}
+	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed}
 	b.Values = append(b.Values, Inst{Op: Call})
 	return b.Params + j, nil
 }

@@ -19,6 +19,10 @@ func (f Flow) verifySliceLifetimes() error {
 	for j := range sites[:f.Slices] {
 		sites[j].block = -1
 	}
+	var incoming uint8
+	for _, id := range f.SliceParams {
+		incoming |= 1 << id
+	}
 	var edges [64]uint64
 	for id, b := range f.Blocks {
 		if b.End.Op != Ret {
@@ -29,6 +33,9 @@ func (f Flow) verifySliceLifetimes() error {
 		}
 		for j, v := range b.Values {
 			if v.Op == AllocSlice {
+				if incoming&(1<<v.Imm) != 0 {
+					return fmt.Errorf("cannot allocate incoming slice %d", v.Imm)
+				}
 				if sites[v.Imm].block >= 0 {
 					return fmt.Errorf("slice %d has multiple allocation sites", v.Imm)
 				}
@@ -50,6 +57,9 @@ func (f Flow) verifySliceLifetimes() error {
 	}
 	var bypass [8]uint64
 	for id, alloc := range sites[:f.Slices] {
+		if incoming&(1<<id) != 0 {
+			continue
+		}
 		if alloc.block < 0 {
 			return fmt.Errorf("slice %d lacks an allocation site", id)
 		}
@@ -63,16 +73,28 @@ func (f Flow) verifySliceLifetimes() error {
 	}
 	for id, b := range f.Blocks {
 		for j, v := range b.Values {
+			check := func(descriptor int) error {
+				if f.SliceOwners[descriptor] != 0 || incoming&(1<<descriptor) != 0 {
+					return nil
+				}
+				alloc := sites[descriptor]
+				before := id == alloc.block && j < alloc.inst
+				otherPath := id != alloc.block && bypass[descriptor]&(uint64(1)<<id) != 0
+				if before || otherPath {
+					return fmt.Errorf("block %d value %d: slice %d used before allocation", id, j, descriptor)
+				}
+				return nil
+			}
 			switch v.Op {
 			case LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement:
-				if f.SliceOwners[int(v.Imm)] != 0 {
-					continue
+				if err := check(int(v.Imm)); err != nil {
+					return err
 				}
-				alloc := sites[v.Imm]
-				before := id == alloc.block && j < alloc.inst
-				otherPath := id != alloc.block && bypass[v.Imm]&(uint64(1)<<id) != 0
-				if before || otherPath {
-					return fmt.Errorf("block %d value %d: slice %d used before allocation", id, j, v.Imm)
+			case Call:
+				for _, descriptor := range b.Calls[j].Slices {
+					if err := check(descriptor); err != nil {
+						return err
+					}
 				}
 			}
 		}
