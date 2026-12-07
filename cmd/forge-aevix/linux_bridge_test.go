@@ -252,3 +252,21 @@ func TestLinuxModularTSVEpochBridge(t *testing.T) {
 		t.Fatal("streaming epoch requires runtime")
 	}
 }
+
+func TestLinuxConcatText(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	source := "../../examples/linux_concat_text.aev"
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", source, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "cmpq $2147483647") || !strings.Contains(out.String(), "call __aevix_alloc@PLT") {
+		t.Fatal("expected guarded allocation")
+	}
+	checkStandalone(t, "linux_concat_text.aev", "pré雪 7\npré\npré\n")
+}

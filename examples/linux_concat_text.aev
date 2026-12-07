@@ -1,0 +1,10 @@
+let root: string = "pré";
+epoch {
+    let combined: string = root + arg(0);
+    epoch {
+        let joined: string = combined + "雪";
+        print joined, len(joined);
+    }
+    print combined;
+}
+print root;
