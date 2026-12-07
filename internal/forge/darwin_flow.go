@@ -135,6 +135,10 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	cellRegs, savedRegs := darwinCellRegisters(f)
 	literalCells := flowLiteralCells(f)
 	i32PositiveEntries := flowI32PositiveEntries(f, literalCells)
+	var addressed [64]bool
+	if len(f.Arrays) != 0 {
+		addressed = flowAddressedCells(f)
+	}
 	loopMultiplier, hoistReciprocal := flowLoopReciprocal(f, literalCells)
 	reciprocalReg := 0
 	if hoistReciprocal && savedRegs < 10 {
@@ -209,6 +213,10 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		put("\tstr xzr, [sp, #%d]\n", 8*i)
 	}
 	for i, b := range f.Blocks {
+		var omitted [256]bool
+		if len(f.Arrays) != 0 {
+			b, omitted = coalesceArrayChecks(b, addressed)
+		}
 		literals := flowBlockLiterals(b, i == 0, literalCells)
 		// Capabilities have no non-array uses. For a known-safe index the
 		// matching accesses can use a direct frame offset instead.
@@ -242,6 +250,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		}
 		put("Lforge_block_%d_%d:\n", index, i)
 		for j, v := range b.Values {
+			if omitted[b.Params+j] {
+				continue
+			}
 			switch v.Op {
 			case CheckIndex:
 				length := f.Arrays[v.Imm]
