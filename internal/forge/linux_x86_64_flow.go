@@ -104,8 +104,8 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 		switch b.End.Op {
 		case Ret, Jump, Branch:
 		case Exit:
-			if !program || !entry {
-				return fmt.Errorf("Linux exit currently requires program entry")
+			if !program {
+				return fmt.Errorf("Linux exit requires a standalone program")
 			}
 		default:
 			return fmt.Errorf("unsupported Linux x86-64 terminator %d", b.End.Op)
@@ -577,7 +577,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			}
 			put("\taddq $%d, %%rsp\n\tret\n", frame)
 		case Exit:
-			put("\tmovl %d(%%rsp), %%eax\n\taddq $%d, %%rsp\n\tret\n", slot(b.End.Value), frame)
+			if index == entry {
+				put("\tmovl %d(%%rsp), %%eax\n\taddq $%d, %%rsp\n\tret\n", slot(b.End.Value), frame)
+			} else {
+				put("\tmovl %d(%%rsp), %%edi\n\tcall exit@PLT\n\tud2\n", slot(b.End.Value))
+			}
 		case Jump:
 			edge(b.End.Yes)
 		case Branch:

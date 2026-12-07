@@ -707,3 +707,19 @@ func TestInferredTextLocalBindings(t *testing.T) {
 func TestSmallIndexedStringArrays(t *testing.T) {
 	checkStandalone(t, "small_indexed_string_arrays.aev", "4 0\n雪 雪雪 6\n0 雪雪\n")
 }
+
+func TestLinuxPrivateProcessExit(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/private_process_exit.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "call exit@PLT\n\tud2") {
+		t.Fatal("private exit must call libc and not return to its caller")
+	}
+}

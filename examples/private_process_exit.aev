@@ -1,0 +1,8 @@
+func leave(code: int) {
+    print "before";
+    stderr_line("invalid input");
+    exit(code);
+}
+let code: int = 7;
+leave(code);
+print "not reached";
