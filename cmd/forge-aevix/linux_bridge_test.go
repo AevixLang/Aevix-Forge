@@ -62,8 +62,8 @@ func TestLinuxNumericProgram(t *testing.T) {
 		}
 	}
 	out.Reset()
-	if err := runTargetProfile(fe, sema, "", "../../examples/byte_exact_stdout.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
-		t.Fatal("unsupported Linux file runtime must not emit")
+	if err := runTargetProfile(fe, sema, "", "../../examples/fixed_i64_arrays.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
+		t.Fatal("unsupported Linux fixed arrays must not emit")
 	}
 	checkStandalone(t, "linux_numeric_program.aev", "55 10\n")
 }
@@ -417,5 +417,22 @@ func TestLinuxCheckedSubstring(t *testing.T) {
 	}
 	if !plan.requireRuntime || !strings.Contains(out.String(), "call __aevix_substr@PLT") {
 		t.Fatal("expected runtime-backed substring")
+	}
+}
+
+func TestLinuxByteExactStdout(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	var plan linuxLinkPlan
+	if err := runTargetWithLinkPlan(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/byte_exact_stdout.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil, &plan); err != nil {
+		t.Fatal(err)
+	}
+	if !plan.requireRuntime || !strings.Contains(out.String(), "call __aevix_stdout_put@PLT") {
+		t.Fatal("expected runtime-backed exact stdout bytes")
 	}
 }
