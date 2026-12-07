@@ -27,6 +27,20 @@ func TestDynamicSliceTraps(t *testing.T) {
 			checkProgramTrap(t, root, prog, "___aevix_invalid_array_length", "before\n", "invalid array length or allocation too large\n")
 		})
 	}
+	for _, tt := range []struct{ name, expr string }{
+		{"wide-positive-no-truncation", "to_i64(max) + four"},
+		{"wide-negative-no-truncation", "zero - to_i64(max) + four"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			prog := `func count(): i64 {
+    let max: u32 = 4294967295; let four: i64 = 4; let zero: i64 = 0;
+    return ` + tt.expr + `;
+}
+let n: i64 = count(); print "before"; let a = new i64[n]; print len(a);
+`
+			checkProgramTrap(t, root, prog, "___aevix_invalid_array_length", "before\n", "invalid array length or allocation too large\n")
+		})
+	}
 	for _, tt := range []struct{ name, index, line, actual string }{
 		{"negative-index", "zero - one", "print a[i];", "-1"},
 		{"upper-bound-before-rhs", "3", "a[i] = side();", "3"},

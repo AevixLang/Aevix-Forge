@@ -85,7 +85,9 @@ func (l *aevLower) declareSlice(c *aevCursor, name string, size *aevNode, depth 
 	case l.isU32Expr(c, size, 0):
 		length, err = l.exprU32(c, size, 0)
 	default:
-		return fmt.Errorf("slice length requires an integer literal or a runtime i32/u32 expression")
+		// The checked source and i64 path rule out floats, logical values
+		// and addresses. Keep all 64 bits until the runtime allocation check.
+		length, err = l.expr(c, size, 0)
 	}
 	if err != nil {
 		return err

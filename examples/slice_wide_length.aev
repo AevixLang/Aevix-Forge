@@ -1,0 +1,9 @@
+func count(): i64 {
+    let three: i64 = 3;
+    return three;
+}
+let n: i64 = count();
+let a = new i64[n];
+let val: i64 = 42;
+a[2] = val;
+print len(a), a[0], a[2];
