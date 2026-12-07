@@ -52,6 +52,11 @@ func TestCheckedI32DivRemErrors(t *testing.T) {
 
 func checkIntegerTrap(t *testing.T, root, program, trap, diagnostic string) {
 	t.Helper()
+	checkProgramTrap(t, root, program, trap, "before\n", diagnostic)
+}
+
+func checkProgramTrap(t *testing.T, root, program, trap, stdout, stderr string) {
+	t.Helper()
 	tools := filepath.Join(root, "backend", "build")
 	d := t.TempDir()
 	write := func(name, text string) string {
@@ -101,7 +106,7 @@ func checkIntegerTrap(t *testing.T, root, program, trap, diagnostic string) {
 	}
 	a, b, c := invoke(forge)
 	x, y, z := invoke(reference)
-	if a != "before\n" || b != diagnostic || c != 1 || a != x || b != y || c != z {
+	if a != stdout || b != stderr || c != 1 || a != x || b != y || c != z {
 		t.Fatalf("Forge %d %q %q; LLVM %d %q %q", c, a, b, z, x, y)
 	}
 }

@@ -20,6 +20,8 @@ type aevNode struct {
 	Op                     string
 	Value                  json.RawMessage
 	Left, Right, Condition *aevNode
+	Object, Index          *aevNode
+	Elements               []aevNode
 	Init, Step             *aevNode
 	Deferred               *aevNode `json:"call"`
 	Params, Body           []aevNode
@@ -126,6 +128,8 @@ type cleanupFrame struct {
 
 type aevLower struct {
 	u32Cells   uint64
+	arrayCells map[int]int // lexical cell ID to array ID; never used as scalar storage
+	arrayWords int
 	i32Cells   uint64
 	flow       Flow
 	symbols    map[string]int
@@ -346,13 +350,17 @@ func (l *aevLower) assignedValue(c *aevCursor, data json.RawMessage) (int, error
 		return 0, fmt.Errorf("expected an expression")
 	}
 	if n.Type == "Number" {
-		var v int64
-		if err := json.Unmarshal(n.Value, &v); err != nil || len(n.Value) == 0 || string(n.Value) == "null" || v < 0 || v > 2147483647 {
-			return 0, fmt.Errorf("literal outside the bridge's checked integer range")
-		}
-		return l.append(c, Inst{Op: Const, Imm: v})
+		return l.defaultIntegerLiteral(c, n.Value)
 	}
 	return l.expr(c, &n, 0)
+}
+
+func (l *aevLower) defaultIntegerLiteral(c *aevCursor, raw json.RawMessage) (int, error) {
+	var v int64
+	if err := json.Unmarshal(raw, &v); err != nil || len(raw) == 0 || string(raw) == "null" || v < 0 || v > 2147483647 {
+		return 0, fmt.Errorf("literal outside the bridge's checked integer range")
+	}
+	return l.append(c, Inst{Op: Const, Imm: v})
 }
 
 func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
@@ -587,6 +595,15 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			name := s.name()
 			_, shadow := c.values[name]
 			_, cellShadow := c.cells[name]
+			if n := fixedI64ArrayLength(s.VarType); n > 0 {
+				if name == "" || shadow || cellShadow {
+					return nil, fmt.Errorf("unsupported array local declaration")
+				}
+				if err := l.declareArray(c, name, n, s.Value); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if s.VarType == "string" {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported string local declaration")
@@ -661,13 +678,25 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 		case "Assign":
 			var dst aevNode
 			var name string
-			if err := json.Unmarshal(s.Name, &dst); err != nil || dst.Type != "Variable" || json.Unmarshal(dst.Value, &name) != nil {
+			if err := json.Unmarshal(s.Name, &dst); err != nil {
+				return nil, fmt.Errorf("unsupported assignment target")
+			}
+			if dst.Type == "Index" {
+				if err := l.assignElement(c, &dst, s.Op, s.Value); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			if dst.Type != "Variable" || json.Unmarshal(dst.Value, &name) != nil {
 				return nil, fmt.Errorf("unsupported assignment target")
 			}
 			old, ok := c.values[name]
 			ref, addressable := c.cells[name]
 			if !ok && !addressable {
 				return nil, fmt.Errorf("unsupported assignment to %q", name)
+			}
+			if addressable && l.isArray(ref) {
+				return nil, fmt.Errorf("whole array assignment is not supported")
 			}
 			if addressable && l.isText(ref) {
 				if s.Op != "=" {
@@ -1194,13 +1223,20 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if n == nil || depth > 32 || len(b.Values)+b.Params >= 256 {
 		return 0, fmt.Errorf("missing expression or bridge limit reached")
 	}
+	if n.Type == "Index" {
+		index, id, err := l.arrayIndex(c, n, depth+1)
+		if err != nil {
+			return 0, err
+		}
+		return l.append(c, Inst{Op: LoadElement, A: index, Imm: int64(id)})
+	}
 	if n.Type == "Variable" {
 		var id string
 		if err := json.Unmarshal(n.Value, &id); err != nil {
 			return 0, fmt.Errorf("invalid variable")
 		}
 		if ref, ok := c.cells[id]; ok {
-			if l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) {
+			if l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) {
 				return 0, fmt.Errorf("non-integer variable is not an i64 expression")
 			}
 			return l.memory(c, LoadCell, ref, 0)
@@ -1289,7 +1325,7 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 				return 0, fmt.Errorf("ref argument requires an addressable i64 variable")
 			}
 			ref, ok := c.cells[name]
-			if !ok || l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) {
+			if !ok || l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) {
 				return 0, fmt.Errorf("ref argument is not an addressable i64")
 			}
 			if refs == nil {

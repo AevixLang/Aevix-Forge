@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("fixed-i64-arrays", func(t *testing.T) {
+		checkStandalone(t, "fixed_i64_arrays.aev", "8 7\n18\n17\n")
+	})
 	t.Run("fixed-width-u32-calls", func(t *testing.T) {
 		checkStandalone(t, "fixed_width_u32_calls.aev", "4294967294 -6442450932 4294967295 2147483647\n")
 	})

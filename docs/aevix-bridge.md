@@ -87,6 +87,13 @@ Forge preserves the unsigned result. Private by-value
 u32 parameters and results use zero-extended word boundaries. Exported
 u32 signatures and `ref u32` are not supported.
 
+Explicit fixed `i64[N]` local arrays support full literals, signed i32
+or default integer indexes, element reads and plain element assignment.
+Each function can reserve up to 64 array elements. Index checks run before
+the right-hand side of indexed assignment and preserve Aevix's bounds
+diagnostic and exit status. Whole-array operations, other element types,
+slices, nested arrays, parameters and references are not supported.
+
 ## Standalone scalar program
 
 Run `forge-aevix -frontend /…/aevix-frontend -sema /…/aevix-sema -program examples/standalone_report.aev > report.s`,
