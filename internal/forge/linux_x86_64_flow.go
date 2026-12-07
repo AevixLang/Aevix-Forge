@@ -46,14 +46,14 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 
 	if f.Void || f.RefMask|f.I32Args|f.U32Args|f.U64Args|f.F32Args|f.F64Args != 0 ||
 		f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0 ||
-		f.Cells != 0 || f.Slices != 0 || len(f.Arrays) != 0 || f.Epochs != 0 || !emptyTextOnly ||
+		f.TextCells|f.F32Cells|f.F64Cells != 0 || f.Slices != 0 || len(f.Arrays) != 0 || f.Epochs != 0 || !emptyTextOnly ||
 		len(f.TextParams) != 0 || len(f.SliceParams) != 0 {
-		return fmt.Errorf("Linux x86-64 flow currently only supports scalar SSA words")
+		return fmt.Errorf("Linux x86-64 flow currently only supports scalar words and local word cells")
 	}
 	for _, b := range f.Blocks {
 		for _, v := range b.Values {
 			switch v.Op {
-			case Const, Add, Sub, Mul, Eq, Ult, Slt, Call:
+			case Const, Add, Sub, Mul, Eq, Ult, Slt, Call, LoadCell, StoreCell:
 			case PrintWord, PrintSpace, PrintLine:
 				if !program {
 					return fmt.Errorf("Linux numeric output is only supported inside programs")
@@ -91,12 +91,13 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 	if hasCall {
 		argSlots = 2 // most arguments in registers; at most two on the stack
 	}
-	frame := (8*(argSlots+slots+scratch) + 15) &^ 15
+	frame := (8*(argSlots+slots+scratch+f.Cells) + 15) &^ 15
 	if hasCall {
 		// SysV enters with rsp == 8 (mod 16); align before making a call.
 		frame += 8
 	}
 	slot := func(i int) int { return 8 * (argSlots + i) }
+	cell := func(i int) int { return slot(slots + scratch + i) }
 	scope := ""
 	if module {
 		scope = fmt.Sprintf("%d_", index)
@@ -121,6 +122,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		} else {
 			put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", frame+8+8*(i-len(x8664ArgRegs)), slot(i))
 		}
+	}
+	for i := 0; i < f.Cells; i++ {
+		put("\tmovq $0, %d(%%rsp)\n", cell(i))
 	}
 	edge := func(e Edge) {
 		// First capture all incoming words. Updating the target slots may
@@ -155,6 +159,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 					cond = "setl"
 				}
 				put("\tmovq %d(%%rsp), %%rax\n\tcmpq %d(%%rsp), %%rax\n\t%s %%al\n\tmovzbq %%al, %%rax\n", slot(v.A), slot(v.B), cond)
+			case LoadCell:
+				put("\tmovq %d(%%rsp), %%rax\n", cell(b.Memory[j].Index))
+			case StoreCell:
+				put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", slot(v.A), cell(b.Memory[j].Index))
+				continue
 			case PrintWord:
 				put("\tleaq .Lforge_linux_print_i64(%%rip), %%rdi\n\tmovq %d(%%rsp), %%rsi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n", slot(v.A))
 				continue

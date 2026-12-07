@@ -24,9 +24,9 @@ func TestLinuxX8664ControlFlow(t *testing.T) {
 			t.Fatalf("missing assembly %q", s)
 		}
 	}
-	flow.Cells = 1
+	flow.Epochs = 1
 	out.Reset()
 	if err := EmitLinuxX8664Flow(&out, flow); err == nil || out.Len() != 0 {
-		t.Fatal("unsupported memory shape must emit nothing")
+		t.Fatal("unsupported epoch shape must emit nothing")
 	}
 }

@@ -1,0 +1,16 @@
+let n: i64 = 0;
+let total: i64 = 0;
+let one: i64 = 1;
+let two: i64 = 2;
+let limit: i64 = 10;
+let higher: bool = false;
+while (n < limit) {
+    if (higher) {
+        total += two;
+    } else {
+        total += one;
+    }
+    higher = !higher;
+    n += one;
+}
+print total;

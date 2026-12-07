@@ -77,3 +77,21 @@ func TestLinuxExecutableValidationRejectsNonELF(t *testing.T) {
 		t.Fatal("non-ELF candidate passed executable verification")
 	}
 }
+
+func TestLinuxLocalWordCells(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	tools := filepath.Join(root, "backend", "build")
+	fe, sema := filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema")
+	source := "../../examples/linux_mutable_flag.aev"
+	var out bytes.Buffer
+	if err := runTargetProfile(fe, sema, "", source, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "movq $0, ") {
+		t.Fatal("local word cell needs an initialized frame slot")
+	}
+	checkStandalone(t, "linux_mutable_flag.aev", "15\n")
+}
