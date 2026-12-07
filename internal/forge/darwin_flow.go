@@ -33,8 +33,13 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	}
 	fmt.Fprintf(&out, ".globl %s\n", entryName)
 
+	hasArrays := false
 	for i, f := range m.Functions {
 		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions)
+		hasArrays = hasArrays || len(f.Arrays) != 0
+	}
+	if hasArrays {
+		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_array_oob:\n.asciz \"array index %d out of bounds (size %d)\\n\"\n")
 	}
 	if m.Program {
 		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_print_i64:\n.asciz \"%lld\"\nLforge_print_str:\n.asciz \"%s\"\nLforge_print_span:\n.asciz \"%.*s\"\n")
@@ -107,7 +112,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == URem32 || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -121,6 +126,12 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	}
 	epochBase := frameSlots
 	frameSlots += f.Epochs
+	arrayBase := frameSlots
+	var arraySlots [64]int
+	for i, length := range f.Arrays {
+		arraySlots[i] = frameSlots
+		frameSlots += length
+	}
 	cellRegs, savedRegs := darwinCellRegisters(f)
 	literalCells := flowLiteralCells(f)
 	i32PositiveEntries := flowI32PositiveEntries(f, literalCells)
@@ -194,6 +205,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			put("\tstr xzr, [sp, #%d]\n", 8*(slots+i))
 		}
 	}
+	for i := arrayBase; i < savedBase; i++ {
+		put("\tstr xzr, [sp, #%d]\n", 8*i)
+	}
 	for i, b := range f.Blocks {
 		literals := flowBlockLiterals(b, i == 0, literalCells)
 		temps := darwinBlockTemps(b, f.Void)
@@ -226,6 +240,28 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		put("Lforge_block_%d_%d:\n", index, i)
 		for j, v := range b.Values {
 			switch v.Op {
+			case CheckIndex:
+				read(9, v.A)
+				// Signed i32 negatives compare above any valid size when unsigned.
+				length := f.Arrays[v.Imm]
+				label := fmt.Sprintf("Lforge_array_%d_%d_%d_ok", index, i, j)
+				put("\tcmp w9, #%d\n\tb.lo %s\n", length, label)
+				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tmov x10, #%d\n\tstr x10, [sp, #8]\n", length)
+				put("\tadrp x0, Lforge_array_oob@PAGE\n\tadd x0, x0, Lforge_array_oob@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
+				put("\tmov w0, #1\n\tbl _exit\n\tbrk #0\n%s:\n\tmov w9, w9\n", label)
+				write(9, b.Params+j)
+				continue
+			case LoadElement, StoreElement:
+				read(9, v.A)
+				put("\tadd x10, sp, #%d\n", 8*arraySlots[v.Imm])
+				if v.Op == LoadElement {
+					put("\tldr x11, [x10, x9, lsl #3]\n")
+					write(11, b.Params+j)
+				} else {
+					read(11, v.B)
+					put("\tstr x11, [x10, x9, lsl #3]\n")
+				}
+				continue
 			case PrintWord:
 				// Darwin places the unnamed printf argument in the stack argument area.
 				load(9, v.A)

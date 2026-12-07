@@ -36,6 +36,9 @@ const (
 	CheckU32
 	UDiv32
 	URem32
+	CheckIndex   // A: word index interpreted as i32; Imm: array ID
+	LoadElement  // A: checked index for the array in Imm
+	StoreElement // A: checked index, B: word value, Imm: array ID
 )
 
 type TermOp uint8
@@ -74,6 +77,7 @@ type Flow struct {
 	TextOwners map[int]int // cell to owner site; missing means root
 	Blocks     []Block
 	Cells      int
+	Arrays     []int // lengths of separate, non-addressable i64 arrays
 	RefMask    uint8
 }
 
@@ -96,6 +100,16 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	}
 	if f.Cells < 0 || f.Cells > 64 {
 		return fmt.Errorf("invalid number of local cells")
+	}
+	words := 0
+	if len(f.Arrays) > 64 {
+		return fmt.Errorf("too many local arrays")
+	}
+	for _, size := range f.Arrays {
+		if size < 1 || size > 64 || words+size > 64 {
+			return fmt.Errorf("local arrays exceed 64 elements per function")
+		}
+		words += size
 	}
 	if len(f.Texts) > 64 || (!allowPrint && len(f.Texts) != 0) {
 		return fmt.Errorf("invalid program text table")
@@ -134,8 +148,9 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		if b.Params+len(b.Values) > 256 || total > 256 {
 			return fmt.Errorf("block %d: value limit exceeded", i)
 		}
-		const word, condition, unavailable = 0, 1, 2
+		const word, condition, unavailable, checkedIndex = 0, 1, 2, 3
 		var kinds [256]uint8
+		var arrayFor [256]int64
 		if i == 0 {
 			for p := 0; p < b.Params; p++ {
 				if f.RefMask&(1<<p) != 0 {
@@ -149,6 +164,19 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			here := b.Params + j
 			switch v.Op {
 			case Const:
+			case CheckIndex:
+				if v.Imm < 0 || v.Imm >= int64(len(f.Arrays)) || !isWord(v.A, here) || v.B != 0 {
+					return fmt.Errorf("block %d value %d: index check needs a prior word and valid array", i, here)
+				}
+				kinds[here], arrayFor[here] = checkedIndex, v.Imm
+			case LoadElement, StoreElement:
+				if v.A < 0 || v.A >= here || kinds[v.A] != checkedIndex || arrayFor[v.A] != v.Imm ||
+					(v.Op == StoreElement && !isWord(v.B, here)) || (v.Op == LoadElement && v.B != 0) {
+					return fmt.Errorf("block %d value %d: access needs a prior checked index for the same array", i, here)
+				}
+				if v.Op == StoreElement {
+					kinds[here] = unavailable
+				}
 			case EpochBegin, EpochEnd:
 				if v.Imm < 1 || v.Imm > int64(f.Epochs) {
 					return fmt.Errorf("block %d value %d: invalid epoch site", i, here)
