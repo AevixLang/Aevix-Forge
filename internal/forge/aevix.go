@@ -22,6 +22,7 @@ type aevNode struct {
 	Left, Right, Condition *aevNode
 	Object, Index          *aevNode
 	Elements               []aevNode
+	Variants               []string
 	Fields                 []aevNode
 	FieldNames             []string `json:"field_names"`
 	Member                 string
@@ -67,7 +68,14 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	symbols := make(map[string]int, len(ast.Body))
 	var decls, body []aevNode
 	structs := make(map[string]structLayout)
+	enums := make(map[string][]string)
 	for _, fn := range ast.Body {
+		if fn.Type == "EnumDecl" {
+			if err := addEnum(enums, fn); err != nil {
+				return Module{}, err
+			}
+			continue
+		}
 		if fn.Type == "StructDecl" {
 			layout, err := readStructLayout(fn)
 			if err != nil {
@@ -116,7 +124,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	}
 	m := Module{Entry: entry, Functions: make([]Flow, len(decls)), Program: program}
 	for i, fn := range decls {
-		flow, err := lowerAevixFunction(fn, symbols, decls, structs, cellMode, program && i == entry, program)
+		flow, err := lowerAevixFunction(fn, symbols, decls, structs, enums, cellMode, program && i == entry, program)
 		if err != nil {
 			return Module{}, fmt.Errorf("%s: %w", fn.name(), err)
 		}
@@ -150,6 +158,8 @@ type aevLower struct {
 	arrayWords    int
 	sliceCells    map[int]int
 	structs       map[string]structLayout
+	enums         map[string][]string
+	enumCells     map[int]string
 	structScratch []CellRef      // private per-function staging slots for replacement literals
 	structCells   map[int]string // lexical base cell ID to nominal structure name
 	i32Cells      uint64
@@ -195,7 +205,7 @@ func (l *aevLower) continueLoop(c *aevCursor, loop *aevLoop) error {
 	return nil
 }
 
-func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, structs map[string]structLayout, cellMode, program, allowPrint bool) (Flow, error) {
+func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, structs map[string]structLayout, enums map[string][]string, cellMode, program, allowPrint bool) (Flow, error) {
 	names := make([]string, 0, len(fn.Params))
 	seen := make(map[string]bool, len(fn.Params))
 	lanes := len(fn.Params)
@@ -216,7 +226,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 	if lanes > 8 {
 		return Flow{}, fmt.Errorf("private ABI permits at most eight argument lanes")
 	}
-	l := aevLower{symbols: symbols, decls: decls, structs: structs, cellMode: cellMode, program: program, allowPrint: allowPrint}
+	l := aevLower{symbols: symbols, decls: decls, structs: structs, enums: enums, cellMode: cellMode, program: program, allowPrint: allowPrint}
 	l.flow.Void = !program && fn.isVoid()
 	l.flow.I32Result = fn.ReturnType == "i32"
 	l.flow.U32Result = fn.ReturnType == "u32"
@@ -405,6 +415,22 @@ func (l *aevLower) defaultIntegerLiteral(c *aevCursor, raw json.RawMessage) (int
 func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
 	if n == nil || n.Type != "CmpOp" {
 		return 0, false, fmt.Errorf("unsupported Aevix condition: expected a signed i64 comparison")
+	}
+	left, right := l.enumOperand(c, n.Left), l.enumOperand(c, n.Right)
+	if left.typ != "" || right.typ != "" {
+		if left.typ != right.typ || (n.Op != "==" && n.Op != "!=") {
+			return 0, false, fmt.Errorf("enum comparison requires == or != and matching enum types")
+		}
+		a, err := l.enumTag(c, left)
+		if err != nil {
+			return 0, false, err
+		}
+		b, err := l.enumTag(c, right)
+		if err != nil {
+			return 0, false, err
+		}
+		id, err := l.append(c, Inst{Op: Eq, A: a, B: b})
+		return id, n.Op == "!=", err
 	}
 	if l.isTextExpr(c, n.Left) || l.isTextExpr(c, n.Right) {
 		if n.Op != "==" && n.Op != "!=" {
@@ -647,6 +673,15 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			name := s.name()
 			_, shadow := c.values[name]
 			_, cellShadow := c.cells[name]
+			if typ := l.localEnumType(c, s); typ != "" {
+				if name == "" || shadow || cellShadow || l.flow.Cells >= 64 {
+					return nil, fmt.Errorf("unsupported enum local declaration")
+				}
+				if err := l.bindEnum(c, name, typ, s.Value); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if typ, isStruct := l.localStructType(c, s); isStruct {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported structure local declaration")
@@ -783,6 +818,15 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			ref, addressable := c.cells[name]
 			if !ok && !addressable {
 				return nil, fmt.Errorf("unsupported assignment to %q", name)
+			}
+			if addressable && l.enumType(ref) != "" {
+				if s.Op != "=" {
+					return nil, fmt.Errorf("enum assignment supports only =")
+				}
+				if err := l.assignEnum(c, ref, l.enumType(ref), s.Value); err != nil {
+					return nil, err
+				}
+				continue
 			}
 			if addressable && l.isStruct(ref) {
 				if s.Op != "=" {
@@ -1257,6 +1301,9 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 }
 
 func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
+	if val := l.enumOperand(c, n); val.typ != "" {
+		return l.printEnum(c, val)
+	}
 	isBool := false
 	switch n.Type {
 	case "String":
@@ -1360,7 +1407,7 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 			return 0, fmt.Errorf("invalid variable")
 		}
 		if ref, ok := c.cells[id]; ok {
-			if l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) {
+			if l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) || l.enumType(ref) != "" {
 				return 0, fmt.Errorf("non-integer variable is not an i64 expression")
 			}
 			return l.memory(c, LoadCell, ref, 0)
@@ -1449,7 +1496,7 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 				return 0, fmt.Errorf("ref argument requires an addressable i64 variable")
 			}
 			ref, ok := c.cells[name]
-			if !ok || l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) {
+			if !ok || l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) || l.enumType(ref) != "" {
 				return 0, fmt.Errorf("ref argument is not an addressable i64")
 			}
 			if refs == nil {

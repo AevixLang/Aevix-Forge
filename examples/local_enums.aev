@@ -1,0 +1,10 @@
+enum Color { red, green, blue }
+let first: Color = Color.green;
+let second = Color.blue;
+let clone = first;
+print first, second, Color.red, clone;
+first = Color.blue;
+print first == second, first != clone;
+if (first == second) {
+    print "equal";
+}

@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("nominal-local-enums", func(t *testing.T) {
+		checkStandalone(t, "local_enums.aev", "green blue red green\ntrue true\nequal\n")
+	})
 	t.Run("local-slice-alias", func(t *testing.T) {
 		checkStandalone(t, "slice_alias.aev", "3 42\n4294967295\n42\n")
 	})

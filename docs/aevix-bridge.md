@@ -128,6 +128,13 @@ layouts and aggregate printing remain unsupported.
 `examples/import_window` checks an imported record and helper with a
 fixed-array traversal and an independent value copy.
 
+Top-level enums support up to 16 distinct variants per type. Named
+variants and local variables retain their nominal type; initialization
+and reassignment accept matching enum values only. Program-level
+printing uses variant names. Equality and inequality compare tags
+within one type. Enum parameters, returns, casts and `match` are not
+yet supported.
+
 ## Standalone scalar program
 
 Run `forge-aevix -frontend /…/aevix-frontend -sema /…/aevix-sema -program examples/standalone_report.aev > report.s`,
