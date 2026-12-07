@@ -1,0 +1,6 @@
+let first: string = arg(0);
+let second: string = arg(1);
+let missing: string = arg(99);
+let negative: string = arg(-1);
+print argc(), len(first), len(second), len(missing), len(negative);
+print first, second;

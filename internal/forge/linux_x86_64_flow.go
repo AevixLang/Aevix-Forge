@@ -20,7 +20,7 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 	if err := m.Verify(); err != nil {
 		return err
 	}
-	hasArgCount := false
+	hasArgCount, hasArgv := false, false
 	for i, f := range m.Functions {
 		if err := checkLinuxScalarFlow(f, m.Program, i == m.Entry); err != nil {
 			return fmt.Errorf("function %d: %w", i, err)
@@ -32,14 +32,15 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 				}
 			}
 			for _, v := range b.Values {
-				hasArgCount = hasArgCount || v.Op == ArgCount
+				hasArgCount = hasArgCount || v.Op == ArgCount || v.Op == ArgText
+				hasArgv = hasArgv || v.Op == ArgText
 			}
 		}
 	}
 	var out strings.Builder
 	out.WriteString(".text\n")
 	for i, f := range m.Functions {
-		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1, m.Program, hasArgCount && i == m.Entry)
+		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1, m.Program, hasArgCount && i == m.Entry, hasArgv && i == m.Entry)
 	}
 	if m.Program {
 		out.WriteString(".section .rodata\n.Lforge_linux_print_i64:\n.asciz \"%lld\"\n.Lforge_linux_print_span:\n.asciz \"%.*s\"\n.Lforge_linux_text_empty:\n.byte 0\n")
@@ -55,6 +56,9 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 	}
 	if hasArgCount {
 		out.WriteString(".bss\n.p2align 2\n.Lforge_linux_arg_count:\n.zero 4\n")
+	}
+	if hasArgv {
+		out.WriteString(".bss\n.p2align 3\n.Lforge_linux_argv:\n.zero 8\n")
 	}
 	out.WriteString(".section .note.GNU-stack,\"\",@progbits\n")
 	n, err := io.WriteString(w, out.String())
@@ -77,6 +81,10 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 		for _, v := range b.Values {
 			switch v.Op {
 			case Const, Add, Sub, Mul, Eq, Ult, Slt, Slt32, SignI32, ZeroU32, Call, LoadCell, StoreCell:
+			case ArgText:
+				if !program || !entry {
+					return fmt.Errorf("Linux argument text requires program entry")
+				}
 			case PrintWord, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
@@ -98,7 +106,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 	return nil
 }
 
-func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module, program, captureArgCount bool) {
+func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module, program, captureArgCount, captureArgv bool) {
 	slots, scratch := 0, 0
 	hasCall := false
 	for _, b := range f.Blocks {
@@ -106,7 +114,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		scratch = max(scratch, b.Params)
 		hasCall = hasCall || len(b.Calls) != 0
 		for _, v := range b.Values {
-			hasCall = hasCall || v.Op == PrintWord || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell
+			hasCall = hasCall || v.Op == PrintWord || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText
 		}
 	}
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
@@ -147,6 +155,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 	if captureArgCount {
 		// SysV main receives argc in edi; Aevix excludes argv[0].
 		put("\tmovl %%edi, %%eax\n\tsubl $1, %%eax\n\tmovl %%eax, .Lforge_linux_arg_count(%%rip)\n")
+	}
+	if captureArgv {
+		put("\tmovq %%rsi, .Lforge_linux_argv(%%rip)\n")
 	}
 	for i := 0; i < f.Blocks[0].Params; i++ {
 		if i < len(x8664ArgRegs) {
@@ -197,6 +208,16 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovq %d(%%rsp), %%rax\n\tcmpq %d(%%rsp), %%rax\n\t%s %%al\n\tmovzbq %%al, %%rax\n", slot(v.A), slot(v.B), cond)
 			case ArgCount:
 				put("\tmovslq .Lforge_linux_arg_count(%%rip), %%rax\n")
+			case ArgText:
+				// Process arguments are immutable borrowed bytes for this
+				// backend. No text can escape the current program lifetime.
+				label := fmt.Sprintf(".Lforge_linux_arg_%d_%d_%d", index, i, j)
+				put("\tmovl .Lforge_linux_arg_count(%%rip), %%ecx\n\ttestl %%ecx, %%ecx\n\tjle %s_bad\n", label)
+				put("\tmovl %d(%%rsp), %%eax\n\tcmpl %%ecx, %%eax\n\tjae %s_bad\n", slot(v.B), label)
+				put("\tmovq .Lforge_linux_argv(%%rip), %%rdx\n\tmovq 8(%%rdx,%%rax,8), %%rdi\n\tmovq %%rdi, %d(%%rsp)\n\tcall strlen@PLT\n", cell(v.A))
+				put("\tcmpq $2147483647, %%rax\n\tja %s_bad\n\tmovq %%rax, %d(%%rsp)\n\tjmp %s_done\n", label, textLen(v.A), label)
+				put("%s_bad:\n\tleaq .Lforge_linux_text_empty(%%rip), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq $0, %d(%%rsp)\n%s_done:\n", label, cell(v.A), textLen(v.A), label)
+				continue
 			case Slt32:
 				put("\tmovl %d(%%rsp), %%eax\n\tcmpl %d(%%rsp), %%eax\n\tsetl %%al\n\tmovzbq %%al, %%rax\n", slot(v.A), slot(v.B))
 			case SignI32:
