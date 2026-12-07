@@ -1,0 +1,8 @@
+func adjust(a: int, b: i32): int {
+    let moved: int = a + b;
+    return moved;
+}
+let high: int = 2147483647;
+let one: i32 = 1;
+let n: int = adjust(high, one);
+print n, adjust(n, one);

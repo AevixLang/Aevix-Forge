@@ -95,6 +95,16 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 			body = append(body, fn)
 			continue
 		}
+		// The native checker treats int and i32 as aliases. Normalize only
+		// scalar declarations; typed array and reference rules stay unchanged.
+		if fn.ReturnType == "int" {
+			fn.ReturnType = "i32"
+		}
+		for i := range fn.Params {
+			if fn.Params[i].VarType == "int" && !fn.Params[i].IsRef {
+				fn.Params[i].VarType = "i32"
+			}
+		}
 		i := len(decls)
 		decls = append(decls, fn)
 		id := fn.name()
@@ -772,6 +782,9 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				return nil, err
 			}
 		case "Let":
+			if s.VarType == "int" {
+				s.VarType = "i32"
+			}
 			name := s.name()
 			_, shadow := c.values[name]
 			_, cellShadow := c.cells[name]

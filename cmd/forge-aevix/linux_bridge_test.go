@@ -555,3 +555,20 @@ func TestLinuxDeferredCleanup(t *testing.T) {
 		})
 	}
 }
+
+func TestDefaultIntAliasOnBothTargets(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/default_int_alias.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "movslq") {
+		t.Fatal("missing signed integer canonicalization")
+	}
+	checkStandalone(t, "default_int_alias.aev", "-2147483648 -2147483647\n")
+}

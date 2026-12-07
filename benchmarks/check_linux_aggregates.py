@@ -40,6 +40,7 @@ CASES = {
     "linux_defer_borrowed_text": [
         ok(b"body\nouter/inner\n8\n3\n")
     ],
+    "default_int_alias": [ok(b"-2147483648 -2147483647\n")],
     "narrow_slices": [ok(b"2 2 -1 4294967295\n-2 0 -2\n")],
     "linux_local_narrow_slices": [
         ok(b"before\n2 0 0\n-2147483648 4294967295 7 -2\n", "0"),
