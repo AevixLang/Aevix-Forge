@@ -43,7 +43,7 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1, m.Program, hasArgCount && i == m.Entry, hasArgv && i == m.Entry)
 	}
 	if m.Program {
-		out.WriteString(".section .rodata\n.Lforge_linux_print_i64:\n.asciz \"%lld\"\n.Lforge_linux_print_span:\n.asciz \"%.*s\"\n.Lforge_linux_text_empty:\n.byte 0\n")
+		out.WriteString(".section .rodata\n.Lforge_linux_print_i64:\n.asciz \"%lld\"\n.Lforge_linux_print_u64:\n.asciz \"%llu\"\n.Lforge_linux_print_span:\n.asciz \"%.*s\"\n.Lforge_linux_text_empty:\n.byte 0\n")
 		for index, f := range m.Functions {
 			for i, t := range f.Texts {
 				fmt.Fprintf(&out, ".Lforge_linux_text_%d_%d:\n", index, i)
@@ -89,7 +89,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, ParseTextI32, FileOpen, FileStatus, FileClose, FileNext, StderrLine, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace:
+			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, ParseTextI32, FileOpen, FileStatus, FileClose, FileNext, StderrLine, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -118,7 +118,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		scratch = max(scratch, b.Params)
 		hasCall = hasCall || len(b.Calls) != 0
 		for _, v := range b.Values {
-			hasCall = hasCall || v.Op == PrintWord || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
+			hasCall = hasCall || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
 		}
 	}
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
@@ -360,8 +360,12 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				}
 				put("\tleaq .Lforge_linux_print_span(%%rip), %%rdi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n")
 				continue
-			case PrintWord:
-				put("\tleaq .Lforge_linux_print_i64(%%rip), %%rdi\n\tmovq %d(%%rsp), %%rsi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n", slot(v.A))
+			case PrintWord, PrintU64:
+				format := ".Lforge_linux_print_i64"
+				if v.Op == PrintU64 {
+					format = ".Lforge_linux_print_u64"
+				}
+				put("\tleaq %s(%%rip), %%rdi\n\tmovq %d(%%rsp), %%rsi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n", format, slot(v.A))
 				continue
 			case PrintSpace, PrintLine:
 				ch := 32

@@ -370,3 +370,19 @@ func TestLinuxCheckedIntegerCasts(t *testing.T) {
 	}
 	checkStandalone(t, "linux_checked_integer_casts.aev", "before\n-2147483648 2147483647 4294967295 9223372036854775807 18446744073709551615\n")
 }
+
+func TestLinuxUnsignedIntegerPrinting(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/u64_calls.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "leaq .Lforge_linux_print_u64(%rip), %rdi") {
+		t.Fatal("unsigned integer output must not use the signed format")
+	}
+}
