@@ -386,3 +386,19 @@ func TestLinuxUnsignedIntegerPrinting(t *testing.T) {
 		t.Fatal("unsigned integer output must not use the signed format")
 	}
 }
+
+func TestLinuxTextEquality(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/linux_text_equality.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "call memcmp@PLT") {
+		t.Fatal("expected byte-wise text comparison")
+	}
+}

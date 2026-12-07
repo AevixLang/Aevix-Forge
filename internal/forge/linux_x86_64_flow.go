@@ -89,7 +89,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, ParseTextI32, FileOpen, FileStatus, FileClose, FileNext, StderrLine, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace:
+			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, ParseTextI32, FileOpen, FileStatus, FileClose, FileNext, StderrLine, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -118,7 +118,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		scratch = max(scratch, b.Params)
 		hasCall = hasCall || len(b.Calls) != 0
 		for _, v := range b.Values {
-			hasCall = hasCall || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
+			hasCall = hasCall || v.Op == EqText || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
 		}
 	}
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
@@ -291,6 +291,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case CopyText:
 				put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", cell(v.B), cell(v.A), textLen(v.B), textLen(v.A))
 				continue
+			case EqText:
+				label := fmt.Sprintf(".Lforge_linux_text_eq_%d_%d_%d", index, i, j)
+				put("\tmovq %d(%%rsp), %%rdx\n\tcmpq %d(%%rsp), %%rdx\n\tjne %s_differ\n", textLen(v.A), textLen(v.B), label)
+				put("\tmovq %d(%%rsp), %%rdi\n\tmovq %d(%%rsp), %%rsi\n\tcall memcmp@PLT\n", cell(v.A), cell(v.B))
+				put("\ttestl %%eax, %%eax\n\tsete %%al\n\tmovzbq %%al, %%rax\n\tjmp %s_done\n%s_differ:\n\txorl %%eax, %%eax\n%s_done:\n", label, label, label)
 			case LenText:
 				put("\tmovq %d(%%rsp), %%rax\n", textLen(v.A))
 			case ByteAt:

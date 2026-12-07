@@ -1,0 +1,10 @@
+let path: string = arg(0);
+let empty: string = "";
+let a: string = "é";
+let b: string = "è";
+let c: string = "雪";
+print path == c, path != b, empty == "", a == b, a != c;
+epoch {
+    let derived: string = a + c;
+    print derived == "é雪", derived != "è雪", derived == path;
+}
