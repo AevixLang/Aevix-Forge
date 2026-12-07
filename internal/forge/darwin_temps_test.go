@@ -104,3 +104,22 @@ func TestDarwinExactSmallSliceZeroing(t *testing.T) {
 		t.Fatalf("incorrect inline zeroing:\n%s", asm)
 	}
 }
+
+func TestDarwinPromotesOnlyProvenSmallEpochSlice(t *testing.T) {
+	f := Flow{Slices: 2, SliceNarrow: 3, Epochs: 1, SliceOwners: map[int]int{1: 1}, Blocks: []Block{{Values: []Inst{
+		{Op: Const, Imm: 8},
+		{Op: AllocSlice, A: 0},
+		{Op: EpochBegin, Imm: 1},
+		{Op: AllocSlice, A: 0, Imm: 1},
+		{Op: EpochEnd, Imm: 1},
+	}, End: Term{Op: Ret, Value: 0}}}}
+	var out strings.Builder
+	if err := EmitDarwinARM64Flow(&out, f); err != nil {
+		t.Fatal(err)
+	}
+	asm := out.String()
+	if strings.Count(asm, "bl ___aevix_alloc") != 1 || !strings.Contains(asm, "add x0, sp, #") ||
+		strings.Count(asm, "stp xzr, xzr, [x0, #16]") != 2 || !strings.Contains(asm, "bl ___aevix_epoch_end") {
+		t.Fatalf("incorrect promotion scope:\n%s", asm)
+	}
+}

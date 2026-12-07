@@ -134,6 +134,30 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	}
 	sliceBase := frameSlots
 	frameSlots += f.Slices * 2 // pointer, then element count
+	// A direct small allocation in a proven local epoch never exports its
+	// pointer. Give its site independent frame storage, initialized on each
+	// activation instead of increasing the arena high-water mark.
+	var sliceScratch [8]int
+	scratchWords := 0
+	for _, b := range f.Blocks {
+		for _, v := range b.Values {
+			if v.Op != AllocSlice || f.SliceOwners[int(v.Imm)] == 0 || v.A < b.Params {
+				continue
+			}
+			size := b.Values[v.A-b.Params]
+			width := f.sliceElementBytes(int(v.Imm))
+			if size.Op != Const || size.Imm <= 0 || size.Imm > int64(32/width) {
+				continue
+			}
+			words := (int(size.Imm)*width + 7) / 8
+			if scratchWords+words > 32 || frameSlots+words+12 > 511 {
+				continue
+			}
+			sliceScratch[v.Imm] = frameSlots + 1
+			frameSlots += words
+			scratchWords += words
+		}
+	}
 	cellRegs, savedRegs := darwinCellRegisters(f)
 	literalCells := flowLiteralCells(f)
 	i32PositiveEntries := flowI32PositiveEntries(f, literalCells)
@@ -279,7 +303,11 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					put("\tbl ___aevix_invalid_array_length\n\tbrk #0\n%s:\n", valid)
 				}
 				store(9, base+1)
-				put("\tlsl x0, x9, #%d\n\tbl ___aevix_alloc\n", shift)
+				if slot := sliceScratch[v.Imm]; slot != 0 {
+					put("\tadd x0, sp, #%d\n", (slot-1)*8)
+				} else {
+					put("\tlsl x0, x9, #%d\n\tbl ___aevix_alloc\n", shift)
+				}
 				store(0, base)
 				if lit := literals[v.A]; lit.known && lit.value > 0 && lit.value <= int64(32/width) {
 					// Write exactly the allocation span. The next arena object
