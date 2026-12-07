@@ -427,6 +427,27 @@ func (l *aevLower) assignedValue(c *aevCursor, data json.RawMessage) (int, error
 	return l.expr(c, &n, 0)
 }
 
+// A bare literal in a native coercion context is materialized at i64
+// width. This is intentionally not the default expression literal rule.
+func (l *aevLower) contextualI64(c *aevCursor, raw json.RawMessage, depth int) (int, error) {
+	var n aevNode
+	if json.Unmarshal(raw, &n) != nil {
+		return 0, fmt.Errorf("expected an i64 expression")
+	}
+	if n.Type == "Number" {
+		return l.i64Literal(c, n.Value)
+	}
+	return l.expr(c, &n, depth)
+}
+
+func (l *aevLower) i64Literal(c *aevCursor, raw json.RawMessage) (int, error) {
+	var v int64
+	if err := json.Unmarshal(raw, &v); err != nil || len(raw) == 0 || string(raw) == "null" || v < 0 {
+		return 0, fmt.Errorf("literal outside i64 range")
+	}
+	return l.append(c, Inst{Op: Const, Imm: v})
+}
+
 func (l *aevLower) defaultIntegerLiteral(c *aevCursor, raw json.RawMessage) (int, error) {
 	var v int64
 	if err := json.Unmarshal(raw, &v); err != nil || len(raw) == 0 || string(raw) == "null" || v < 0 || v > 2147483647 {
@@ -692,6 +713,8 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					v, err = l.assignedU32(c, s.Value)
 				} else if l.flow.U64Result {
 					v, err = l.assignedU64(c, s.Value)
+				} else if !l.program {
+					v, err = l.contextualI64(c, s.Value, 0)
 				} else {
 					v, err = l.assignedValue(c, s.Value)
 				}
@@ -881,7 +904,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if name == "" || s.VarType != "i64" || shadow || cellShadow || len(c.names) >= 8 {
 				return nil, fmt.Errorf("unsupported local: expected explicit i64 without shadowing and at most eight live bindings")
 			}
-			v, err := l.assignedValue(c, s.Value)
+			v, err := l.contextualI64(c, s.Value, 0)
 			if err != nil {
 				return nil, err
 			}
@@ -1119,12 +1142,12 @@ func (l *aevLower) captureDefer(c *aevCursor, n *aevNode) error {
 		if p.VarType != "i64" || p.IsRef || l.flow.Cells >= 64 {
 			return fmt.Errorf("defer requires supported by-value i64 arguments and free capture slots")
 		}
-		// Allow the same narrowly checked constant range as other i64 destinations.
+		// The native defer path coerces immediately to the parameter width.
 		raw, err := json.Marshal(arg)
 		if err != nil {
 			return err
 		}
-		v, err := l.assignedValue(c, raw)
+		v, err := l.contextualI64(c, raw, 0)
 		if err != nil {
 			return err
 		}
@@ -1702,6 +1725,14 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 			argv[i] = v
 		} else {
 			arg := &n.Args[i]
+			if params[i].VarType == "i64" && arg.Type == "Number" {
+				v, err := l.i64Literal(c, arg.Value)
+				if err != nil {
+					return 0, err
+				}
+				argv[i] = v
+				continue
+			}
 			integerExpr := l.expr
 			if params[i].VarType == "i32" {
 				if !l.isI32Expr(c, arg, depth+1) {

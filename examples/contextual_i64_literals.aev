@@ -1,0 +1,16 @@
+func echo(n: i64) : i64 {
+    return n;
+}
+func max_value() : i64 {
+    return 9223372036854775807;
+}
+func announce(n: i64) {
+    print n;
+}
+let max: i64 = 9223372036854775807;
+let above: i64 = 2147483648;
+let carried: i64 = echo(3000000000);
+print max, above, carried, max_value();
+epoch {
+    defer announce(6000000000);
+}
