@@ -1,0 +1,17 @@
+struct State { active: bool, value: i64, open: bool, count: i64 }
+let lo: i64 = 3;
+let hi: i64 = 7;
+let zero: i64 = 0;
+let s = State { true, lo, false, hi };
+print s.active, s.value, s.open, s.count;
+let copy = s;
+s = State { count: s.value, open: s.active || (hi / zero > lo), value: s.count, active: s.open && (hi / zero > lo) };
+print s.active, s.value, s.open, s.count;
+let remembered: bool = s.open;
+while (s.open) {
+    s.open = false;
+}
+if (!s.open && remembered) {
+    s.active = copy.active;
+    print s.active, s.open, s.value, copy.value;
+}

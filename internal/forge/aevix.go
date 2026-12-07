@@ -143,19 +143,20 @@ type cleanupFrame struct {
 }
 
 type aevLower struct {
-	u32Cells    uint64
-	arrayCells  map[int]int // lexical cell ID to array ID; never used as scalar storage
-	arrayWords  int
-	structs     map[string]structLayout
-	structCells map[int]string // lexical base cell ID to nominal structure name
-	i32Cells    uint64
-	flow        Flow
-	symbols     map[string]int
-	decls       []aevNode
-	cellMode    bool
-	boolCells   uint64
-	program     bool
-	allowPrint  bool
+	u32Cells      uint64
+	arrayCells    map[int]int // lexical cell ID to array ID; never used as scalar storage
+	arrayWords    int
+	structs       map[string]structLayout
+	structScratch []CellRef      // private per-function staging slots for replacement literals
+	structCells   map[int]string // lexical base cell ID to nominal structure name
+	i32Cells      uint64
+	flow          Flow
+	symbols       map[string]int
+	decls         []aevNode
+	cellMode      bool
+	boolCells     uint64
+	program       bool
+	allowPrint    bool
 }
 type aevCursor struct {
 	block  int
@@ -319,6 +320,10 @@ func (l *aevLower) assignBool(c *aevCursor, ref CellRef, data json.RawMessage) (
 	if err := json.Unmarshal(data, &cond); err != nil {
 		return nil, fmt.Errorf("expected a bool expression")
 	}
+	return l.assignBoolNode(c, ref, &cond)
+}
+
+func (l *aevLower) assignBoolNode(c *aevCursor, ref CellRef, cond *aevNode) (*aevCursor, error) {
 	yes, err := l.newBlock(c.names, c.cells, c.scopes, c.frames)
 	if err != nil {
 		return nil, err
@@ -331,7 +336,7 @@ func (l *aevLower) assignBool(c *aevCursor, ref CellRef, data json.RawMessage) (
 	if err != nil {
 		return nil, err
 	}
-	if err := l.branch(c, &cond, yes, no); err != nil {
+	if err := l.branch(c, cond, yes, no); err != nil {
 		return nil, err
 	}
 	for i, arm := range []*aevCursor{no, yes} {
@@ -476,14 +481,27 @@ func (l *aevLower) branchCondition(c *aevCursor, cond *aevNode, yes, no *aevCurs
 			return fmt.Errorf("invalid logical negation")
 		}
 		return l.branchCondition(c, &operand, no, yes, depth+1)
-	case "Variable":
-		var name string
-		if e := json.Unmarshal(cond.Value, &name); e != nil {
-			return fmt.Errorf("invalid bool variable")
-		}
-		ref, ok := c.cells[name]
-		if !ok || !l.isBool(ref) {
-			return fmt.Errorf("expected a local bool variable")
+	case "Variable", "MemberAccess":
+		var ref CellRef
+		if cond.Type == "MemberAccess" {
+			cell, typ, e := l.structField(c, cond)
+			if e != nil {
+				return e
+			}
+			if typ != "bool" {
+				return fmt.Errorf("expected a bool structure field")
+			}
+			ref = cell
+		} else {
+			var name string
+			if e := json.Unmarshal(cond.Value, &name); e != nil {
+				return fmt.Errorf("invalid bool variable")
+			}
+			cell, ok := c.cells[name]
+			if !ok || !l.isBool(cell) {
+				return fmt.Errorf("expected a local bool variable")
+			}
+			ref = cell
 		}
 		value, e := l.memory(c, LoadCell, ref, 0)
 		if e != nil {
@@ -617,9 +635,11 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported structure local declaration")
 				}
-				if err := l.declareStruct(c, name, typ, s.Value); err != nil {
+				next, err := l.declareStruct(c, name, typ, s.Value)
+				if err != nil {
 					return nil, err
 				}
+				c = next
 				continue
 			}
 			if n := fixedI64ArrayLength(s.VarType); n > 0 {
@@ -709,9 +729,11 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				return nil, fmt.Errorf("unsupported assignment target")
 			}
 			if dst.Type == "MemberAccess" {
-				if err := l.assignField(c, &dst, s.Op, s.Value); err != nil {
+				next, err := l.assignField(c, &dst, s.Op, s.Value)
+				if err != nil {
 					return nil, err
 				}
+				c = next
 				continue
 			}
 			if dst.Type == "Index" {
@@ -732,9 +754,11 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				if s.Op != "=" {
 					return nil, fmt.Errorf("whole-structure assignment supports only =")
 				}
-				if err := l.assignStruct(c, ref.Index, l.structCells[ref.Index], s.Value); err != nil {
+				next, err := l.assignStruct(c, ref.Index, l.structCells[ref.Index], s.Value, false)
+				if err != nil {
 					return nil, err
 				}
+				c = next
 				continue
 			}
 			if addressable && l.isArray(ref) {
@@ -1206,6 +1230,12 @@ func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
 		return c, l.printText(c, value)
 	case "Bool", "CmpOp", "And", "Or", "Not":
 		isBool = true
+	case "MemberAccess":
+		_, typ, err := l.structField(c, n)
+		if err != nil {
+			return nil, err
+		}
+		isBool = typ == "bool"
 	case "Variable":
 		var name string
 		if json.Unmarshal(n.Value, &name) == nil {
@@ -1277,7 +1307,7 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 			return 0, err
 		}
 		if typ != "i64" {
-			return 0, fmt.Errorf("32-bit field requires explicit widening in an i64 expression")
+			return 0, fmt.Errorf("i64 expression requires an i64 field or explicit numeric widening")
 		}
 		return l.memory(c, LoadCell, ref, 0)
 	}

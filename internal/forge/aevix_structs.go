@@ -9,6 +9,7 @@ type structLayout struct {
 	order   []string
 	types   []string
 	offsets map[string]int
+	hasBool bool
 }
 
 func readStructLayout(n aevNode) (structLayout, error) {
@@ -23,12 +24,13 @@ func readStructLayout(n aevNode) (structLayout, error) {
 		if typ == "int" {
 			typ = "i32"
 		}
-		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32") {
-			return out, fmt.Errorf("structure %q requires unique named i64, i32 or u32 fields", n.name())
+		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32" && typ != "bool") {
+			return out, fmt.Errorf("structure %q requires unique named i64, i32, u32 or bool fields", n.name())
 		}
 		out.offsets[name] = i
 		out.order = append(out.order, name)
 		out.types = append(out.types, typ)
+		out.hasBool = out.hasBool || typ == "bool"
 	}
 	return out, nil
 }
@@ -61,15 +63,16 @@ func (l *aevLower) isStruct(ref CellRef) bool {
 	return !ref.Incoming && ok
 }
 
-func (l *aevLower) declareStruct(c *aevCursor, name, typ string, body json.RawMessage) error {
+func (l *aevLower) declareStruct(c *aevCursor, name, typ string, body json.RawMessage) (*aevCursor, error) {
 	width := len(l.structs[typ].order)
 	if l.flow.Cells+width > 64 {
-		return fmt.Errorf("too many structure fields or local bindings")
+		return nil, fmt.Errorf("too many structure fields or local bindings")
 	}
 	base := l.flow.Cells
 	l.flow.Cells += width
-	if err := l.assignStruct(c, base, typ, body); err != nil {
-		return err
+	c, err := l.assignStruct(c, base, typ, body, true)
+	if err != nil {
+		return nil, err
 	}
 	if c.cells == nil {
 		c.cells = make(map[string]CellRef)
@@ -79,82 +82,137 @@ func (l *aevLower) declareStruct(c *aevCursor, name, typ string, body json.RawMe
 	}
 	c.cells[name] = CellRef{Index: base}
 	l.structCells[base] = typ
-	return nil
+	return c, nil
 }
 
-func (l *aevLower) assignStruct(c *aevCursor, base int, typ string, body json.RawMessage) error {
+func (l *aevLower) assignStruct(c *aevCursor, base int, typ string, body json.RawMessage, fresh bool) (*aevCursor, error) {
 	layout := l.structs[typ]
 	width := len(layout.order)
 	var rhs aevNode
 	if json.Unmarshal(body, &rhs) != nil {
-		return fmt.Errorf("invalid structure value")
+		return nil, fmt.Errorf("invalid structure value")
 	}
 	var values [16]int
 	if rhs.Type == "Variable" {
 		source, sourceType, ok := l.findStruct(c, &rhs)
 		if !ok || sourceType != typ {
-			return fmt.Errorf("structure copy needs a local value of the same type")
+			return nil, fmt.Errorf("structure copy needs a local value of the same type")
 		}
 		if source.Index == base {
-			return nil
+			return c, nil
 		}
 		for i := 0; i < width; i++ {
 			word, err := l.memory(c, LoadCell, CellRef{Index: source.Index + i}, 0)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			values[i] = word
 		}
 	} else {
-		var err error
-		values, err = l.structLiteralValues(c, layout, typ, &rhs)
+		order, err := structLiteralOrder(layout, typ, &rhs)
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if layout.hasBool {
+			return l.assignBoolStructLiteral(c, layout, base, &rhs, order, fresh)
+		}
+		for i, arg := range order[:width] {
+			word, err := l.structScalar(c, layout.types[i], &rhs.Args[arg])
+			if err != nil {
+				return nil, err
+			}
+			values[i] = word
 		}
 	}
 	// Every value must be captured before the first destination write.
 	for i, word := range values[:width] {
 		if _, err := l.memory(c, StoreCell, CellRef{Index: base + i}, word); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return c, nil
 }
 
-func (l *aevLower) structLiteralValues(c *aevCursor, layout structLayout, typ string, literal *aevNode) ([16]int, error) {
-	var values [16]int
+func structLiteralOrder(layout structLayout, typ string, literal *aevNode) ([16]int, error) {
+	var order [16]int
 	width := len(layout.order)
 	if literal.Type != "StructLiteral" || literal.name() != typ || len(literal.Args) != width ||
 		len(literal.FieldNames) != width {
-		return values, fmt.Errorf("local structure requires a matching complete literal")
+		return order, fmt.Errorf("local structure requires a matching complete literal")
 	}
-	var order [16]int
 	var seen [16]bool
 	named := literal.FieldNames[0] != ""
 	for i, field := range literal.FieldNames {
 		if (field != "") != named {
-			return values, fmt.Errorf("mixed named and positional fields")
+			return order, fmt.Errorf("mixed named and positional fields")
 		}
 		dest := i
 		if named {
 			var ok bool
 			dest, ok = layout.offsets[field]
 			if !ok || seen[dest] {
-				return values, fmt.Errorf("unknown or duplicate structure field %q", field)
+				return order, fmt.Errorf("unknown or duplicate structure field %q", field)
 			}
 		}
 		seen[dest], order[dest] = true, i
 	}
 	// Native Aevix evaluates expressions in declaration order even when
 	// named arguments appear in a different order in the source.
-	for i, arg := range order[:width] {
-		word, err := l.structScalar(c, layout.types[i], &literal.Args[arg])
-		if err != nil {
-			return values, err
+	return order, nil
+}
+
+func (l *aevLower) assignBoolStructLiteral(c *aevCursor, layout structLayout, base int, rhs *aevNode, order [16]int, fresh bool) (*aevCursor, error) {
+	width := len(layout.order)
+	var slots [16]CellRef
+	if fresh {
+		// The destination has no lexical name yet; no RHS can observe it.
+		for i := range slots[:width] {
+			slots[i] = CellRef{Index: base + i}
 		}
-		values[i] = word
+	} else {
+		// Bool materialization can split blocks, so a word from an earlier
+		// field may not dominate the current block. Stage into private cells
+		// and publish only after every RHS has finished. Expressions cannot
+		// address these cells; later literals in this frame reuse them.
+		for len(l.structScratch) < width {
+			if l.flow.Cells >= 64 {
+				return nil, fmt.Errorf("too many local bindings for a structure replacement")
+			}
+			l.structScratch = append(l.structScratch, CellRef{Index: l.flow.Cells})
+			l.flow.Cells++
+		}
+		copy(slots[:], l.structScratch[:width])
 	}
-	return values, nil
+	for i, arg := range order[:width] {
+		node := &rhs.Args[arg]
+		if layout.types[i] == "bool" {
+			var err error
+			c, err = l.assignBoolNode(c, slots[i], node)
+			if err != nil {
+				return nil, err
+			}
+			continue
+		}
+		word, err := l.structScalar(c, layout.types[i], node)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := l.memory(c, StoreCell, slots[i], word); err != nil {
+			return nil, err
+		}
+	}
+	if !fresh {
+		for i, slot := range slots[:width] {
+			word, err := l.memory(c, LoadCell, slot, 0)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := l.memory(c, StoreCell, CellRef{Index: base + i}, word); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return c, nil
 }
 
 func (l *aevLower) structScalar(c *aevCursor, typ string, n *aevNode) (int, error) {
@@ -204,25 +262,28 @@ func (l *aevLower) structField(c *aevCursor, n *aevNode) (CellRef, string, error
 	return CellRef{Index: base.Index + offset}, layout.types[offset], nil
 }
 
-func (l *aevLower) assignField(c *aevCursor, dst *aevNode, op string, raw json.RawMessage) error {
+func (l *aevLower) assignField(c *aevCursor, dst *aevNode, op string, raw json.RawMessage) (*aevCursor, error) {
 	ref, typ, err := l.structField(c, dst)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if typ == "i32" || typ == "u32" {
-		return l.storeNarrow(c, ref, op, raw, typ == "u32")
+		return c, l.storeNarrow(c, ref, op, raw, typ == "u32")
 	}
 	if op != "=" {
-		return fmt.Errorf("i64 structure field assignment supports only =")
+		return nil, fmt.Errorf("%s structure field assignment supports only =", typ)
+	}
+	if typ == "bool" {
+		return l.assignBool(c, ref, raw)
 	}
 	var rhs aevNode
 	if json.Unmarshal(raw, &rhs) != nil {
-		return fmt.Errorf("invalid structure field value")
+		return nil, fmt.Errorf("invalid structure field value")
 	}
 	val, err := l.expr(c, &rhs, 0)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_, err = l.memory(c, StoreCell, ref, val)
-	return err
+	return c, err
 }

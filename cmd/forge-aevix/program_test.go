@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("struct-bool-fields", func(t *testing.T) {
+		checkStandalone(t, "flat_struct_bool.aev", "true 3 false 7\nfalse 7 true 3\ntrue false 7 3\n")
+	})
 	t.Run("struct-narrow-fields", func(t *testing.T) {
 		checkStandalone(t, "flat_struct_narrow.aev", "-1 4294967295 20\n-2 0 -2\n")
 	})
