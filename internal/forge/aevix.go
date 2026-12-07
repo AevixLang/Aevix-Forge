@@ -902,15 +902,16 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if s.VarType == "int" {
 				s.VarType = "i32"
 			} else if s.VarType == "" {
-				// Inherit the signed width of a known variable or this
-				// checked runtime builtin. Other forms keep their own rules.
+				// Default integer literals and calls with a checked signed
+				// result establish i32 here without retyping the AST's
+				// other expression families.
 				var src aevNode
-				if json.Unmarshal(s.Value, &src) == nil && l.isBoolCall(&src) {
-					s.VarType = "bool"
-				} else if json.Unmarshal(s.Value, &src) == nil &&
-					(src.Type == "Variable" || src.Type == "Call" && src.Callee == "file_open_checked") &&
-					l.isI32Expr(c, &src, 0) {
-					s.VarType = "i32"
+				if json.Unmarshal(s.Value, &src) == nil {
+					if l.isBoolCall(&src) {
+						s.VarType = "bool"
+					} else if fitsI32Literal(&src) || l.isI32Expr(c, &src, 0) {
+						s.VarType = "i32"
+					}
 				}
 			}
 			name := s.name()

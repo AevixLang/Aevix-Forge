@@ -136,3 +136,38 @@ func TestStandardJSONStatusRecords(t *testing.T) {
 		t.Fatalf("status records %q (%v)", got, err)
 	}
 }
+
+func TestStandardJSONValidator(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	tools := filepath.Join(root, "backend", "build")
+	fe, sema := filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema")
+	source := "../../examples/stdlib_json_validate.aev"
+	stdlib := filepath.Join(root, "stdlib")
+	var asm bytes.Buffer
+	if err := runTargetWithSources(fe, sema, "", source, "linux-x86_64", stdlib, &asm, forge.DarwinOptions{}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		return
+	}
+	work := t.TempDir()
+	exe := filepath.Join(work, "json-validate")
+	if err := buildExecutableWithSources(fe, sema, source, exe, "darwin-arm64", stdlib, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ data, out string }{
+		{"{}", "true 2 0\n"},
+		{"{\"x\": [1, true, \"雪\"]}", "true 23 0\n"},
+		{"{\"x\": }", "false 6 1\n"},
+		{"0.5", "true 3 0\n"},
+		{"{\"x\": 1}junk", "false 8 4\n"},
+	} {
+		got, err := exec.Command(exe, test.data).CombinedOutput()
+		if err != nil || string(got) != test.out {
+			t.Fatalf("%q: %q (%v), want %q", test.data, got, err, test.out)
+		}
+	}
+}
