@@ -32,7 +32,7 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 	case "Call":
 		_, arrayLength := l.fixedArrayLength(c, n)
 		_, sliceLength := l.sliceLengthOperand(c, n)
-		return arrayLength || sliceLength || l.isI32Call(n) || isArgCount(n) || (n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0)
+		return arrayLength || sliceLength || l.isI32Call(n) || isArgCount(n) || isFileI32(n) || (n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0)
 	case "Add", "Sub", "Mul", "Div", "Mod":
 		return l.isI32Expr(c, n.Left, depth+1) && l.isI32Expr(c, n.Right, depth+1)
 	}
@@ -73,6 +73,9 @@ func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	var value int
 	var err error
 	if n.Type == "Call" {
+		if isFileI32(n) {
+			return l.fileI32(c, n, depth+1)
+		}
 		if isArgCount(n) {
 			if !l.allowPrint {
 				return 0, fmt.Errorf("argc requires a standalone Aevix program")

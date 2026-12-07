@@ -19,6 +19,10 @@ const (
 	PrintU64
 	ArgCount
 	ArgText
+	FileOpen
+	FileNext
+	FileStatus
+	FileClose
 	PrintText
 	PrintTextCell
 	SetText
@@ -408,6 +412,23 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if v.Op == PrintTextCell {
 					kinds[here] = unavailable
 				}
+			case FileOpen:
+				if !allowPrint || !textCell(v.A) || v.B != 0 || v.Imm != 0 {
+					return fmt.Errorf("block %d value %d: file open requires one program text slot", i, here)
+				}
+			case FileStatus, FileClose:
+				if !allowPrint || !isWord(v.A, here) || v.B != 0 || v.Imm != 0 {
+					return fmt.Errorf("block %d value %d: file operation requires one program handle", i, here)
+				}
+				if v.Op == FileClose {
+					kinds[here] = condition
+				}
+			case FileNext:
+				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) || v.Imm < 0 ||
+					v.Imm >= int64(here) || !isWord(int(v.Imm), here) {
+					return fmt.Errorf("block %d value %d: file read requires a text slot, handle and limit", i, here)
+				}
+				kinds[here] = unavailable
 			case ArgText:
 				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: argument text requires a program text slot and word index", i, here)

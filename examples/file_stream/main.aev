@@ -1,0 +1,22 @@
+let path: string = arg(0);
+let handle: i32 = file_open(path);
+let zero: i32 = 0;
+let max_bytes: i32 = 8;
+if (handle == zero) {
+    print "missing";
+} else {
+    let status: i32 = zero;
+    while (true) {
+        epoch {
+            let line: string = file_next(handle, max_bytes);
+            status = file_status(handle);
+            if (status == zero) {
+                print to_i64(len(line)), line;
+            }
+        }
+        if (status != zero) {
+            break;
+        }
+    }
+    print status, file_close(handle);
+}

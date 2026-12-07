@@ -25,6 +25,30 @@ func TestArgumentTextMustBelongToActiveEpoch(t *testing.T) {
 	}
 }
 
+func TestFileNextResultMustBelongToActiveEpoch(t *testing.T) {
+	f := Flow{
+		Cells: 1, TextCells: 1, Texts: []string{""}, Epochs: 1,
+		Blocks: []Block{{Values: []Inst{
+			{Op: Const, Imm: 1}, {Op: Const, Imm: 32}, {Op: EpochBegin, Imm: 1},
+			{Op: FileNext, A: 0, B: 0, Imm: 1}, {Op: EpochEnd, Imm: 1},
+		}, End: Term{Op: Ret, Value: 0}}},
+	}
+	m := Module{Functions: []Flow{f}, Program: true}
+	if err := m.Verify(); err == nil {
+		t.Fatal("allowed an epoch line into a root string slot")
+	}
+	m.Functions[0].TextOwners = map[int]int{0: 1}
+	if err := m.Verify(); err != nil {
+		t.Fatal(err)
+	}
+	for _, ins := range []Inst{{Op: FileNext, A: 1, Imm: 1}, {Op: FileNext, B: 3, Imm: 1}, {Op: FileNext, Imm: -1}, {Op: FileNext, Imm: 3}} {
+		m.Functions[0].Blocks[0].Values[3] = ins
+		if err := m.Verify(); err == nil {
+			t.Fatalf("accepted invalid file read: %+v", ins)
+		}
+	}
+}
+
 func TestArgumentCountIsProgramOnly(t *testing.T) {
 	f := Flow{Blocks: []Block{{Values: []Inst{{Op: ArgCount}}, End: Term{Op: Ret, Value: 0}}}}
 	if err := f.Verify(); err == nil {

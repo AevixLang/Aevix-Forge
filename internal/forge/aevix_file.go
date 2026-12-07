@@ -1,0 +1,81 @@
+package forge
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func isFileI32(n *aevNode) bool {
+	return len(n.Args) == 1 && len(n.RefArgs) == 0 && (n.Callee == "file_open" || n.Callee == "file_status")
+}
+
+func isFileClose(n *aevNode) bool {
+	return n.Callee == "file_close" && len(n.Args) == 1 && len(n.RefArgs) == 0
+}
+
+func isFileNext(n *aevNode) bool {
+	return n.Type == "Call" && n.Callee == "file_next" && len(n.Args) == 2 && len(n.RefArgs) == 0
+}
+
+func (l *aevLower) i32Operand(c *aevCursor, n *aevNode, depth int) (int, error) {
+	if depth > 32 {
+		return 0, fmt.Errorf("integer operand exceeds bridge limits")
+	}
+	if n.Type == "Number" {
+		var value int32
+		if len(n.Value) == 0 || string(n.Value) == "null" || json.Unmarshal(n.Value, &value) != nil {
+			return 0, fmt.Errorf("literal outside i32 range")
+		}
+		return l.append(c, Inst{Op: Const, Imm: int64(value)})
+	}
+	if !l.isI32Expr(c, n, depth) {
+		return 0, fmt.Errorf("expected a signed i32 expression")
+	}
+	return l.exprI32(c, n, depth)
+}
+
+func (l *aevLower) fileI32(c *aevCursor, n *aevNode, depth int) (int, error) {
+	if !l.allowPrint {
+		return 0, fmt.Errorf("file I/O requires an Aevix program")
+	}
+	if n.Callee == "file_open" {
+		path, err := l.textOperand(c, &n.Args[0])
+		if err != nil {
+			return 0, err
+		}
+		return l.append(c, Inst{Op: FileOpen, A: path})
+	}
+	handle, err := l.i32Operand(c, &n.Args[0], depth)
+	if err != nil {
+		return 0, err
+	}
+	return l.append(c, Inst{Op: FileStatus, A: handle})
+}
+
+func (l *aevLower) closeFile(c *aevCursor, n *aevNode) (int, error) {
+	if !l.allowPrint {
+		return 0, fmt.Errorf("file I/O requires an Aevix program")
+	}
+	handle, err := l.i32Operand(c, &n.Args[0], 0)
+	if err != nil {
+		return 0, err
+	}
+	return l.append(c, Inst{Op: FileClose, A: handle})
+}
+
+func (l *aevLower) nextFileLine(c *aevCursor, n *aevNode) (int, error) {
+	handle, err := l.i32Operand(c, &n.Args[0], 0)
+	if err != nil {
+		return 0, err
+	}
+	limit, err := l.i32Operand(c, &n.Args[1], 0)
+	if err != nil {
+		return 0, err
+	}
+	slot, err := l.newTextCell(c)
+	if err != nil {
+		return 0, err
+	}
+	_, err = l.append(c, Inst{Op: FileNext, A: slot, B: handle, Imm: int64(limit)})
+	return slot, err
+}

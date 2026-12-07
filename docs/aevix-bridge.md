@@ -104,6 +104,13 @@ string, with zero-based indexing and an empty string on out-of-range access.
 String bytes are preserved and copies obey the current epoch lifetime.
 Text values in private functions and `std:args` are not yet supported.
 
+Program entry supports `file_open`, `file_next`, `file_status` and
+`file_close` using Aevix's native stream runtime. `file_next` returns an
+arena-owned line with LF/CRLF removed. Status distinguishes a successful
+blank line from EOF, failed reads and lines beyond the supplied limit.
+File status and close also work in private program functions with a scalar
+handle. File output and deferred file close are not supported.
+
 Explicit fixed `i64[N]` local arrays support full literals, signed i32
 or default integer indexes, element reads and assignments `=`, `+=`,
 `-=`, `*=`, and checked `/=`.

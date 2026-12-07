@@ -585,6 +585,11 @@ func (l *aevLower) branchCondition(c *aevCursor, cond *aevNode, yes, no *aevCurs
 		}
 		v, err = l.append(c, Inst{Op: Eq, A: value, B: zero})
 		yes, no = no, yes
+	case "Call":
+		if !isFileClose(cond) {
+			return fmt.Errorf("unsupported boolean call %q", cond.Callee)
+		}
+		v, err = l.closeFile(c, cond)
 	case "Bool":
 		// Keep both syntactic edges for the verifier. Native execution selects
 		// only the expected one; a later CFG optimizer can fold the comparison.
@@ -700,6 +705,12 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			l.flow.Blocks[c.block].End = Term{Op: Ret, Value: v}
 			c = nil
 		case "Call":
+			if isFileClose(&s) {
+				if _, err := l.closeFile(c, &s); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if _, err := l.lowerCall(c, &s, 0, false); err != nil {
 				return nil, err
 			}
@@ -1311,7 +1322,7 @@ func (l *aevLower) isTextExprDepth(c *aevCursor, n *aevNode, depth int) bool {
 	if n == nil || depth > 32 {
 		return false
 	}
-	if n.Type == "String" || isArgText(n) {
+	if n.Type == "String" || isArgText(n) || isFileNext(n) {
 		return true
 	}
 	if n.Type == "Add" {
@@ -1390,19 +1401,11 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 		_, err = l.append(c, Inst{Op: ConcatText, A: slot, B: a, Imm: int64(b)})
 		return slot, err
 	}
+	if n != nil && isFileNext(n) {
+		return l.nextFileLine(c, n)
+	}
 	if n != nil && isArgText(n) {
-		arg := &n.Args[0]
-		var index int
-		var err error
-		if arg.Type == "Number" {
-			var value int32
-			if len(arg.Value) == 0 || string(arg.Value) == "null" || json.Unmarshal(arg.Value, &value) != nil {
-				return 0, fmt.Errorf("argument index literal outside i32 range")
-			}
-			index, err = l.append(c, Inst{Op: Const, Imm: int64(value)})
-		} else {
-			index, err = l.exprI32(c, arg, 0)
-		}
+		index, err := l.i32Operand(c, &n.Args[0], 0)
 		if err != nil {
 			return 0, err
 		}
@@ -1445,6 +1448,8 @@ func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
 		return c, l.printText(c, value)
 	case "Bool", "CmpOp", "And", "Or", "Not":
 		isBool = true
+	case "Call":
+		isBool = isFileClose(n)
 	case "MemberAccess":
 		_, typ, err := l.structField(c, n)
 		if err != nil {

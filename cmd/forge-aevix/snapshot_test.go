@@ -10,6 +10,21 @@ import (
 	"testing"
 )
 
+func TestBoundedFileStream(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "путь с пробелами.tsv")
+	if err := os.WriteFile(path, []byte("17\t2\r\n\n31\t4"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	overlong := filepath.Join(dir, "overlong.tsv")
+	if err := os.WriteFile(overlong, []byte("overlong-record\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	checkImportedProgram(t, "file_stream", "4 17\t2\n0 \n4 31\t4\n1 true\n", path)
+	checkImportedProgram(t, "file_stream", "3 true\n", overlong)
+	checkImportedProgram(t, "file_stream", "missing\n", filepath.Join(dir, "absent.tsv"))
+}
+
 func TestProgramArgText(t *testing.T) {
 	t.Run("no arguments", func(t *testing.T) {
 		checkImportedProgram(t, "arg_text", "0 0\n\n")

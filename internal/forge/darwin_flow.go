@@ -135,7 +135,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == FileNext || v.Op == FileOpen || v.Op == FileStatus || v.Op == FileClose || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -189,7 +189,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		for _, b := range f.Blocks {
 			for j, v := range b.Values {
 				if (v.Op == Call && allocating&(1<<b.Calls[j].Callee) != 0) ||
-					v.Op == ConcatText || v.Op == ArgText || (v.Op == AllocSlice && sliceScratch[v.Imm] == 0) {
+					v.Op == ConcatText || v.Op == ArgText || v.Op == FileNext || (v.Op == AllocSlice && sliceScratch[v.Imm] == 0) {
 					needsRuntimeEpoch = true
 				}
 			}
@@ -659,6 +659,31 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				}
 				load(0, epochBase+int(v.Imm)-1)
 				put("\tbl ___aevix_epoch_end\n")
+				continue
+			case FileOpen:
+				load(0, slots+v.A)
+				load(1, textLenBase+v.A)
+				put("\tbl ___aevix_file_open\n\tsxtw x9, w0\n")
+				store(9, b.Params+j)
+				continue
+			case FileStatus, FileClose:
+				load(0, v.A)
+				if v.Op == FileStatus {
+					put("\tbl ___aevix_file_status\n\tsxtw x9, w0\n")
+				} else {
+					put("\tbl ___aevix_file_close\n\tcmp w0, #0\n\tcset x9, ne\n")
+				}
+				store(9, b.Params+j)
+				continue
+			case FileNext:
+				load(0, v.B)
+				load(1, int(v.Imm))
+				// The runtime writes a pointer and a 32-bit length through distinct addresses.
+				put("\tsub sp, sp, #16\n\tmov x2, sp\n\tadd x3, sp, #8\n\tbl ___aevix_file_next\n\tldr x9, [sp]\n\tldr w10, [sp, #8]\n\tadd sp, sp, #16\n")
+				// Empty runtime results may use NULL; normalize before any string operation.
+				put("\tadrp x11, Lforge_text_0@PAGE\n\tadd x11, x11, Lforge_text_0@PAGEOFF\n\tcmp w10, #0\n\tcsel x9, x11, x9, eq\n")
+				store(9, slots+v.A)
+				store(10, textLenBase+v.A)
 				continue
 			case ArgText:
 				dst := v.A
