@@ -22,11 +22,12 @@ func main() {
 	program := flag.Bool("program", false, "emit a standalone program entry instead of an exported function")
 	disable := flag.String("no-opt", "", "experiment only: comma-separated cell-regs,word-temps,reciprocal-i64,hoist-reciprocal-i64")
 	out := flag.String("o", "", "link executable to this path (requires -program)")
+	stdlib := flag.String("stdlib", "", "absolute path to standard-library source from the matching Aevix toolchain")
 	target := flag.String("target", "darwin-arm64", "target: darwin-arm64 or scalar linux-x86_64 function module")
 	profile := flag.Bool("timings", false, "report compiler phase wall times as JSON on stderr")
 	flag.Parse()
-	if flag.NArg() != 1 || !filepath.IsAbs(*fe) || !filepath.IsAbs(*sema) || (*program == (*fn != "")) || (*out != "" && !*program) {
-		fmt.Fprintln(os.Stderr, "usage: forge-aevix [-target target] -frontend /path -sema /path (-function name | -program [-o executable]) input.aev")
+	if flag.NArg() != 1 || !filepath.IsAbs(*fe) || !filepath.IsAbs(*sema) || (*program == (*fn != "")) || (*out != "" && !*program) || (*stdlib != "" && !filepath.IsAbs(*stdlib)) {
+		fmt.Fprintln(os.Stderr, "usage: forge-aevix [-target target] [-stdlib /path] -frontend /path -sema /path (-function name | -program [-o executable]) input.aev")
 		os.Exit(2)
 	}
 	if *target != "darwin-arm64" && *target != "linux-x86_64" {
@@ -48,9 +49,9 @@ func main() {
 	}
 	done := timings.track("total")
 	if *out != "" {
-		err = buildExecutableTargetProfile(*fe, *sema, flag.Arg(0), *out, *target, opts, timings)
+		err = buildExecutableWithSources(*fe, *sema, flag.Arg(0), *out, *target, *stdlib, opts, timings)
 	} else {
-		err = runTargetProfile(*fe, *sema, *fn, flag.Arg(0), *target, os.Stdout, opts, timings)
+		err = runTargetWithSources(*fe, *sema, *fn, flag.Arg(0), *target, *stdlib, os.Stdout, opts, timings, nil)
 	}
 	done()
 	if timings != nil {
@@ -118,6 +119,10 @@ type linuxLinkPlan struct {
 }
 
 func runTargetWithLinkPlan(fe, sema, fn, source, target string, out io.Writer, opts forge.DarwinOptions, timings compileTimings, plan *linuxLinkPlan) error {
+	return runTargetWithSources(fe, sema, fn, source, target, "", out, opts, timings, plan)
+}
+
+func runTargetWithSources(fe, sema, fn, source, target, stdlib string, out io.Writer, opts forge.DarwinOptions, timings compileTimings, plan *linuxLinkPlan) error {
 
 	if target != "darwin-arm64" && target != "linux-x86_64" {
 		return fmt.Errorf("unknown target %q", target)
@@ -138,12 +143,15 @@ func runTargetWithLinkPlan(fe, sema, fn, source, target string, out io.Writer, o
 		cmd := exec.CommandContext(ctx, exe, args...)
 		cmd.Dir = dir
 		cmd.Env = localFrontendEnv(os.Environ())
+		if stdlib != "" {
+			cmd.Env = append(cmd.Env, "AEVIX_STDLIB="+filepath.Join(dir, "stdlib"))
+		}
 		cmd.Stdout = os.Stderr
 		cmd.Stderr = os.Stderr
 		return cmd.Run()
 	}
 	done := timings.track("snapshot")
-	snapshot, err := snapshotLocalSources(dir, fe, source, call)
+	snapshot, err := snapshotSources(dir, fe, source, stdlib, call)
 	done()
 	if err != nil {
 		return err
@@ -153,6 +161,11 @@ func runTargetWithLinkPlan(fe, sema, fn, source, target string, out io.Writer, o
 	done()
 	if err != nil {
 		return fmt.Errorf("native frontend: %w", err)
+	}
+	if stdlib != "" {
+		if err := verifyFrozenSourceMap(dir, ast); err != nil {
+			return err
+		}
 	}
 	done = timings.track("semantic_check")
 	err = call(sema, ast, snapshot)

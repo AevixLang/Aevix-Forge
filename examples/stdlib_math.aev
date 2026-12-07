@@ -1,0 +1,4 @@
+import "std:math" as numbers;
+let a: int = to_int(arg(0));
+let b: i32 = to_int(arg(1));
+print numbers.gcd(a, b);

@@ -30,6 +30,10 @@ func buildExecutableProfile(fe, sema, src, output string, opts forge.DarwinOptio
 }
 
 func buildExecutableTargetProfile(fe, sema, src, output, target string, opts forge.DarwinOptions, timings compileTimings) error {
+	return buildExecutableWithSources(fe, sema, src, output, target, "", opts, timings)
+}
+
+func buildExecutableWithSources(fe, sema, src, output, target, stdlib string, opts forge.DarwinOptions, timings compileTimings) error {
 	switch target {
 	case "darwin-arm64":
 		if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
@@ -90,7 +94,7 @@ func buildExecutableTargetProfile(fe, sema, src, output, target string, opts for
 		return err
 	}
 	var plan linuxLinkPlan
-	genErr := runTargetWithLinkPlan(fe, sema, "", src, target, asm, opts, timings, &plan)
+	genErr := runTargetWithSources(fe, sema, "", src, target, stdlib, asm, opts, timings, &plan)
 	closeErr := asm.Close()
 	if genErr != nil {
 		return genErr

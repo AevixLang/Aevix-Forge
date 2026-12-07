@@ -92,6 +92,10 @@ func localTarget(root *os.Root, importer, spec string) (string, error) {
 // private snapshot. Only the native resolver combines declarations/aliases.
 // Neither its project/lib fallback nor its environment search is used.
 func snapshotLocalSources(dir, fe, source string, call func(string, ...string) error) (string, error) {
+	return snapshotSources(dir, fe, source, "", call)
+}
+
+func snapshotSources(dir, fe, source, stdlib string, call func(string, ...string) error) (string, error) {
 	abs, err := filepath.Abs(source)
 	if err != nil {
 		return "", err
@@ -105,13 +109,41 @@ func snapshotLocalSources(dir, fe, source string, call func(string, ...string) e
 	if filepath.Ext(entry) != ".aev" {
 		return "", fmt.Errorf("expected a .aev source file")
 	}
-	tree := filepath.Join(dir, "source")
+	var stdRoot *os.Root
+	if stdlib != "" {
+		if !filepath.IsAbs(stdlib) {
+			return "", fmt.Errorf("standard-library source path must be absolute")
+		}
+		st, err := os.Lstat(stdlib)
+		if err != nil {
+			return "", fmt.Errorf("standard-library source directory: %w", err)
+		}
+		if !st.IsDir() {
+			return "", fmt.Errorf("standard-library source path must be a regular directory")
+		}
+		stdRoot, err = os.OpenRoot(stdlib)
+		if err != nil {
+			return "", fmt.Errorf("open standard-library source directory: %w", err)
+		}
+		defer stdRoot.Close()
+	}
+	sourceTree := filepath.Join(dir, "source")
+	stdTree := filepath.Join(dir, "stdlib")
 	preflight := filepath.Join(dir, "imports.json")
-	states := make(map[string]uint8)
+	type sourceKey struct {
+		rel string
+		std bool
+	}
+	states := make(map[sourceKey]uint8)
 	total := 0
-	var visit func(string, int) error
-	visit = func(rel string, depth int) error {
-		switch states[rel] {
+	var visit func(sourceKey, int) error
+	visit = func(key sourceKey, depth int) error {
+		rel := key.rel
+		input, tree := root, sourceTree
+		if key.std {
+			input, tree = stdRoot, stdTree
+		}
+		switch states[key] {
 		case 1:
 			return fmt.Errorf("cyclic local import: %s", rel)
 		case 2:
@@ -120,15 +152,15 @@ func snapshotLocalSources(dir, fe, source string, call func(string, ...string) e
 		if depth > 12 || len(states) >= 24 {
 			return fmt.Errorf("local import graph exceeds depth or file limit")
 		}
-		states[rel] = 1
-		st, err := localStat(root, rel)
+		states[key] = 1
+		st, err := localStat(input, rel)
 		if err != nil {
 			return err
 		}
 		if !st.Mode().IsRegular() {
 			return fmt.Errorf("source path is not a regular file: %s", rel)
 		}
-		in, err := root.Open(rel)
+		in, err := input.Open(rel)
 		if err != nil {
 			return err
 		}
@@ -170,19 +202,29 @@ func snapshotLocalSources(dir, fe, source string, call func(string, ...string) e
 			if stmt.Type != "Import" {
 				continue
 			}
-			other, err := localTarget(root, rel, stmt.Spec)
+			next := sourceKey{std: key.std}
+			spec := strings.Trim(stmt.Spec, " ")
+			if module, std := strings.CutPrefix(spec, "std:"); std && stdRoot != nil {
+				if !validStandardModule(module) {
+					return fmt.Errorf("unsupported standard import %q", spec)
+				}
+				next.std = true
+				next.rel, err = localTarget(stdRoot, "root.aev", module)
+			} else {
+				next.rel, err = localTarget(input, rel, spec)
+			}
 			if err != nil {
 				return err
 			}
-			if err := visit(other, depth+1); err != nil {
+			if err := visit(next, depth+1); err != nil {
 				return err
 			}
 		}
-		states[rel] = 2
+		states[key] = 2
 		return nil
 	}
-	if err := visit(entry, 0); err != nil {
+	if err := visit(sourceKey{rel: entry}, 0); err != nil {
 		return "", err
 	}
-	return filepath.Join(tree, entry), nil
+	return filepath.Join(sourceTree, entry), nil
 }
