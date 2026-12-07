@@ -620,3 +620,17 @@ func TestReachablePrivateProgram(t *testing.T) {
 	}
 	checkStandalone(t, "reachable_private.aev", "40\n42\n")
 }
+
+func TestLinuxPersistentReferences(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/linux_persistent_refs.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	checkStandalone(t, "linux_persistent_refs.aev", "64 12 52\n")
+}

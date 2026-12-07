@@ -1,0 +1,24 @@
+func update(target: ref i64, step: i64): i64 {
+    target += step;
+    return target;
+}
+func run(a: ref i64, x1: i64, x2: i64, x3: i64, x4: i64, x5: i64, b: ref i64): i64 {
+    let i: i64 = 0;
+    let one: i64 = 1;
+    let two: i64 = 2;
+    let three: i64 = 3;
+    while (i < three) {
+        if (i == one) {
+            update(ref b, two);
+        } else {
+            update(ref a, one);
+        }
+        i += one;
+    }
+    return a + b;
+}
+let a: i64 = 10;
+let b: i64 = 50;
+let filler: i64 = 0;
+let result: i64 = run(ref a, filler, filler, filler, filler, filler, ref b);
+print result, a, b;

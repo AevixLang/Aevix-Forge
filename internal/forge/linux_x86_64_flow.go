@@ -145,6 +145,13 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 	lastSlot += 2 * f.Slices
 	slicePtr := func(i int64) int { return 8 * (sliceStart + 2*int(i)) }
 	sliceLen := func(i int64) int { return slicePtr(i) + 8 }
+	// A block's SSA scratch slots are reused after each edge. Incoming
+	// references must remain valid for the entire call, like locals.
+	refStart := lastSlot
+	if f.RefMask != 0 {
+		lastSlot += f.Blocks[0].Params
+	}
+	refSlot := func(i int) int { return 8 * (refStart + i) }
 	frame := (8*lastSlot + 15) &^ 15
 	if hasCall {
 		// SysV enters with rsp == 8 (mod 16); align before making a call.
@@ -225,6 +232,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			incoming(lane, slicePtr(int64(id)), LoadCell)
 			incoming(lane+1, sliceLen(int64(id)), LoadCell)
 			lane += 2
+			continue
+		}
+		if f.RefMask&(1<<i) != 0 {
+			incoming(lane, refSlot(i), LoadCell)
+			lane++
 			continue
 		}
 		mode := LoadCell
@@ -366,7 +378,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				ref := b.Memory[j]
 				location := fmt.Sprintf("%d(%%rsp)", cell(ref.Index))
 				if ref.Incoming {
-					put("\tmovq %d(%%rsp), %%rdx\n", slot(ref.Index))
+					put("\tmovq %d(%%rsp), %%rdx\n", refSlot(ref.Index))
 					location = "(%rdx)"
 				}
 				if v.Op == LoadCell {
@@ -504,7 +516,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 						outgoing(sliceLen(int64(id)), false)
 					} else if ref, ok := call.Refs[i]; ok {
 						if ref.Incoming {
-							outgoing(slot(ref.Index), false)
+							outgoing(refSlot(ref.Index), false)
 						} else {
 							outgoing(cell(ref.Index), true)
 						}
