@@ -62,8 +62,8 @@ func TestLinuxNumericProgram(t *testing.T) {
 		}
 	}
 	out.Reset()
-	if err := runTargetProfile(fe, sema, "", "../../examples/import_slice_borrow/main.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
-		t.Fatal("unsupported borrowed Linux slices must not emit")
+	if err := runTargetProfile(fe, sema, "edge_lane", "../../examples/import_slice_borrow/helpers.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
+		t.Fatal("exported Linux entry with a borrowed slice must not emit")
 	}
 	checkStandalone(t, "linux_numeric_program.aev", "55 10\n")
 }
@@ -490,5 +490,27 @@ func TestLinuxOwnedNarrowSlices(t *testing.T) {
 		if !strings.Contains(out.String(), instruction) {
 			t.Fatalf("missing %q", instruction)
 		}
+	}
+}
+
+func TestLinuxBorrowedSliceCalls(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	for _, source := range []string{"import_slice_borrow/main.aev", "linux_borrowed_slice_bounds.aev"} {
+		t.Run(source, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+				"", filepath.Join("../../examples", source), "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, instruction := range []string{"(%rsp), %r9", "movq %rax, 8(%rsp)", "call .Lforge_linux_func_"} {
+				if !strings.Contains(out.String(), instruction) {
+					t.Fatalf("missing %q", instruction)
+				}
+			}
+		})
 	}
 }

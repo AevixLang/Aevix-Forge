@@ -29,6 +29,12 @@ CASES = {
     "flat_struct_bool": [ok(b"true 3 false 7\nfalse 7 true 3\ntrue false 7 3\n")],
     "flat_struct_copy": [ok(b"7 3\n3 7 7 7\n3 7\n")],
     "flat_struct_narrow": [ok(b"-1 4294967295 20\n-2 0 -2\n")],
+    "import_slice_borrow": [ok(b"41 41 41\n0 41 0\n47\n-7 4294967295 -7 4294967295\n")],
+    "linux_borrowed_slice_bounds": [
+        ok(b"before\n44 39\n", "0"),
+        out_of_bounds(EARLY, 2, 2, "1"),
+        out_of_bounds(EARLY, -1, 2, "2"),
+    ],
     "narrow_slices": [ok(b"2 2 -1 4294967295\n-2 0 -2\n")],
     "linux_local_narrow_slices": [
         ok(b"before\n2 0 0\n-2147483648 4294967295 7 -2\n", "0"),
@@ -52,7 +58,12 @@ def check(forge, reference, work):
         project = work / fixture
         project.mkdir()
         source = project / "main.aev"
-        shutil.copyfile(ROOT / "examples" / (fixture + ".aev"), source)
+        sample = ROOT / "examples" / fixture
+        if sample.is_dir():
+            for module in sorted(sample.glob("*.aev")):
+                shutil.copyfile(module, project / module.name)
+        else:
+            shutil.copyfile(sample.with_suffix(".aev"), source)
         (project / "aevix.toml").write_text(
             'name = "aggregate-check"\nversion = "0.1.0"\nentry = "main.aev"\n',
             encoding="ascii",

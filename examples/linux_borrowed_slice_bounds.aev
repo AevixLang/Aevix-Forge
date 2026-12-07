@@ -1,0 +1,18 @@
+func splitLane(a: i64, b: i64, c: i64, d: i64, e: i64, data: i64[], at: i32): i64 {
+    let v: i64 = 39;
+    data[at] = v;
+    return a + b + c + d + e + data[at];
+}
+let mode: i32 = to_int(arg(0));
+let upper: i32 = 1;
+let negative: i32 = 2;
+let high: i32 = 2;
+let low: i32 = -1;
+let at: i32 = 1;
+let one: i64 = 1;
+let data = new i64[2];
+if (mode == upper) { at = high; }
+if (mode == negative) { at = low; }
+print "before";
+let result: i64 = splitLane(one, one, one, one, one, data, at);
+print result, data[1];

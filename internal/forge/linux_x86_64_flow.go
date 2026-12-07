@@ -15,7 +15,7 @@ func EmitLinuxX8664Flow(w io.Writer, f Flow) error {
 }
 
 // EmitLinuxX8664Module emits checked scalar System V functions or numeric
-// programs and selected runtime calls; aggregate storage is still unsupported.
+// programs with selected runtime calls and verified local aggregate storage.
 func EmitLinuxX8664Module(w io.Writer, m Module) error {
 	if err := m.Verify(); err != nil {
 		return err
@@ -74,7 +74,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 	if f.Void || f.RefMask|f.F32Args|f.F64Args != 0 || f.FloatResult != 0 ||
 		(!program && (f.I32Args|f.U32Args|f.U64Args != 0 || f.I32Result || f.U32Result || f.U64Result)) ||
 		f.F32Cells|f.F64Cells != 0 || (!program && (len(f.Arrays) != 0 || f.Epochs != 0 || f.Slices != 0)) || !textOK ||
-		(!program && len(f.TextParams) != 0) || len(f.SliceParams) != 0 {
+		(!program && len(f.TextParams) != 0) || ((!program || entry) && len(f.SliceParams) != 0) {
 		return fmt.Errorf("Linux x86-64 flow currently only supports scalar words and local word cells")
 	}
 	for _, b := range f.Blocks {
@@ -218,6 +218,12 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		if x, ok := f.TextParams[i]; ok {
 			incoming(lane, cell(x), LoadCell)
 			incoming(lane+1, textLen(x), LoadCell)
+			lane += 2
+			continue
+		}
+		if id, ok := f.SliceParams[i]; ok {
+			incoming(lane, slicePtr(int64(id)), LoadCell)
+			incoming(lane+1, sliceLen(int64(id)), LoadCell)
 			lane += 2
 			continue
 		}
@@ -481,6 +487,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 					if x, ok := call.Texts[i]; ok {
 						outgoing(cell(x))
 						outgoing(textLen(x))
+					} else if id, ok := call.Slices[i]; ok {
+						outgoing(slicePtr(int64(id)))
+						outgoing(sliceLen(int64(id)))
 					} else {
 						outgoing(slot(arg))
 					}
