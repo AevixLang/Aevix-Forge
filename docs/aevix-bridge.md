@@ -87,6 +87,13 @@ Forge preserves the unsigned result. Private by-value
 u32 parameters and results use zero-extended word boundaries. Exported
 u32 signatures and `ref u32` are not supported.
 
+Explicit `u64` locals support the entire unsigned literal range, assignment,
+wrapping addition/subtraction/multiplication, checked division, unsigned
+comparisons and decimal printing. Compound assignments support the same
+arithmetic. Values must not mix with signed or narrower types. Remainder
+(the reference backend rejects assignment of a `u64` remainder), casts,
+arrays, arguments, returns and references are outside this subset.
+
 Explicit fixed `i64[N]` local arrays support full literals, signed i32
 or default integer indexes, element reads and assignments `=`, `+=`,
 `-=`, `*=`, and checked `/=`.

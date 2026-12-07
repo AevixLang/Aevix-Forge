@@ -1,0 +1,22 @@
+let max: u64 = 18446744073709551615;
+let zero: u64 = 0;
+let one: u64 = 1;
+let two: u64 = 2;
+let high: u64 = 9223372036854775808;
+let wrap: u64 = max + one;
+let difference: u64 = zero - one;
+let product: u64 = high * two;
+print max, high, wrap, difference, product;
+print high > one, one < high, zero <= max, max >= high, max != high, max == difference;
+let quotient: u64 = max / two;
+print quotient;
+let changed: u64 = max;
+changed += one;
+changed -= one;
+changed *= two;
+changed /= high;
+changed = changed + two;
+if (max > high) {
+    let marker: i64 = 17;
+    print marker, changed;
+}

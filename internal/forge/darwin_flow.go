@@ -43,7 +43,7 @@ func emitDarwinModule(w io.Writer, m Module) error {
 		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_array_oob:\n.asciz \"array index %d out of bounds (size %d)\\n\"\n")
 	}
 	if m.Program {
-		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_print_i64:\n.asciz \"%lld\"\nLforge_print_str:\n.asciz \"%s\"\nLforge_print_span:\n.asciz \"%.*s\"\n")
+		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_print_i64:\n.asciz \"%lld\"\nLforge_print_u64:\n.asciz \"%llu\"\nLforge_print_str:\n.asciz \"%s\"\nLforge_print_span:\n.asciz \"%.*s\"\n")
 		out.WriteString("Lforge_print_f64:\n.asciz \"%f\"\n")
 		text := m.Functions[m.Entry].Texts
 		out.WriteString(".section __TEXT,__const\n")
@@ -120,7 +120,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -606,10 +606,14 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					}
 				}
 				continue
-			case PrintWord:
+			case PrintWord, PrintU64:
 				// Darwin places the unnamed printf argument in the stack argument area.
 				load(9, v.A)
-				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, Lforge_print_i64@PAGE\n\tadd x0, x0, Lforge_print_i64@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
+				label := "Lforge_print_i64"
+				if v.Op == PrintU64 {
+					label = "Lforge_print_u64"
+				}
+				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, %s@PAGE\n\tadd x0, x0, %s@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n", label, label)
 				continue
 			case EpochBegin:
 				if needsRuntimeEpoch {
@@ -780,6 +784,15 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 						op = "mul"
 					}
 					put("\t%s x%d, x%d, x%d\n", op, dest, a, b)
+				case UDiv64:
+					read(9, v.A)
+					read(10, v.B)
+					divisor := literals[v.B]
+					if !divisor.known || divisor.value == 0 {
+						label := fmt.Sprintf("Lforge_arith_%d_%d_%d_ok", index, i, j)
+						put("\tcbnz x10, %s\n\tmov w0, #0\n\tbl ___aevix_invalid_integer_arithmetic\n\tbrk #0\n%s:\n", label, label)
+					}
+					put("\tudiv x%d, x9, x10\n", dest)
 				case UDiv32, URem32:
 					read(9, v.A)
 					read(10, v.B)

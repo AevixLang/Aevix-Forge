@@ -157,6 +157,7 @@ type cleanupFrame struct {
 
 type aevLower struct {
 	u32Cells      uint64
+	u64Cells      uint64
 	arrayCells    map[int]int // lexical cell ID to array ID; never used as scalar storage
 	arrayWords    int
 	sliceCells    map[int]int
@@ -472,7 +473,10 @@ func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
 	integerExpr := l.expr
 	i32 := l.isI32Expr(c, n.Left, 0) && l.isI32Expr(c, n.Right, 0)
 	u32 := l.isU32Expr(c, n.Left, 0) && l.isU32Expr(c, n.Right, 0)
-	if i32 {
+	u64 := l.isU64Expr(c, n.Left, 0) && l.isU64Expr(c, n.Right, 0)
+	if u64 {
+		integerExpr = l.exprU64
+	} else if i32 {
 		integerExpr = l.exprI32
 	} else if u32 {
 		integerExpr = l.exprU32
@@ -488,7 +492,7 @@ func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
 	op, invert := Slt, false
 	if i32 {
 		op = Slt32
-	} else if u32 {
+	} else if u32 || u64 {
 		op = Ult
 	}
 	switch n.Op {
@@ -633,7 +637,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					}
 				}
 				var err error
-				if l.program || l.floatExprWidth(c, &s.Args[i], 0) != 0 {
+				if l.program || l.floatExprWidth(c, &s.Args[i], 0) != 0 || l.isU64Expr(c, &s.Args[i], 0) {
 					c, err = l.printValue(c, &s.Args[i])
 				} else {
 					// Internal procedures can print words, but do not own a text table.
@@ -789,6 +793,22 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				c.cells[name] = CellRef{Index: slot}
 				continue
 			}
+			if s.VarType == "u64" {
+				if name == "" || shadow || cellShadow || l.flow.Cells >= 64 {
+					return nil, fmt.Errorf("unsupported u64 local declaration")
+				}
+				ref := CellRef{Index: l.flow.Cells}
+				l.flow.Cells++
+				l.u64Cells |= uint64(1) << ref.Index
+				if err := l.storeU64(c, ref, "=", s.Value); err != nil {
+					return nil, err
+				}
+				if c.cells == nil {
+					c.cells = make(map[string]CellRef)
+				}
+				c.cells[name] = ref
+				continue
+			}
 			if s.VarType == "i32" || s.VarType == "u32" {
 				if name == "" || shadow || cellShadow || l.flow.Cells >= 64 {
 					return nil, fmt.Errorf("unsupported 32-bit local declaration")
@@ -914,6 +934,12 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					return nil, fmt.Errorf("unsupported string assignment operator")
 				}
 				if err := l.assignText(c, ref.Index, s.Value); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			if addressable && l.isU64(ref) {
+				if err := l.storeU64(c, ref, s.Op, s.Value); err != nil {
 					return nil, err
 				}
 				continue
@@ -1414,7 +1440,10 @@ func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
 	}
 	if !isBool {
 		integerExpr := l.expr
-		if l.isI32Expr(c, n, 0) {
+		printOp := PrintWord
+		if l.isU64Expr(c, n, 0) {
+			integerExpr, printOp = l.exprU64, PrintU64
+		} else if l.isI32Expr(c, n, 0) {
 			integerExpr = l.exprI32
 		} else if l.isU32Expr(c, n, 0) {
 			integerExpr = l.exprU32
@@ -1423,7 +1452,7 @@ func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
 		if err != nil {
 			return nil, err
 		}
-		_, err = l.append(c, Inst{Op: PrintWord, A: v})
+		_, err = l.append(c, Inst{Op: printOp, A: v})
 		return c, err
 	}
 	yes, err := l.newBlock(c.names, c.cells, c.scopes, c.frames)
@@ -1479,7 +1508,7 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 			return 0, fmt.Errorf("invalid variable")
 		}
 		if ref, ok := c.cells[id]; ok {
-			if l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) || l.enumType(ref) != "" || l.floatCellWidth(ref) != 0 {
+			if l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isU64(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) || l.enumType(ref) != "" || l.floatCellWidth(ref) != 0 {
 				return 0, fmt.Errorf("non-integer variable is not an i64 expression")
 			}
 			return l.memory(c, LoadCell, ref, 0)
@@ -1571,7 +1600,7 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 				return 0, fmt.Errorf("ref argument requires an addressable i64 variable")
 			}
 			ref, ok := c.cells[name]
-			if !ok || l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) || l.enumType(ref) != "" || l.floatCellWidth(ref) != 0 {
+			if !ok || l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isU64(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) || l.enumType(ref) != "" || l.floatCellWidth(ref) != 0 {
 				return 0, fmt.Errorf("ref argument is not an addressable i64")
 			}
 			if refs == nil {
