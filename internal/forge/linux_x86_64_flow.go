@@ -81,6 +81,10 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 		for _, v := range b.Values {
 			switch v.Op {
 			case Const, Add, Sub, Mul, Eq, Ult, Slt, Slt32, SignI32, ZeroU32, Call, LoadCell, StoreCell:
+			case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32:
+				if !program {
+					return fmt.Errorf("checked Linux division requires a standalone program")
+				}
 			case ArgText:
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
@@ -230,6 +234,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tcmpq $2147483647, %%rax\n\tja %s_bad\n\tmovq %%rax, %d(%%rsp)\n\tjmp %s_done\n", label, textLen(v.A), label)
 				put("%s_bad:\n\tleaq .Lforge_linux_text_empty(%%rip), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq $0, %d(%%rsp)\n%s_done:\n", label, cell(v.A), textLen(v.A), label)
 				continue
+			case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32:
+				label := fmt.Sprintf(".Lforge_linux_div_%d_%d_%d", index, i, j)
+				emitLinuxCheckedDivision(out, v.Op, label, slot(v.A), slot(v.B))
 			case Slt32:
 				put("\tmovl %d(%%rsp), %%eax\n\tcmpl %d(%%rsp), %%eax\n\tsetl %%al\n\tmovzbq %%al, %%rax\n", slot(v.A), slot(v.B))
 			case SignI32:
@@ -364,4 +371,47 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		}
 	}
 	put(".size %s, .-%s\n", symbol, symbol)
+}
+
+// emitLinuxCheckedDivision mirrors Aevix traps rather than leaking SIGFPE.
+// The trap paths never divide and return Aevix's failure status and diagnostic.
+func emitLinuxCheckedDivision(out *strings.Builder, op Op, label string, lhs, rhs int) {
+	narrow := op == SDiv32 || op == SRem32 || op == UDiv32 || op == URem32
+	signed := op == SDiv || op == SRem || op == SDiv32 || op == SRem32
+	remainder := op == SRem || op == SRem32 || op == URem32
+
+	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
+	w, lo, divisor, hi := "q", "%rax", "%rcx", "%rdx"
+	if narrow {
+		w, lo, divisor, hi = "l", "%eax", "%ecx", "%edx"
+	}
+	put("\tmov%s %d(%%rsp), %s\n\tmov%s %d(%%rsp), %s\n", w, lhs, lo, w, rhs, divisor)
+	put("\ttest%s %s, %s\n\tjne %s_nonzero\n", w, divisor, divisor, label)
+	put("\txorl %%edi, %%edi\n\tcall %s@PLT\n\tud2\n%s_nonzero:\n", linuxRuntimeName(op), label)
+	if signed {
+		put("\tcmp%s $-1, %s\n\tjne %s_safe\n", w, divisor, label)
+		if narrow {
+			put("\tcmpl $-2147483648, %%eax\n")
+		} else {
+			put("\tmovabsq $-9223372036854775808, %%rdx\n\tcmpq %%rdx, %%rax\n")
+		}
+		put("\tjne %s_safe\n\tmovl $1, %%edi\n\tcall %s@PLT\n\tud2\n%s_safe:\n", label, linuxRuntimeName(op), label)
+		if narrow {
+			put("\tcltd\n")
+		} else {
+			put("\tcqto\n")
+		}
+		put("\tidiv%s %s\n", w, divisor)
+	} else {
+		put("\txorl %%edx, %%edx\n\tdiv%s %s\n", w, divisor)
+	}
+	if narrow && signed {
+		result := lo
+		if remainder {
+			result = hi
+		}
+		put("\tmovslq %s, %%rax\n", result)
+	} else if remainder {
+		put("\tmov%s %s, %s\n", w, hi, lo)
+	}
 }

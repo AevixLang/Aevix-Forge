@@ -12,6 +12,8 @@ func linuxRuntimeName(op Op) string {
 		return "__aevix_file_next"
 	case StderrLine:
 		return "__aevix_stderr_line"
+	case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32:
+		return "__aevix_invalid_integer_arithmetic"
 	case EpochBegin:
 		return "__aevix_epoch_begin"
 	case EpochEnd:

@@ -306,3 +306,25 @@ func TestLinuxAtomicReportBridge(t *testing.T) {
 		t.Fatal("expected runtime-backed atomic output")
 	}
 }
+
+func TestLinuxCheckedDivisionBridge(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	var plan linuxLinkPlan
+	if err := runTargetWithLinkPlan(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/linux_checked_division.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil, &plan); err != nil {
+		t.Fatal(err)
+	}
+	if !plan.requireRuntime {
+		t.Fatal("checked division must link the trap runtime")
+	}
+	for _, instruction := range []string{"\tidivl ", "\tidivq ", "\tdivl ", "\tdivq ", "\tcall __aevix_invalid_integer_arithmetic@PLT\n"} {
+		if !strings.Contains(out.String(), instruction) {
+			t.Fatalf("missing %q", instruction)
+		}
+	}
+}
