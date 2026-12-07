@@ -5,6 +5,24 @@ import (
 	"testing"
 )
 
+func TestFloatConversionsAreTyped(t *testing.T) {
+	f := Flow{Blocks: []Block{{Values: []Inst{
+		{Op: Const, Imm: 123}, {Op: SignedToF32, A: 0},
+		{Op: WidenF32, A: 1}, {Op: NarrowF64, A: 2},
+	}, End: Term{Op: Ret, Value: 0}}}}
+	if err := f.Verify(); err != nil {
+		t.Fatal(err)
+	}
+	for i, op := range []Inst{{Op: WidenF32, A: 0}, {Op: NarrowF64, A: 1}, {Op: UnsignedToF64, A: 2}} {
+		old := f.Blocks[0].Values[i+1]
+		f.Blocks[0].Values[i+1] = op
+		if err := f.Verify(); err == nil || !strings.Contains(err.Error(), "invalid conversion to floating value") {
+			t.Fatalf("conversion accepted mismatched operand: %v", err)
+		}
+		f.Blocks[0].Values[i+1] = old
+	}
+}
+
 func TestFloatingWidthsDoNotMix(t *testing.T) {
 	f := Flow{Cells: 2, F32Cells: 1, F64Cells: 2, Blocks: []Block{{Values: []Inst{
 		{Op: F32Const, Imm: 0x3f800000}, {Op: StoreF32, A: 0, B: 0},

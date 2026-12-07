@@ -1,0 +1,13 @@
+let signed: i32 = 16777217;
+let unsigned: u32 = 4294967295;
+let f: f32 = to_f32(signed);
+let w: f64 = to_f64(f);
+let exact: f64 = to_f64(unsigned);
+let rounded: f32 = to_f32(unsigned);
+let zero: i64 = 0;
+let seven: i64 = 7;
+let negative: i64 = zero - seven;
+let large: f64 = 16777217.0;
+let minus_zero: f64 = -0.0;
+print f, w, exact, rounded;
+print to_f32(negative), to_f64(negative), to_f32(large), to_f64(signed), to_f64(to_f32(minus_zero));

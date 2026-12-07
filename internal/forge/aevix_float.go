@@ -17,6 +17,9 @@ func aevFloatWidth(typ string) int {
 }
 
 func (l *aevLower) floatCallWidth(n *aevNode) int {
+	if width := floatConversionWidth(n); width != 0 {
+		return width
+	}
 	if id, ok := l.symbols[n.Callee]; ok {
 		return aevFloatWidth(l.decls[id].ReturnType)
 	}
@@ -85,6 +88,12 @@ func (l *aevLower) exprFloat(c *aevCursor, n *aevNode, depth, width int) (int, e
 	}
 	switch n.Type {
 	case "Call":
+		if wanted := floatConversionWidth(n); wanted != 0 {
+			if wanted != width {
+				return 0, fmt.Errorf("floating conversion result requires matching width")
+			}
+			return l.toFloat(c, &n.Args[0], depth+1, width)
+		}
 		if l.floatCallWidth(n) == width {
 			return l.lowerCall(c, n, depth, true)
 		}

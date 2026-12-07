@@ -415,6 +415,31 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					put("\tstr d0, [sp, #%d]\n", 8*(b.Params+j))
 				}
 				continue
+			case WidenF32, NarrowF64:
+				if op == WidenF32 {
+					put("\tldr s0, [sp, #%d]\n\tfcvt d0, s0\n\tstr d0, [sp, #%d]\n", 8*v.A, 8*(b.Params+j))
+				} else {
+					put("\tldr d0, [sp, #%d]\n\tfcvt s0, d0\n\tfmov w9, s0\n", 8*v.A)
+					store(9, b.Params+j)
+				}
+				continue
+			case SignedToF32, SignedToF64, UnsignedToF32, UnsignedToF64:
+				load(9, v.A)
+				mnemonic, prefix := "scvtf", "d"
+				if op == UnsignedToF32 || op == UnsignedToF64 {
+					mnemonic = "ucvtf"
+				}
+				if op == SignedToF32 || op == UnsignedToF32 {
+					prefix = "s"
+				}
+				put("\t%s %s0, x9\n", mnemonic, prefix)
+				if prefix == "s" {
+					put("\tfmov w9, s0\n")
+					store(9, b.Params+j)
+				} else {
+					put("\tstr d0, [sp, #%d]\n", 8*(b.Params+j))
+				}
+				continue
 			case PrintF64:
 				if narrow {
 					put("\tldr s0, [sp, #%d]\n\tfcvt d0, s0\n\tfmov x9, d0\n", 8*v.A)

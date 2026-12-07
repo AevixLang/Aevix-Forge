@@ -66,6 +66,12 @@ const (
 	NegF32
 	CmpF32
 	PrintF32
+	WidenF32
+	NarrowF64
+	SignedToF32
+	SignedToF64
+	UnsignedToF32
+	UnsignedToF64
 )
 
 func fpWidthOp(op Op) (Op, bool) {
@@ -290,6 +296,17 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				kinds[here] = fpKind
 				if op == PrintF64 {
 					kinds[here] = unavailable
+				}
+			case WidenF32, NarrowF64, SignedToF32, SignedToF64, UnsignedToF32, UnsignedToF64:
+				if v.B != 0 || v.Imm != 0 ||
+					(op == WidenF32 && !isFP(v.A, here, floating32)) ||
+					(op == NarrowF64 && !isFP(v.A, here, floating64)) ||
+					(op != WidenF32 && op != NarrowF64 && !isWord(v.A, here)) {
+					return fmt.Errorf("invalid conversion to floating value")
+				}
+				kinds[here] = floating64
+				if op == NarrowF64 || op == SignedToF32 || op == UnsignedToF32 {
+					kinds[here] = floating32
 				}
 			case AllocSlice:
 				if !validSlice(v.Imm) || !isWord(v.A, here) || v.B != 0 {

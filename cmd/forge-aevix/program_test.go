@@ -16,6 +16,9 @@ func TestStandaloneScalarProgram(t *testing.T) {
 	t.Run("f32-hot-loop", func(t *testing.T) {
 		checkStandalone(t, "f32_hot_loop.aev", "3.000000 4.500000\n")
 	})
+	t.Run("float-conversions", func(t *testing.T) {
+		checkStandalone(t, "float_conversions.aev", "16777216.000000 16777216.000000 4294967295.000000 4294967296.000000\n-7.000000 -7.000000 16777216.000000 16777217.000000 -0.000000\n")
+	})
 	t.Run("local-f32", func(t *testing.T) {
 		checkStandalone(t, "local_f32.aev", "16777216.000000 16777216.000000 true false inf\n0.000000\n")
 	})
