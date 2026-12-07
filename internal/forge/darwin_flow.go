@@ -210,6 +210,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	}
 	for i, b := range f.Blocks {
 		literals := flowBlockLiterals(b, i == 0, literalCells)
+		// Capabilities have no non-array uses. For a known-safe index the
+		// matching accesses can use a direct frame offset instead.
+		staticIndexes := [256]int{}
 		temps := darwinBlockTemps(b, f.Void)
 		i32Positives := flowI32PositiveLoads(b, i32PositiveEntries[i])
 		read := func(reg, v int) {
@@ -241,9 +244,13 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		for j, v := range b.Values {
 			switch v.Op {
 			case CheckIndex:
+				length := f.Arrays[v.Imm]
+				if lit := literals[v.A]; lit.known && uint32(lit.value) < uint32(length) {
+					staticIndexes[b.Params+j] = int(uint32(lit.value)) + 1
+					continue
+				}
 				read(9, v.A)
 				// Signed i32 negatives compare above any valid size when unsigned.
-				length := f.Arrays[v.Imm]
 				label := fmt.Sprintf("Lforge_array_%d_%d_%d_ok", index, i, j)
 				put("\tcmp w9, #%d\n\tb.lo %s\n", length, label)
 				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tmov x10, #%d\n\tstr x10, [sp, #8]\n", length)
@@ -252,6 +259,17 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				write(9, b.Params+j)
 				continue
 			case LoadElement, StoreElement:
+				if offset := staticIndexes[v.A]; offset != 0 {
+					slot := arraySlots[v.Imm] + offset - 1
+					if v.Op == LoadElement {
+						load(11, slot)
+						write(11, b.Params+j)
+					} else {
+						read(11, v.B)
+						store(11, slot)
+					}
+					continue
+				}
 				read(9, v.A)
 				put("\tadd x10, sp, #%d\n", 8*arraySlots[v.Imm])
 				if v.Op == LoadElement {
