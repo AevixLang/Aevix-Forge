@@ -370,7 +370,8 @@ func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
 		return v, n.Op == "!=", err
 	}
 	integerExpr := l.expr
-	if l.isI32Expr(c, n.Left, 0) && l.isI32Expr(c, n.Right, 0) {
+	i32 := l.isI32Expr(c, n.Left, 0) && l.isI32Expr(c, n.Right, 0)
+	if i32 {
 		integerExpr = l.exprI32
 	}
 	a, err := integerExpr(c, n.Left, 0)
@@ -382,6 +383,9 @@ func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
 		return 0, false, err
 	}
 	op, invert := Slt, false
+	if i32 {
+		op = Slt32
+	}
 	switch n.Op {
 	case "<":
 	case ">":

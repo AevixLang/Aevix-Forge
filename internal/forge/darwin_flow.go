@@ -123,6 +123,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	frameSlots += f.Epochs
 	cellRegs, savedRegs := darwinCellRegisters(f)
 	literalCells := flowLiteralCells(f)
+	i32PositiveEntries := flowI32PositiveEntries(f, literalCells)
 	loopMultiplier, hoistReciprocal := flowLoopReciprocal(f, literalCells)
 	reciprocalReg := 0
 	if hoistReciprocal && savedRegs < 10 {
@@ -194,6 +195,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	for i, b := range f.Blocks {
 		literals := flowBlockLiterals(b, i == 0, literalCells)
 		temps := darwinBlockTemps(b, f.Void)
+		i32Positives := flowI32PositiveLoads(b, i32PositiveEntries[i])
 		read := func(reg, v int) {
 			if source := temps[v]; source != 0 {
 				if source != reg {
@@ -378,8 +380,12 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				case SDiv32, SRem32:
 					read(9, v.A)
 					read(10, v.B)
-					label := fmt.Sprintf("Lforge_arith_%d_%d_%d", index, i, j)
-					emitDarwinDivGuard(out, label, true)
+					literal := literals[v.B]
+					divisor := int32(literal.value)
+					if !i32Positives[v.B] && (!literal.known || divisor == 0 || divisor == -1) {
+						label := fmt.Sprintf("Lforge_arith_%d_%d_%d", index, i, j)
+						emitDarwinDivGuard(out, label, true)
+					}
 					if v.Op == SDiv32 {
 						put("\tsdiv w11, w9, w10\n")
 					} else {
@@ -419,15 +425,20 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					} else {
 						put("\tsdiv x11, x9, x10\n\tmsub x9, x11, x10, x9\n")
 					}
-				case Eq, Ult, Slt:
+				case Eq, Ult, Slt, Slt32:
 					cond := "eq"
 					if v.Op == Ult {
 						cond = "lo"
-					} else if v.Op == Slt {
+					} else if v.Op == Slt || v.Op == Slt32 {
 						cond = "lt"
 					}
 					a, b := operand(9, v.A), operand(10, v.B)
-					put("\tcmp x%d, x%d\n\tcset x%d, %s\n", a, b, dest, cond)
+					if v.Op == Slt32 {
+						put("\tcmp w%d, w%d\n", a, b)
+					} else {
+						put("\tcmp x%d, x%d\n", a, b)
+					}
+					put("\tcset x%d, %s\n", dest, cond)
 				}
 			}
 			write(dest, b.Params+j)
