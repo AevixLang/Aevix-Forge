@@ -96,6 +96,7 @@ diagnostic and exit status. Whole-array initialization and assignment
 copy by value between equally sized locals. Assigning a full array literal
 evaluates all elements before replacing the destination. Other element
 types, slices, nested arrays, parameters and references are not supported.
+For a named local fixed array, `len(a)` is a compile-time signed i32 value.
 
 ## Standalone scalar program
 

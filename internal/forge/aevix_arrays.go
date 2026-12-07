@@ -28,6 +28,23 @@ func (l *aevLower) isArray(ref CellRef) bool {
 	return !ref.Incoming && ok
 }
 
+// Only resolve a plain local name. Other len operands may have effects
+// or dynamically determined lengths and must not enter this constant path.
+func (l *aevLower) fixedArrayLength(c *aevCursor, n *aevNode) (int, bool) {
+	if n.Type != "Call" || n.Callee != "len" || len(n.Args) != 1 || len(n.RefArgs) != 0 || n.Args[0].Type != "Variable" {
+		return 0, false
+	}
+	var name string
+	if json.Unmarshal(n.Args[0].Value, &name) != nil {
+		return 0, false
+	}
+	ref, ok := c.cells[name]
+	if !ok || !l.isArray(ref) {
+		return 0, false
+	}
+	return l.flow.Arrays[l.arrayCells[ref.Index]], true
+}
+
 func (l *aevLower) declareArray(c *aevCursor, name string, n int, raw json.RawMessage) error {
 	if l.flow.Cells >= 64 || l.arrayWords+n > 64 {
 		return fmt.Errorf("too many array elements or local bindings")

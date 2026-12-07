@@ -21,7 +21,8 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 		ref, ok := c.cells[name]
 		return ok && l.isI32(ref)
 	case "Call":
-		return l.isI32Call(n) || (n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0)
+		_, arrayLength := l.fixedArrayLength(c, n)
+		return arrayLength || l.isI32Call(n) || (n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0)
 	case "Add", "Sub", "Mul", "Div", "Mod":
 		return l.isI32Expr(c, n.Left, depth+1) && l.isI32Expr(c, n.Right, depth+1)
 	}
@@ -49,6 +50,9 @@ func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	var value int
 	var err error
 	if n.Type == "Call" {
+		if length, ok := l.fixedArrayLength(c, n); ok {
+			return l.append(c, Inst{Op: Const, Imm: int64(length)})
+		}
 		if l.isI32Call(n) {
 			return l.lowerCall(c, n, depth, true)
 		}

@@ -1,0 +1,15 @@
+func identity(n: i32): i32 {
+    return n;
+}
+let a: i64[3] = [2, 3, 5];
+let b: i64[2] = [9, 8];
+let n: i32 = len(a);
+print n, identity(len(a)), to_i64(len(b)), len(a);
+let i: i32 = 0;
+let one: i32 = 1;
+let sum: i64 = 0;
+while (i < len(a)) {
+    sum = sum + a[i];
+    i += one;
+}
+print sum;
