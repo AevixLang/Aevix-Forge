@@ -23,19 +23,7 @@ func sliceAllocation(n aevNode) (*aevNode, string, bool) {
 	return v.Size, typ, true
 }
 
-func (l *aevLower) indexedSliceType(c *aevCursor, n *aevNode) string {
-	if n.Object == nil || n.Object.Type != "Variable" {
-		return ""
-	}
-	var name string
-	if json.Unmarshal(n.Object.Value, &name) != nil {
-		return ""
-	}
-	ref, ok := c.cells[name]
-	if !ok || !l.isSlice(ref) {
-		return ""
-	}
-	id := l.sliceCells[ref.Index]
+func (l *aevLower) sliceType(id int) string {
 	if l.flow.SliceUnsigned&(1<<id) != 0 {
 		return "u32"
 	}
@@ -45,17 +33,12 @@ func (l *aevLower) indexedSliceType(c *aevCursor, n *aevNode) string {
 	return "i64"
 }
 
-func (l *aevLower) isSlice(ref CellRef) bool {
-	_, ok := l.sliceCells[ref.Index]
-	return !ref.Incoming && ok
-}
-
-func (l *aevLower) sliceLengthOperand(c *aevCursor, n *aevNode) (int, bool) {
-	if n.Type != "Call" || n.Callee != "len" || len(n.Args) != 1 || len(n.RefArgs) != 0 || n.Args[0].Type != "Variable" {
+func (l *aevLower) localSlice(c *aevCursor, n *aevNode) (int, bool) {
+	if n == nil || n.Type != "Variable" {
 		return 0, false
 	}
 	var name string
-	if json.Unmarshal(n.Args[0].Value, &name) != nil {
+	if json.Unmarshal(n.Value, &name) != nil {
 		return 0, false
 	}
 	ref, ok := c.cells[name]
@@ -63,6 +46,41 @@ func (l *aevLower) sliceLengthOperand(c *aevCursor, n *aevNode) (int, bool) {
 		return 0, false
 	}
 	return l.sliceCells[ref.Index], true
+}
+
+func (l *aevLower) indexedSliceType(c *aevCursor, n *aevNode) string {
+	if id, ok := l.localSlice(c, n.Object); ok {
+		return l.sliceType(id)
+	}
+	return ""
+}
+
+func (l *aevLower) sliceAlias(c *aevCursor, n aevNode) (int, bool) {
+	var value aevNode
+	if json.Unmarshal(n.Value, &value) != nil {
+		return 0, false
+	}
+	id, ok := l.localSlice(c, &value)
+	if !ok {
+		return 0, false
+	}
+	declared := n.VarType
+	if declared == "int[]" {
+		declared = "i32[]"
+	}
+	return id, declared == "" || declared == l.sliceType(id)+"[]"
+}
+
+func (l *aevLower) isSlice(ref CellRef) bool {
+	_, ok := l.sliceCells[ref.Index]
+	return !ref.Incoming && ok
+}
+
+func (l *aevLower) sliceLengthOperand(c *aevCursor, n *aevNode) (int, bool) {
+	if n.Type != "Call" || n.Callee != "len" || len(n.Args) != 1 || len(n.RefArgs) != 0 {
+		return 0, false
+	}
+	return l.localSlice(c, &n.Args[0])
 }
 
 // Match the reference distinction between a directly invalid constant
@@ -141,6 +159,15 @@ func (l *aevLower) declareSlice(c *aevCursor, name, typ string, size *aevNode, d
 	}
 	if _, err := l.append(c, Inst{Op: AllocSlice, A: length, Imm: int64(id)}); err != nil {
 		return err
+	}
+	return l.bindLocalSlice(c, name, id)
+}
+
+// Binding a second name does not allocate or copy data. Both local names
+// identify the same immutable descriptor and have the same IR owner.
+func (l *aevLower) bindLocalSlice(c *aevCursor, name string, id int) error {
+	if l.flow.Cells >= 64 {
+		return fmt.Errorf("too many local slice bindings")
 	}
 	slot := l.flow.Cells
 	l.flow.Cells++

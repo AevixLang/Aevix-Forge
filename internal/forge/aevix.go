@@ -645,6 +645,15 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				c = next
 				continue
 			}
+			if id, ok := l.sliceAlias(c, s); ok {
+				if name == "" || shadow || cellShadow {
+					return nil, fmt.Errorf("unsupported slice alias declaration")
+				}
+				if err := l.bindLocalSlice(c, name, id); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if allocation, typ, ok := sliceAllocation(s); ok {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported slice local declaration")

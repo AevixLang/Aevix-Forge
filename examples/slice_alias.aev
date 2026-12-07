@@ -1,0 +1,15 @@
+let root = new i64[3];
+let copy = root;
+let val: i64 = 42;
+copy[1] = val;
+print len(copy), root[1];
+let max: u32 = 4294967295;
+epoch {
+    let scoped: i64[] = root;
+    scoped[2] = val;
+    let local = new u32[2];
+    let alias = local;
+    alias[1] = max;
+    print local[1];
+}
+print root[2];

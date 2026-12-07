@@ -108,8 +108,9 @@ cannot be reassigned or passed out. The verifier checks that allocation
 precedes every access. Root descriptors initialize once. An epoch-local
 descriptor initializes once per activation and is invalidated on rollback;
 a checked index cannot survive the descriptor's epoch. A root slice remains
-valid after rollback. Copying, passing out and aliasing slices are not
-supported.
+valid after rollback. A second local name (`let b = a`) shares the
+immutable descriptor and its mutable elements without copying. Rebinding,
+passing as an argument and returning a slice are not supported.
 
 
 Top-level flat structures with up to 16 `i64`, `i32`, `u32` or `bool` fields per
