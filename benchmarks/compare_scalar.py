@@ -14,6 +14,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+WORKLOADS = ("scalar_recurrence", "gcd_batch")
 
 def invoke(argv, cwd):
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -29,8 +30,8 @@ def invoke(argv, cwd):
 def measure(args, d):
     llvm_src = d / "llvm-src"
     llvm_src.mkdir()
-    shutil.copyfile(ROOT / "benchmarks/scalar_recurrence.aev", llvm_src / "main.aev")
-    (llvm_src / "aevix.toml").write_text('[package]\nname = "scalar_recurrence"\nversion = "0.1.0"\nentry = "main.aev"\n')
+    shutil.copyfile(ROOT / f"benchmarks/{args.workload}.aev", llvm_src / "main.aev")
+    (llvm_src / "aevix.toml").write_text(f'[package]\nname = "{args.workload}"\nversion = "0.1.0"\nentry = "main.aev"\n')
     cli = args.reference / "aevix"
     tools = args.reference / "backend/build"
     forge = d / "forge-aevix"
@@ -38,9 +39,9 @@ def measure(args, d):
     names = ("forge", "llvm", "c")
     commands = {
         "forge": ([forge, "-frontend", tools/"aevix-frontend", "-sema", tools/"aevix-sema",
-                   "-program", "-o", d/"forge", ROOT/"benchmarks/scalar_recurrence.aev"], d),
+                   "-program", "-o", d/"forge", ROOT/f"benchmarks/{args.workload}.aev"], d),
         "llvm": ([cli, "build", "--mode", "release", "-o", d/"llvm"], llvm_src),
-        "c": ([args.cc, "-O2", "-o", d/"c", ROOT/"benchmarks/scalar_recurrence.c"], d),
+        "c": ([args.cc, "-O2", "-o", d/"c", ROOT/f"benchmarks/{args.workload}.c"], d),
     }
     builds = {}
     for name in names:
@@ -72,7 +73,7 @@ def measure(args, d):
         commit,_,_=invoke(["git","-C",repo,"rev-parse","HEAD"],d)
         refs[key]=commit.decode().strip()
     return {
-        "platform":platform.platform(), "arch":platform.machine(),
+        "workload":args.workload, "platform":platform.platform(), "arch":platform.machine(),
         "cpu":host.decode().strip(), "refs":refs,
         "c_compiler":compiler.decode().splitlines()[0],
         "aevix_version":toolvers.decode().strip(),
@@ -82,12 +83,13 @@ def measure(args, d):
         "runtime":{name:{"median_wall_ms":statistics.median(s["wall_ms"] for s in trail),
                          "median_cpu_ms":statistics.median(s["cpu_ms"] for s in trail),
                          "samples":trail} for name,trail in samples.items()},
-        "limits":"One unaided scalar kernel, single build sample per tool. No inference of general parity."
+        "limits":"One workload per run; single build sample per tool. No inference of general parity."
     }
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, required=True, help="built Aevix reference worktree")
+    parser.add_argument("--workload", choices=WORKLOADS, default=WORKLOADS[0])
     parser.add_argument("--cc", default="clang", help="C compiler executable")
     parser.add_argument("--repeats", type=int, default=9)
     parser.add_argument("--temp-root", type=Path, help="optional directory for temporary builds")

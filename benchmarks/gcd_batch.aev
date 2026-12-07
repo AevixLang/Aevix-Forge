@@ -1,0 +1,25 @@
+// Deterministic bounded batch of Euclidean GCDs with varying divisors.
+func gcd(a: i32, b: i32, zero: i32): i32 {
+    while (b > zero) {
+        let r: i32 = a % b;
+        a = b;
+        b = r;
+    }
+    return a;
+}
+let zero: i32 = 0;
+let one: i32 = 1;
+let limit: i32 = 200000;
+let mul_a: i32 = 73;
+let mul_b: i32 = 31;
+let mod_a: i32 = 10007;
+let mod_b: i32 = 9973;
+let i: i32 = one;
+let total: i32 = zero;
+while (i <= limit) {
+    let a: i32 = ((i * mul_a) % mod_a) + one;
+    let b: i32 = ((i * mul_b) % mod_b) + one;
+    total += gcd(a, b, zero);
+    i += one;
+}
+print total;

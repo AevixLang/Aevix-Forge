@@ -34,3 +34,12 @@ separately, along with a single cold compile sample and executable sizes.
 Use `--cc` to compare another suitable host compiler. One scalar workload
 identifies opportunities; it cannot establish that Forge or Aevix generally
 beats LLVM or C.
+
+### Euclidean GCD batch
+
+Run the same comparison with `--workload gcd_batch`. Two hundred thousand
+deterministic pairs exercise signed i32 calls, a nested loop and varying
+divisors instead of primarily constant division. Both languages compute
+and print the same sum of Euclidean GCDs; the intermediate expressions
+fit i32. There is no input I/O in this kernel. Report across workloads
+rather than generalizing from the scalar recurrence.
