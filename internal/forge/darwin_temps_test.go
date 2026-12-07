@@ -54,3 +54,34 @@ func TestDarwinBlockTempsPressureAndABI(t *testing.T) {
 		t.Fatalf("allocated across print: %v", got[:9])
 	}
 }
+
+func TestDarwinSliceBlockTemps(t *testing.T) {
+	entry := Block{Params: 1, Values: []Inst{{Op: AllocSlice, A: 0}},
+		End: Term{Op: Jump, Yes: Edge{To: 1, Args: []int{0}}}}
+	b := Block{Params: 1, Values: []Inst{
+		{Op: Const},
+		{Op: CheckSliceIndex, A: 1},
+		{Op: LenSlice},
+		{Op: StoreSliceElement, A: 2, B: 3},
+		{Op: LoadSliceElement, A: 2},
+	}, End: Term{Op: Ret, Value: 5}}
+	regs := darwinBlockTemps(b, false)
+	for _, id := range []int{1, 2, 3, 5} {
+		if regs[id] == 0 {
+			t.Fatalf("slice value %d remained on stack: %v", id, regs[:6])
+		}
+	}
+	var out strings.Builder
+	if err := EmitDarwinARM64Flow(&out, Flow{Slices: 1, Blocks: []Block{entry, b}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"bl _memset", "mov x13, x9", "bl _exit", "str x11, [x10, x9, lsl #3]"} {
+		if !strings.Contains(out.String(), part) {
+			t.Fatalf("missing %q:\n%s", part, out.String())
+		}
+	}
+	b.Values = append(b.Values, Inst{Op: AllocSlice, A: 0})
+	if got := darwinBlockTemps(b, false); got != ([256]int{}) {
+		t.Fatalf("allocated across returning runtime allocation calls: %v", got[:7])
+	}
+}

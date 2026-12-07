@@ -11,10 +11,10 @@ func darwinBlockTemps(b Block, void bool) (regs [256]int) {
 	for j, v := range b.Values {
 		at := j + 1
 		switch v.Op {
-		case Const, LoadCell, CopyArray:
-		case StoreCell, SignI32, CheckI32, ZeroU32, CheckU32, CheckIndex, LoadElement:
+		case Const, LoadCell, CopyArray, LenSlice:
+		case StoreCell, SignI32, CheckI32, ZeroU32, CheckU32, CheckIndex, LoadElement, CheckSliceIndex, LoadSliceElement:
 			last[v.A] = at
-		case StoreElement, Add, Sub, Mul, Eq, Ult, Slt, SDiv, SRem, SDiv32, SRem32, UDiv32, URem32, Slt32:
+		case StoreElement, StoreSliceElement, Add, Sub, Mul, Eq, Ult, Slt, SDiv, SRem, SDiv32, SRem32, UDiv32, URem32, Slt32:
 			last[v.A], last[v.B] = at, at
 		default:
 			return regs
