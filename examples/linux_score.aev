@@ -1,0 +1,15 @@
+func score(a: i64, b: i64, count: i64) : i64 {
+    let zero: i64 = 0;
+    let one: i64 = 1;
+    let weight: i64 = 131;
+    while (count > zero) {
+        let next: i64 = a + b;
+        a = b;
+        b = next;
+        count -= one;
+    }
+    if (a < b) {
+        return a * weight + b;
+    }
+    return b - a;
+}

@@ -22,10 +22,19 @@ func main() {
 	program := flag.Bool("program", false, "emit a standalone program entry instead of an exported function")
 	disable := flag.String("no-opt", "", "experiment only: comma-separated cell-regs,word-temps")
 	out := flag.String("o", "", "link executable to this path (requires -program)")
+	target := flag.String("target", "darwin-arm64", "target: darwin-arm64 or single scalar linux-x86_64 function")
 	profile := flag.Bool("timings", false, "report compiler phase wall times as JSON on stderr")
 	flag.Parse()
 	if flag.NArg() != 1 || !filepath.IsAbs(*fe) || !filepath.IsAbs(*sema) || (*program == (*fn != "")) || (*out != "" && !*program) {
-		fmt.Fprintln(os.Stderr, "usage: forge-aevix -frontend /path -sema /path (-function name | -program [-o executable]) input.aev")
+		fmt.Fprintln(os.Stderr, "usage: forge-aevix [-target target] -frontend /path -sema /path (-function name | -program [-o executable]) input.aev")
+		os.Exit(2)
+	}
+	if *target != "darwin-arm64" && *target != "linux-x86_64" {
+		fmt.Fprintf(os.Stderr, "forge-aevix: unknown target %q\n", *target)
+		os.Exit(2)
+	}
+	if *target == "linux-x86_64" && (*program || *disable != "") {
+		fmt.Fprintln(os.Stderr, "forge-aevix: linux-x86_64 supports -function only, without Darwin optimization switches")
 		os.Exit(2)
 	}
 	opts, err := parseDisabledOptimizations(*disable)
@@ -41,7 +50,7 @@ func main() {
 	if *out != "" {
 		err = buildExecutableProfile(*fe, *sema, flag.Arg(0), *out, opts, timings)
 	} else {
-		err = runProfile(*fe, *sema, *fn, flag.Arg(0), os.Stdout, opts, timings)
+		err = runTargetProfile(*fe, *sema, *fn, flag.Arg(0), *target, os.Stdout, opts, timings)
 	}
 	done()
 	if timings != nil {
@@ -93,6 +102,17 @@ func runWithOptions(fe, sema, fn, source string, out io.Writer, opts forge.Darwi
 }
 
 func runProfile(fe, sema, fn, source string, out io.Writer, opts forge.DarwinOptions, timings compileTimings) error {
+	return runTargetProfile(fe, sema, fn, source, "darwin-arm64", out, opts, timings)
+}
+
+func runTargetProfile(fe, sema, fn, source, target string, out io.Writer, opts forge.DarwinOptions, timings compileTimings) error {
+	if target != "darwin-arm64" && target != "linux-x86_64" {
+		return fmt.Errorf("unknown target %q", target)
+	}
+	if target == "linux-x86_64" && (fn == "" || opts != (forge.DarwinOptions{})) {
+		return fmt.Errorf("linux-x86_64 requires one scalar function without Darwin optimization switches")
+	}
+
 	dir, err := os.MkdirTemp("", "forge-aevix-")
 	if err != nil {
 		return err
@@ -145,5 +165,11 @@ func runProfile(fe, sema, fn, source string, out io.Writer, opts forge.DarwinOpt
 	}
 	done = timings.track("emit_assembly")
 	defer done()
+	if target == "linux-x86_64" {
+		if len(flow.Functions) != 1 || flow.Program {
+			return fmt.Errorf("linux-x86_64 currently supports a single scalar function without private calls")
+		}
+		return forge.EmitLinuxX8664Flow(out, flow.Functions[flow.Entry])
+	}
 	return forge.EmitDarwinARM64ModuleWithOptions(out, flow, opts)
 }

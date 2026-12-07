@@ -1,0 +1,33 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"aevixforge/internal/forge"
+)
+
+func TestLinuxScalarSourceBridge(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	tools := filepath.Join(root, "backend", "build")
+	fe, sema := filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema")
+	source := "../../examples/linux_score.aev"
+	var out bytes.Buffer
+	if err := runTargetProfile(fe, sema, "score", source, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), ".type aevix_forge_entry,@function") ||
+		!strings.Contains(out.String(), "jmp .Lforge_linux_block_") {
+		t.Fatal("expected ELF scalar control flow")
+	}
+	out.Reset()
+	if err := runTargetProfile(fe, sema, "", source, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
+		t.Fatal("unsupported Linux whole programmer entry must not emit")
+	}
+}
