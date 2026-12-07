@@ -158,6 +158,19 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			scratchWords += words
 		}
 	}
+	// The lifetime verifier still sees every epoch marker. Runtime marks
+	// are unnecessary only when this function has no instruction that
+	// could allocate in the arena, including through another function.
+	needsRuntimeEpoch := false
+	if f.Epochs != 0 {
+		for _, b := range f.Blocks {
+			for _, v := range b.Values {
+				if v.Op == Call || v.Op == ConcatText || (v.Op == AllocSlice && sliceScratch[v.Imm] == 0) {
+					needsRuntimeEpoch = true
+				}
+			}
+		}
+	}
 	cellRegs, savedRegs := darwinCellRegisters(f)
 	literalCells := flowLiteralCells(f)
 	i32PositiveEntries := flowI32PositiveEntries(f, literalCells)
@@ -420,8 +433,10 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, Lforge_print_i64@PAGE\n\tadd x0, x0, Lforge_print_i64@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
 				continue
 			case EpochBegin:
-				put("\tbl ___aevix_epoch_begin\n")
-				store(0, epochBase+int(v.Imm)-1)
+				if needsRuntimeEpoch {
+					put("\tbl ___aevix_epoch_begin\n")
+					store(0, epochBase+int(v.Imm)-1)
+				}
 				// An iteration reuses static frame slots. Clear prior pointers
 				// owned by this site before any source operation can load them.
 				for slot := 0; slot < f.Cells; slot++ {
@@ -433,6 +448,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				}
 				continue
 			case EpochEnd:
+				if !needsRuntimeEpoch {
+					continue
+				}
 				load(0, epochBase+int(v.Imm)-1)
 				put("\tbl ___aevix_epoch_end\n")
 				continue

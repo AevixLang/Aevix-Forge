@@ -123,3 +123,46 @@ func TestDarwinPromotesOnlyProvenSmallEpochSlice(t *testing.T) {
 		t.Fatalf("incorrect promotion scope:\n%s", asm)
 	}
 }
+
+func TestDarwinElidesOnlyAllocationFreeRuntimeEpoch(t *testing.T) {
+	f := Flow{Slices: 1, SliceNarrow: 1, Epochs: 1, SliceOwners: map[int]int{0: 1}, Blocks: []Block{{Values: []Inst{
+		{Op: Const, Imm: 8},
+		{Op: EpochBegin, Imm: 1},
+		{Op: AllocSlice, A: 0},
+		{Op: EpochEnd, Imm: 1},
+	}, End: Term{Op: Ret, Value: 0}}}}
+	var out strings.Builder
+	if err := EmitDarwinARM64Flow(&out, f); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "bl ___aevix_epoch") || strings.Contains(out.String(), "bl ___aevix_alloc") ||
+		!strings.Contains(out.String(), "stp xzr, xzr, [x0, #16]") {
+		t.Fatalf("frame-only epoch still calls runtime, or failed to initialize:\n%s", out.String())
+	}
+	out.Reset()
+	b := &f.Blocks[0]
+	b.Values[3] = Inst{Op: Call}
+	b.Values = append(b.Values, Inst{Op: EpochEnd, Imm: 1})
+	b.Calls = map[int]DirectCall{3: {Callee: 1}}
+	helper := Flow{Blocks: []Block{{Values: []Inst{{Op: Const}}, End: Term{Op: Ret, Value: 0}}}}
+	if err := EmitDarwinARM64Module(&out, Module{Functions: []Flow{f, helper}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "bl ___aevix_epoch_begin") || !strings.Contains(out.String(), "bl ___aevix_epoch_end") {
+		t.Fatalf("epoch with a call incorrectly became silent:\n%s", out.String())
+	}
+}
+
+func TestDarwinSilentEpochStillClearsTextSlots(t *testing.T) {
+	f := Flow{Cells: 1, TextCells: 1, Texts: []string{""}, Epochs: 1, TextOwners: map[int]int{0: 1},
+		Blocks: []Block{{Values: []Inst{{Op: EpochBegin, Imm: 1}, {Op: LenText}, {Op: EpochEnd, Imm: 1}},
+			End: Term{Op: Ret, Value: 1}}}}
+	var out strings.Builder
+	if err := EmitDarwinARM64Module(&out, Module{Program: true, Functions: []Flow{f}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "bl ___aevix_epoch") ||
+		strings.Count(out.String(), "adrp x9, Lforge_text_0@PAGE") != 2 {
+		t.Fatalf("string lifetime reset was not preserved:\n%s", out.String())
+	}
+}
