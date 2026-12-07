@@ -90,3 +90,31 @@ rounds to 7/6 and the sum to 2,000,000 minus 7/6 at six decimal places.
 C is built with `-O2 -ffp-contract=off` so it uses the same separate
 multiply and addition rather than fusing them. This measures a tight
 scalar numeric loop, not general floating-point workloads.
+
+
+## TSV: сборка, выполнение и взаимодействие оптимизаций
+
+```sh
+python3 benchmarks/compare_tsv.py --example tsv_modules \
+  --reference /absolute/path/to/built/aevix --rows 1000000 --repeats 11
+python3 benchmarks/compare_opt_matrix.py \
+  --reference /absolute/path/to/built/aevix --rows 1000000 --repeats 11
+```
+
+Первый скрипт сравнивает одну и ту же двухмодульную программу Forge и
+Aevix/LLVM Release, отдельно считает сборку и запуск, проверяет итог
+независимым расчётом. Второй проверяет четыре сочетания двух регистровых
+оптимизаций Forge на исходной одномодульной программе, включая случаи
+ошибочного ввода. Разность эффектов в сочетании помогает увидеть, если
+оптимизации дублируют друг друга или мешают друг другу.
+
+Для профиля сборки отдельной программы включи `forge-aevix -timings`.
+Строка `forge-timings:` на stderr содержит JSON в миллисекундах:
+`snapshot` (включая проверку импортов), `frontend`, `semantic_check`,
+`lower_ir`, `emit_assembly`, `assemble_link`, `verify_publish` и `total`.
+`assemble_link` включает внешний драйвер и не разделяет ассемблер и линкер.
+
+Когда машина загружена, одного сравнения медиан мало: сохраняй сырые пары,
+проверяй медиану отношений внутри пар и число побед, затем повторяй новым
+порядком. Нейтральная оптимизация не становится ускорением из-за одного
+удачного прогона.
