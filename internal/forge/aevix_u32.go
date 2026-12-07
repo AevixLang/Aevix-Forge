@@ -21,7 +21,7 @@ func (l *aevLower) isU32Expr(c *aevCursor, n *aevNode, depth int) bool {
 		return ok && l.isU32(ref)
 	case "Call":
 		return n.Callee == "to_u32" && len(n.Args) == 1 && len(n.RefArgs) == 0
-	case "Add", "Sub", "Mul":
+	case "Add", "Sub", "Mul", "Div", "Mod":
 		return l.isU32Expr(c, n.Left, depth+1) && l.isU32Expr(c, n.Right, depth+1)
 	}
 	return false
@@ -57,11 +57,20 @@ func (l *aevLower) exprU32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	op := Add
-	if n.Type == "Sub" {
+	var op Op
+	switch n.Type {
+	case "Add":
+		op = Add
+	case "Sub":
 		op = Sub
-	} else if n.Type == "Mul" {
+	case "Mul":
 		op = Mul
+	case "Div":
+		return l.append(c, Inst{Op: UDiv32, A: a, B: b})
+	case "Mod":
+		return l.append(c, Inst{Op: URem32, A: a, B: b})
+	default:
+		return 0, fmt.Errorf("unsupported unsigned u32 operator %q", n.Type)
 	}
 	v, err := l.append(c, Inst{Op: op, A: a, B: b})
 	if err != nil {

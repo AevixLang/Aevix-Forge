@@ -130,10 +130,10 @@ func (l *aevLower) storeNarrow(c *aevCursor, ref CellRef, op string, data json.R
 		case "*=":
 			arithmetic = Mul
 		case "/=":
-			if unsigned {
-				return fmt.Errorf("unsupported u32 division assignment")
-			}
 			arithmetic = SDiv32
+			if unsigned {
+				arithmetic = UDiv32
+			}
 		default:
 			return fmt.Errorf("unsupported 32-bit assignment %q", op)
 		}
@@ -141,7 +141,7 @@ func (l *aevLower) storeNarrow(c *aevCursor, ref CellRef, op string, data json.R
 		if err != nil {
 			return err
 		}
-		if arithmetic != SDiv32 {
+		if arithmetic != SDiv32 && arithmetic != UDiv32 {
 			v, err = l.append(c, Inst{Op: wrap, A: v})
 			if err != nil {
 				return err

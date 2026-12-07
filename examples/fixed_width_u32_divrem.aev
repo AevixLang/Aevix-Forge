@@ -1,0 +1,8 @@
+let max: u32 = 4294967295;
+let sign: u32 = 2147483648;
+let one: u32 = 1;
+let two: u32 = 2;
+print max / two, max % two, max / one;
+print max / sign, max % sign, sign / max, sign % max;
+max /= two;
+print to_i64(max);

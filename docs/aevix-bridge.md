@@ -78,8 +78,13 @@ Explicit expressions such as
 Conversion from a supported i64 expression checks 0 through 4,294,967,295,
 then u32 add/subtract/multiply wraps and widening zero-extends.
 Scoped u32 locals support unsigned literals, assignments, `+=`, `-=`,
-`*=`, same-width comparison, loop conditions and printing. Division and
-the u32 call ABI are still unsupported.
+`*=`, `/=`, same-width comparison, loop conditions and printing. Unsigned
+32-bit division and remainder diagnose zero divisors. In Aevix 0.13,
+LLVM loses unsigned result type information for a `%` expression, so
+printing a high-bit remainder directly can produce a negative number,
+and assigning a remainder to a `u32` local can fail code generation.
+Forge preserves the unsigned result. The u32 call ABI
+is still unsupported.
 
 ## Standalone scalar program
 

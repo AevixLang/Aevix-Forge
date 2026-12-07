@@ -13,6 +13,13 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("fixed-width-u32-divrem", func(t *testing.T) {
+		// Aevix 0.13 drops unsigned type metadata when printing a remainder.
+		// Record that reference bug explicitly: the underlying u32 value is not negative.
+		checkStandaloneAgainst(t, "fixed_width_u32_divrem.aev",
+			"2147483647 1 4294967295\n1 2147483647 0 2147483648\n2147483647\n",
+			"2147483647 1 4294967295\n1 2147483647 0 -2147483648\n2147483647\n")
+	})
 	t.Run("fixed-width-u32-locals", func(t *testing.T) {
 		checkStandalone(t, "fixed_width_u32_locals.aev", "4294967295 true\n0\n4294967294 4294967294\n9 0\n")
 	})
@@ -64,6 +71,12 @@ func TestStandaloneScalarProgram(t *testing.T) {
 }
 
 func checkStandalone(t *testing.T, example, expected string) {
+	t.Helper()
+	checkStandaloneAgainst(t, example, expected, expected)
+}
+
+func checkStandaloneAgainst(t *testing.T, example, expected, expectedReference string) {
+	t.Helper()
 	root := os.Getenv("FORGE_AEVIX_REFERENCE")
 	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		t.Skip("requires Darwin ARM64 and built Aevix reference")
@@ -106,7 +119,7 @@ func checkStandalone(t *testing.T, example, expected string) {
 	call("xcrun", "clang", "-arch", "arm64", "-Wl,-dead_strip", "report.s", filepath.Join(root, "backend", "build", "runtime.o"), "-lm", "-o", "report")
 	got := call(filepath.Join(d, "report"))
 	want := call(filepath.Join(root, "aevix"), "run", file)
-	if string(got) != expected || !bytes.Equal(got, want) {
+	if string(got) != expected || string(want) != expectedReference {
 		t.Fatalf("Forge %q; LLVM %q", got, want)
 	}
 }
