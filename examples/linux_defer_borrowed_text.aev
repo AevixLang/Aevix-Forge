@@ -1,0 +1,21 @@
+func show(s: string) {
+    print s;
+}
+func note(v: i64) {
+    print v;
+}
+func runCase(first: string): i64 {
+    epoch {
+        let local: string = first + "/inner";
+        let eight: i64 = 8;
+        let nine: i64 = 9;
+        let caught: i64 = eight;
+        defer note(caught);
+        caught = nine;
+        print "body";
+        show(local);
+        let result: i64 = 3;
+        return result;
+    }
+}
+print runCase("outer");

@@ -36,6 +36,10 @@ CASES = {
         out_of_bounds(EARLY, -1, 2, "2"),
     ],
     "linux_private_i64_refs": [ok(b"44 19 25\n")],
+    "defer_cleanup": [ok(b"0\n1\n9\n1\n2\n3\n1\n0\n0\n11\n12\n11\n10\n9\n")],
+    "linux_defer_borrowed_text": [
+        ok(b"body\nouter/inner\n8\n3\n")
+    ],
     "narrow_slices": [ok(b"2 2 -1 4294967295\n-2 0 -2\n")],
     "linux_local_narrow_slices": [
         ok(b"before\n2 0 0\n-2147483648 4294967295 7 -2\n", "0"),

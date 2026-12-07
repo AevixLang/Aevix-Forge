@@ -40,7 +40,7 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 	var out strings.Builder
 	out.WriteString(".text\n")
 	for i, f := range m.Functions {
-		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1, m.Program, hasArgCount && i == m.Entry, hasArgv && i == m.Entry)
+		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1, m.Program, m.Functions, hasArgCount && i == m.Entry, hasArgv && i == m.Entry)
 	}
 	if m.Program {
 		out.WriteString(".section .rodata\n.Lforge_linux_print_i64:\n.asciz \"%lld\"\n.Lforge_linux_print_u64:\n.asciz \"%llu\"\n.Lforge_linux_print_span:\n.asciz \"%.*s\"\n.Lforge_linux_text_empty:\n.byte 0\n.Lforge_linux_array_oob:\n.asciz \"array index %d out of bounds (size %d)\\n\"\n")
@@ -71,7 +71,7 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 	textOK := program || len(f.Texts) == 0 && f.TextCells == 0
 
-	if f.Void || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 || ((!program || entry) && f.RefMask != 0) ||
+	if (f.Void && (!program || entry)) || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 || ((!program || entry) && f.RefMask != 0) ||
 		(!program && (f.I32Args|f.U32Args|f.U64Args != 0 || f.I32Result || f.U32Result || f.U64Result)) ||
 		f.F32Cells|f.F64Cells != 0 || (!program && (len(f.Arrays) != 0 || f.Epochs != 0 || f.Slices != 0)) || !textOK ||
 		(!program && len(f.TextParams) != 0) || ((!program || entry) && len(f.SliceParams) != 0) {
@@ -114,7 +114,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 	return nil
 }
 
-func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module, program, captureArgCount, captureArgv bool) {
+func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module, program bool, functions []Flow, captureArgCount, captureArgv bool) {
 	slots, scratch := 0, 0
 	hasCall := false
 	for _, b := range f.Blocks {
@@ -513,12 +513,17 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 					}
 				}
 				put("\tcall .Lforge_linux_func_%d\n", call.Callee)
+				if functions[call.Callee].Void {
+					continue
+				}
 			}
 			put("\tmovq %%rax, %d(%%rsp)\n", slot(b.Params+j))
 		}
 		switch b.End.Op {
 		case Ret:
 			switch {
+			case f.Void:
+				// No result is read for a verified private void return.
 			case f.I32Result:
 				put("\tmovslq %d(%%rsp), %%rax\n", slot(b.End.Value))
 			case f.U32Result:
