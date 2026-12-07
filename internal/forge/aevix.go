@@ -142,7 +142,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 		if record {
 			cellMode = true
 		}
-		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && fn.ReturnType != "i32" && fn.ReturnType != "u32" && fn.ReturnType != "u64" && aevFloatWidth(fn.ReturnType) == 0 && !fn.isVoid() && !record) || len(fn.Params) > 8 || len(fn.Body) == 0 {
+		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && fn.ReturnType != "i32" && fn.ReturnType != "u32" && fn.ReturnType != "u64" && fn.ReturnType != "bool" && aevFloatWidth(fn.ReturnType) == 0 && !fn.isVoid() && !record) || len(fn.Params) > 8 || len(fn.Body) == 0 {
 			return Module{}, fmt.Errorf("unsupported Aevix function shape: %q returns %q with %d parameters", id, fn.ReturnType, len(fn.Params))
 		}
 		symbols[id] = i
@@ -160,7 +160,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	} else if !ok {
 		return Module{}, fmt.Errorf("entry function %q not found", name)
 	}
-	if decls[entry].ReturnType == "i32" || decls[entry].ReturnType == "u32" || decls[entry].ReturnType == "u64" || aevFloatWidth(decls[entry].ReturnType) != 0 {
+	if decls[entry].ReturnType == "bool" || decls[entry].ReturnType == "i32" || decls[entry].ReturnType == "u32" || decls[entry].ReturnType == "u64" || aevFloatWidth(decls[entry].ReturnType) != 0 {
 		return Module{}, fmt.Errorf("unsupported Aevix result: exported entry uses i64 ABI")
 	}
 	for _, p := range decls[entry].Params {
@@ -219,6 +219,8 @@ type aevLower struct {
 	decls         []aevNode
 	cellMode      bool
 	boolCells     uint64
+	boolResult    bool
+	boolReturn    CellRef
 	program       bool
 	allowPrint    bool
 }
@@ -292,6 +294,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 	}
 	l := aevLower{symbols: symbols, decls: decls, structs: structs, enums: enums, cellMode: cellMode, program: program, allowPrint: allowPrint}
 	l.flow.Void = !program && (fn.isVoid() || resultWords != 0)
+	l.boolResult = fn.ReturnType == "bool"
 	if resultWords != 0 {
 		l.recordResult = fn.ReturnType
 		l.recordArgs = len(fn.Params)
@@ -366,6 +369,13 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		}
 		l.recordBase = l.flow.Cells
 		l.flow.Cells += resultWords
+	}
+	if l.boolResult {
+		if l.flow.Cells >= 64 {
+			return Flow{}, fmt.Errorf("no slot to stage boolean result")
+		}
+		l.boolReturn = CellRef{Index: l.flow.Cells}
+		l.flow.Cells++
 	}
 	end, err := l.lexical(entry, fn.Body, nil, 0, 0)
 	if err != nil {
@@ -445,6 +455,14 @@ func (l *aevLower) bindCell(c *aevCursor, name string, v int) error {
 
 // Bool cells are implementation details of the checked source bridge: only
 // canonical 0/1 is stored, and they are never exposed to word expressions or ref.
+func (l *aevLower) isBoolCall(n *aevNode) bool {
+	if n == nil || n.Type != "Call" {
+		return false
+	}
+	i, ok := l.symbols[n.Callee]
+	return ok && l.decls[i].ReturnType == "bool"
+}
+
 func (l *aevLower) isBool(ref CellRef) bool {
 	return !ref.Incoming && l.boolCells&(uint64(1)<<ref.Index) != 0
 }
@@ -697,10 +715,23 @@ func (l *aevLower) branchCondition(c *aevCursor, cond *aevNode, yes, no *aevCurs
 		v, err = l.append(c, Inst{Op: Eq, A: value, B: zero})
 		yes, no = no, yes
 	case "Call":
-		if !isRuntimeBool(cond) {
+		if isRuntimeBool(cond) {
+			v, err = l.runtimeBool(c, cond)
+			break
+		}
+		if !l.isBoolCall(cond) {
 			return fmt.Errorf("unsupported boolean call %q", cond.Callee)
 		}
-		v, err = l.runtimeBool(c, cond)
+		word, e := l.lowerCall(c, cond, depth+1, true)
+		if e != nil {
+			return e
+		}
+		zero, e := l.append(c, Inst{Op: Const})
+		if e != nil {
+			return e
+		}
+		v, err = l.append(c, Inst{Op: Eq, A: word, B: zero})
+		yes, no = no, yes
 	case "Bool":
 		// Keep both syntactic edges for the verifier. Native execution selects
 		// only the expected one; a later CFG optimizer can fold the comparison.
@@ -784,6 +815,22 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if l.program {
 				return nil, fmt.Errorf("explicit program return is not supported")
 			}
+			if l.boolResult {
+				tail, err := l.assignBool(c, l.boolReturn, s.Value)
+				if err != nil {
+					return nil, err
+				}
+				value, err := l.memory(tail, LoadCell, l.boolReturn, 0)
+				if err != nil {
+					return nil, err
+				}
+				if err := l.unwind(tail, 0); err != nil {
+					return nil, err
+				}
+				l.flow.Blocks[tail.block].End = Term{Op: Ret, Value: value}
+				c = nil
+				continue
+			}
 			if l.recordResult != "" {
 				if err := l.returnRecord(c, s.Value); err != nil {
 					return nil, err
@@ -858,7 +905,9 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				// Inherit the signed width of a known variable or this
 				// checked runtime builtin. Other forms keep their own rules.
 				var src aevNode
-				if json.Unmarshal(s.Value, &src) == nil &&
+				if json.Unmarshal(s.Value, &src) == nil && l.isBoolCall(&src) {
+					s.VarType = "bool"
+				} else if json.Unmarshal(s.Value, &src) == nil &&
 					(src.Type == "Variable" || src.Type == "Call" && src.Callee == "file_open_checked") &&
 					l.isI32Expr(c, &src, 0) {
 					s.VarType = "i32"
@@ -1614,7 +1663,7 @@ func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
 	case "Bool", "CmpOp", "And", "Or", "Not":
 		isBool = true
 	case "Call":
-		isBool = isRuntimeBool(n)
+		isBool = isRuntimeBool(n) || l.isBoolCall(n)
 	case "MemberAccess":
 		_, typ, err := l.structField(c, n)
 		if err != nil {

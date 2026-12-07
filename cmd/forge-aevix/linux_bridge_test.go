@@ -668,3 +668,17 @@ func TestContextualI32Arithmetic(t *testing.T) {
 	}
 	checkStandalone(t, "contextual_i32_arithmetic.aev", "-4 5 -2147483648 1073741823 -2147483648\n")
 }
+
+func TestPrivateBooleanResults(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/private_bool_results.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	checkStandalone(t, "private_bool_results.aev", "9\ntrue false false\nshort\n")
+}

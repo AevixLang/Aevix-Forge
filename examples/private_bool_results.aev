@@ -1,0 +1,15 @@
+func note(n: i64) {
+    print n;
+}
+func isDigit(n: int): bool {
+    return n >= 48 && n <= 57;
+}
+func flagged(n: i32): bool {
+    let save: i64 = 9;
+    defer note(save);
+    return !isDigit(n);
+}
+let yes = isDigit(57);
+let no = flagged(51);
+print yes, no, isDigit(65);
+if (isDigit(48) && !isDigit(47)) { print "short"; }
