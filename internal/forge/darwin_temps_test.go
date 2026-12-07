@@ -85,3 +85,22 @@ func TestDarwinSliceBlockTemps(t *testing.T) {
 		t.Fatalf("allocated across returning runtime allocation calls: %v", got[:7])
 	}
 }
+
+func TestDarwinExactSmallSliceZeroing(t *testing.T) {
+	f := Flow{Slices: 2, SliceNarrow: 3, Blocks: []Block{{Values: []Inst{
+		{Op: Const, Imm: 3},
+		{Op: AllocSlice, A: 0},
+		{Op: Const, Imm: 8},
+		{Op: AllocSlice, A: 2, Imm: 1},
+	}, End: Term{Op: Ret, Value: 0}}}}
+	var out strings.Builder
+	if err := EmitDarwinARM64Flow(&out, f); err != nil {
+		t.Fatal(err)
+	}
+	asm := out.String()
+	if strings.Contains(asm, "bl _memset") || strings.Contains(asm, "str xzr, [x0, #8]") ||
+		!strings.Contains(asm, "str xzr, [x0, #0]") || !strings.Contains(asm, "str wzr, [x0, #8]") ||
+		!strings.Contains(asm, "stp xzr, xzr, [x0, #16]") {
+		t.Fatalf("incorrect inline zeroing:\n%s", asm)
+	}
+}

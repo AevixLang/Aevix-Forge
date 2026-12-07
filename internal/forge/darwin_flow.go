@@ -281,8 +281,25 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				store(9, base+1)
 				put("\tlsl x0, x9, #%d\n\tbl ___aevix_alloc\n", shift)
 				store(0, base)
-				load(2, base+1)
-				put("\tlsl x2, x2, #%d\n\tmov w1, #0\n\tbl _memset\n", shift)
+				if lit := literals[v.A]; lit.known && lit.value > 0 && lit.value <= int64(32/width) {
+					// Write exactly the allocation span. The next arena object
+					// need not have padding we are free to modify.
+					bytes, at := int(lit.value)*width, 0
+					for at+16 <= bytes {
+						put("\tstp xzr, xzr, [x0, #%d]\n", at)
+						at += 16
+					}
+					if at+8 <= bytes {
+						put("\tstr xzr, [x0, #%d]\n", at)
+						at += 8
+					}
+					if at < bytes {
+						put("\tstr wzr, [x0, #%d]\n", at)
+					}
+				} else {
+					load(2, base+1)
+					put("\tlsl x2, x2, #%d\n\tmov w1, #0\n\tbl _memset\n", shift)
+				}
 				continue
 			case LenSlice:
 				load(9, sliceBase+2*int(v.Imm)+1)
