@@ -696,7 +696,13 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				return nil, fmt.Errorf("unsupported assignment to %q", name)
 			}
 			if addressable && l.isArray(ref) {
-				return nil, fmt.Errorf("whole array assignment is not supported")
+				if s.Op != "=" {
+					return nil, fmt.Errorf("fixed array assignment supports only =")
+				}
+				if err := l.assignArray(c, l.arrayCells[ref.Index], s.Value); err != nil {
+					return nil, err
+				}
+				continue
 			}
 			if addressable && l.isText(ref) {
 				if s.Op != "=" {

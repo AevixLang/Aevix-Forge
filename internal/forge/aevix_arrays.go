@@ -29,39 +29,14 @@ func (l *aevLower) isArray(ref CellRef) bool {
 }
 
 func (l *aevLower) declareArray(c *aevCursor, name string, n int, raw json.RawMessage) error {
-	var literal aevNode
 	if l.flow.Cells >= 64 || l.arrayWords+n > 64 {
 		return fmt.Errorf("too many array elements or local bindings")
 	}
-	if json.Unmarshal(raw, &literal) != nil || literal.Type != "ArrayLit" || len(literal.Elements) != n {
-		return fmt.Errorf("fixed i64 array expects a literal of its declared size")
-	}
-	id := int64(len(l.flow.Arrays))
+	id := len(l.flow.Arrays)
 	l.flow.Arrays = append(l.flow.Arrays, n)
 	l.arrayWords += n
-	for i := range literal.Elements {
-		el := &literal.Elements[i]
-		var value int
-		var err error
-		if el.Type == "Number" {
-			value, err = l.defaultIntegerLiteral(c, el.Value)
-		} else {
-			value, err = l.expr(c, el, 0)
-		}
-		if err != nil {
-			return err
-		}
-		index, err := l.append(c, Inst{Op: Const, Imm: int64(i)})
-		if err != nil {
-			return err
-		}
-		checked, err := l.append(c, Inst{Op: CheckIndex, A: index, Imm: id})
-		if err != nil {
-			return err
-		}
-		if _, err := l.append(c, Inst{Op: StoreElement, A: checked, B: value, Imm: id}); err != nil {
-			return err
-		}
+	if err := l.assignArray(c, id, raw); err != nil {
+		return err
 	}
 	if c.cells == nil {
 		c.cells = make(map[string]CellRef)
@@ -72,7 +47,59 @@ func (l *aevLower) declareArray(c *aevCursor, name string, n int, raw json.RawMe
 	slot := l.flow.Cells
 	l.flow.Cells++
 	c.cells[name] = CellRef{Index: slot}
-	l.arrayCells[slot] = int(id)
+	l.arrayCells[slot] = id
+	return nil
+}
+
+func (l *aevLower) assignArray(c *aevCursor, id int, raw json.RawMessage) error {
+	var rhs aevNode
+	if json.Unmarshal(raw, &rhs) != nil {
+		return fmt.Errorf("invalid fixed i64 array value")
+	}
+	n := l.flow.Arrays[id]
+	if rhs.Type == "Variable" {
+		var name string
+		if json.Unmarshal(rhs.Value, &name) != nil {
+			return fmt.Errorf("invalid source array binding")
+		}
+		ref, ok := c.cells[name]
+		if !ok || !l.isArray(ref) || l.flow.Arrays[l.arrayCells[ref.Index]] != n {
+			return fmt.Errorf("fixed array copy needs a local array of the same element type and size")
+		}
+		_, err := l.append(c, Inst{Op: CopyArray, A: id, B: l.arrayCells[ref.Index]})
+		return err
+	}
+	if rhs.Type != "ArrayLit" || len(rhs.Elements) != n {
+		return fmt.Errorf("fixed i64 array needs a matching array or full literal")
+	}
+	// Evaluate every element before writing any destination slot. Literal
+	// replacement may read the previous value of the destination array.
+	var values [64]int
+	for i := range rhs.Elements {
+		el := &rhs.Elements[i]
+		var err error
+		if el.Type == "Number" {
+			values[i], err = l.defaultIntegerLiteral(c, el.Value)
+		} else {
+			values[i], err = l.expr(c, el, 0)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	for i, value := range values[:n] {
+		index, err := l.append(c, Inst{Op: Const, Imm: int64(i)})
+		if err != nil {
+			return err
+		}
+		checked, err := l.append(c, Inst{Op: CheckIndex, A: index, Imm: int64(id)})
+		if err != nil {
+			return err
+		}
+		if _, err := l.append(c, Inst{Op: StoreElement, A: checked, B: value, Imm: int64(id)}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

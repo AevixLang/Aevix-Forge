@@ -39,6 +39,7 @@ const (
 	CheckIndex   // A: word index interpreted as i32; Imm: array ID
 	LoadElement  // A: checked index for the array in Imm
 	StoreElement // A: checked index, B: word value, Imm: array ID
+	CopyArray    // A: destination array ID, B: source array ID
 )
 
 type TermOp uint8
@@ -177,6 +178,12 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if v.Op == StoreElement {
 					kinds[here] = unavailable
 				}
+			case CopyArray:
+				if v.A < 0 || v.A >= len(f.Arrays) || v.B < 0 || v.B >= len(f.Arrays) ||
+					v.Imm != 0 || f.Arrays[v.A] != f.Arrays[v.B] {
+					return fmt.Errorf("block %d value %d: array copy requires equally sized arrays", i, here)
+				}
+				kinds[here] = unavailable
 			case EpochBegin, EpochEnd:
 				if v.Imm < 1 || v.Imm > int64(f.Epochs) {
 					return fmt.Errorf("block %d value %d: invalid epoch site", i, here)

@@ -1,0 +1,13 @@
+let a: i64[3] = [8, 3, 5];
+let b: i64[3] = a;
+let idx: i32 = 1;
+let big: i64 = 99;
+a[idx] = big;
+print a[idx], b[idx];
+b = a;
+a[idx] = a[0];
+print a[idx], b[idx];
+b = b;
+print b[0], b[2];
+b = [b[1], b[0], b[2]];
+print b[0], b[1], b[2];

@@ -291,6 +291,18 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					put("\tstr x11, [x10, x9, lsl #3]\n")
 				}
 				continue
+			case CopyArray:
+				if v.A != v.B {
+					put("\tadd x9, sp, #%d\n\tadd x10, sp, #%d\n", 8*arraySlots[v.A], 8*arraySlots[v.B])
+					n := f.Arrays[v.A]
+					for k := 0; k+1 < n; k += 2 {
+						put("\tldp x11, x12, [x10, #%d]\n\tstp x11, x12, [x9, #%d]\n", k*8, k*8)
+					}
+					if n%2 != 0 {
+						put("\tldr x11, [x10, #%d]\n\tstr x11, [x9, #%d]\n", (n-1)*8, (n-1)*8)
+					}
+				}
+				continue
 			case PrintWord:
 				// Darwin places the unnamed printf argument in the stack argument area.
 				load(9, v.A)
