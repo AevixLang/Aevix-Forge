@@ -67,3 +67,13 @@ func TestLinuxNumericProgram(t *testing.T) {
 	}
 	checkStandalone(t, "linux_numeric_program.aev", "55 10\n")
 }
+
+func TestLinuxExecutableValidationRejectsNonELF(t *testing.T) {
+	bad := filepath.Join(t.TempDir(), "program")
+	if err := os.WriteFile(bad, []byte("not an ELF"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyLinuxExecutable(bad); err == nil {
+		t.Fatal("non-ELF candidate passed executable verification")
+	}
+}

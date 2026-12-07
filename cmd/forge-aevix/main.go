@@ -33,8 +33,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "forge-aevix: unknown target %q\n", *target)
 		os.Exit(2)
 	}
-	if *target == "linux-x86_64" && (*out != "" || *disable != "") {
-		fmt.Fprintln(os.Stderr, "forge-aevix: linux-x86_64 emits assembly only, without Darwin optimization switches")
+	if *target == "linux-x86_64" && *disable != "" {
+		fmt.Fprintln(os.Stderr, "forge-aevix: linux-x86_64 does not use Darwin optimization switches")
 		os.Exit(2)
 	}
 	opts, err := parseDisabledOptimizations(*disable)
@@ -48,7 +48,7 @@ func main() {
 	}
 	done := timings.track("total")
 	if *out != "" {
-		err = buildExecutableProfile(*fe, *sema, flag.Arg(0), *out, opts, timings)
+		err = buildExecutableTargetProfile(*fe, *sema, flag.Arg(0), *out, *target, opts, timings)
 	} else {
 		err = runTargetProfile(*fe, *sema, *fn, flag.Arg(0), *target, os.Stdout, opts, timings)
 	}

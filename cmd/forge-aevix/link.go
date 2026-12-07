@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"debug/elf"
 	"debug/macho"
 	"errors"
 	"fmt"
@@ -25,18 +26,36 @@ func buildExecutableWithOptions(fe, sema, src, output string, opts forge.DarwinO
 }
 
 func buildExecutableProfile(fe, sema, src, output string, opts forge.DarwinOptions, timings compileTimings) error {
-	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
-		return fmt.Errorf("executable output currently requires macOS ARM64")
+	return buildExecutableTargetProfile(fe, sema, src, output, "darwin-arm64", opts, timings)
+}
+
+func buildExecutableTargetProfile(fe, sema, src, output, target string, opts forge.DarwinOptions, timings compileTimings) error {
+	switch target {
+	case "darwin-arm64":
+		if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+			return fmt.Errorf("Darwin executable output requires macOS ARM64")
+		}
+	case "linux-x86_64":
+		if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+			return fmt.Errorf("Linux executable output requires Linux x86-64; omit -o to emit assembly on this host")
+		}
+	default:
+		return fmt.Errorf("unknown target %q", target)
 	}
 	if filepath.Ext(output) == ".aev" {
 		return fmt.Errorf("executable output cannot use the .aev extension")
 	}
-	resolvedSema, err := filepath.EvalSymlinks(sema)
-	if err != nil {
-		return fmt.Errorf("resolve semantic checker: %w", err)
+	inputs := []string{src, fe, sema}
+	var runtimeObject string
+	if target == "darwin-arm64" {
+		resolvedSema, err := filepath.EvalSymlinks(sema)
+		if err != nil {
+			return fmt.Errorf("resolve semantic checker: %w", err)
+		}
+		runtimeObject = filepath.Join(filepath.Dir(resolvedSema), "runtime.o")
+		inputs = append(inputs, runtimeObject)
 	}
-	runtimeObject := filepath.Join(filepath.Dir(resolvedSema), "runtime.o")
-	output, err = filepath.Abs(output)
+	output, err := filepath.Abs(output)
 	if err != nil {
 		return err
 	}
@@ -49,7 +68,7 @@ func buildExecutableProfile(fe, sema, src, output string, opts forge.DarwinOptio
 	if err != nil {
 		return err
 	}
-	for _, input := range []string{src, fe, sema, runtimeObject} {
+	for _, input := range inputs {
 		info, err := os.Stat(input)
 		if err != nil {
 			return fmt.Errorf("compiler input %s: %w", input, err)
@@ -70,7 +89,7 @@ func buildExecutableProfile(fe, sema, src, output string, opts forge.DarwinOptio
 	if err != nil {
 		return err
 	}
-	genErr := runProfile(fe, sema, "", src, asm, opts, timings)
+	genErr := runTargetProfile(fe, sema, "", src, target, asm, opts, timings)
 	closeErr := asm.Close()
 	if genErr != nil {
 		return genErr
@@ -81,7 +100,12 @@ func buildExecutableProfile(fe, sema, src, output string, opts forge.DarwinOptio
 	candidate := filepath.Join(tmp, "program")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/xcrun", "clang", "-arch", "arm64", "-Wl,-dead_strip", asm.Name(), runtimeObject, "-lm", "-o", candidate)
+	var cmd *exec.Cmd
+	if target == "linux-x86_64" {
+		cmd = exec.CommandContext(ctx, "/usr/bin/cc", asm.Name(), "-o", candidate)
+	} else {
+		cmd = exec.CommandContext(ctx, "/usr/bin/xcrun", "clang", "-arch", "arm64", "-Wl,-dead_strip", asm.Name(), runtimeObject, "-lm", "-o", candidate)
+	}
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 	done := timings.track("assemble_link")
@@ -95,7 +119,12 @@ func buildExecutableProfile(fe, sema, src, output string, opts forge.DarwinOptio
 	}
 	done = timings.track("verify_publish")
 	defer done()
-	if err := verifyExecutable(candidate); err != nil {
+	if target == "linux-x86_64" {
+		err = verifyLinuxExecutable(candidate)
+	} else {
+		err = verifyExecutable(candidate)
+	}
+	if err != nil {
 		return err
 	}
 	current, err := outputState(output)
@@ -141,6 +170,26 @@ func verifyExecutable(path string) error {
 	defer file.Close()
 	if file.Cpu != macho.CpuArm64 || file.Type != macho.TypeExec {
 		return fmt.Errorf("linker did not produce an ARM64 Mach-O executable")
+	}
+	return nil
+}
+
+func verifyLinuxExecutable(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("missing linked executable: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+		return fmt.Errorf("linker did not produce an executable file")
+	}
+	file, err := elf.Open(path)
+	if err != nil {
+		return fmt.Errorf("read linked ELF: %w", err)
+	}
+	defer file.Close()
+	if file.Class != elf.ELFCLASS64 || file.Data != elf.ELFDATA2LSB || file.Machine != elf.EM_X86_64 ||
+		(file.Type != elf.ET_EXEC && file.Type != elf.ET_DYN) || file.Entry == 0 {
+		return fmt.Errorf("linker did not produce an x86-64 ELF executable")
 	}
 	return nil
 }
