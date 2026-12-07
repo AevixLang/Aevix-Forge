@@ -667,10 +667,10 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					}
 				}
 				var err error
-				if l.program || l.floatExprWidth(c, &s.Args[i], 0) != 0 || l.isU64Expr(c, &s.Args[i], 0) {
+				if l.program || l.isTextExpr(c, &s.Args[i]) || l.floatExprWidth(c, &s.Args[i], 0) != 0 || l.isU64Expr(c, &s.Args[i], 0) {
 					c, err = l.printValue(c, &s.Args[i])
 				} else {
-					// Internal procedures can print words, but do not own a text table.
+					// Keep the scalar fast path for internal procedures.
 					var value int
 					integerExpr := l.expr
 					if l.isI32Expr(c, &s.Args[i], 0) {
@@ -1301,6 +1301,9 @@ func (l *aevLower) lowerLoop(c *aevCursor, s aevNode, depth int) (*aevCursor, er
 }
 
 func (l *aevLower) internText(text string) (int, error) {
+	if len(l.flow.Texts) == 0 {
+		l.flow.Texts = []string{""}
+	}
 	for i, old := range l.flow.Texts {
 		if old == text {
 			return i, nil
@@ -1328,8 +1331,11 @@ func (l *aevLower) isText(ref CellRef) bool {
 }
 
 func (l *aevLower) newTextCell(c *aevCursor) (int, error) {
-	if !l.program {
-		return 0, fmt.Errorf("string values currently require program entry")
+	if !l.allowPrint {
+		return 0, fmt.Errorf("string values require a standalone Aevix program")
+	}
+	if len(l.flow.Texts) == 0 {
+		l.flow.Texts = []string{""}
 	}
 	if l.flow.Cells >= 64 {
 		return 0, fmt.Errorf("addressable slot limit reached")
@@ -1441,6 +1447,9 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 		return l.nextFileLine(c, n)
 	}
 	if n != nil && isArgText(n) {
+		if !l.program {
+			return 0, fmt.Errorf("argument text currently requires program entry")
+		}
 		index, err := l.i32Operand(c, &n.Args[0], 0)
 		if err != nil {
 			return 0, err

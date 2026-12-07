@@ -1,0 +1,20 @@
+func measure(first: i64) : i64 {
+    let stem: string = "вода";
+    epoch {
+        let combined: string = stem + "!";
+        print combined, len(combined);
+    }
+    print stem;
+    return first;
+}
+func marker() {
+    print "конец";
+}
+let banner: string = "начало";
+print banner;
+epoch {
+    let slot: i64 = 7;
+    let result: i64 = measure(slot);
+    print result;
+    marker();
+}

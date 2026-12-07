@@ -73,22 +73,23 @@ func emitDarwinModule(w io.Writer, m Module, opts DarwinOptions) error {
 	if m.Program {
 		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_print_i64:\n.asciz \"%lld\"\nLforge_print_u64:\n.asciz \"%llu\"\nLforge_print_str:\n.asciz \"%s\"\nLforge_print_span:\n.asciz \"%.*s\"\n")
 		out.WriteString("Lforge_print_f64:\n.asciz \"%f\"\n")
-		text := m.Functions[m.Entry].Texts
-		out.WriteString(".section __TEXT,__const\n")
-		for i, t := range text {
-			fmt.Fprintf(&out, "Lforge_text_%d:\n", i)
-			for j := 0; j < len(t); j += 16 {
-				end := min(j+16, len(t))
-				out.WriteString(".byte ")
-				for k := j; k < end; k++ {
-					if k > j {
-						out.WriteByte(',')
+		out.WriteString(".section __TEXT,__const\nLforge_text_0:\n.byte 0\n")
+		for index, f := range m.Functions {
+			for i, t := range f.Texts {
+				fmt.Fprintf(&out, "Lforge_text_%d_%d:\n", index, i)
+				for j := 0; j < len(t); j += 16 {
+					end := min(j+16, len(t))
+					out.WriteString(".byte ")
+					for k := j; k < end; k++ {
+						if k > j {
+							out.WriteByte(',')
+						}
+						fmt.Fprintf(&out, "%d", t[k])
 					}
-					fmt.Fprintf(&out, "%d", t[k])
+					out.WriteByte('\n')
 				}
-				out.WriteByte('\n')
+				out.WriteString(".byte 0\n")
 			}
-			out.WriteString(".byte 0\n")
 		}
 	}
 
@@ -731,7 +732,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				put("\tstr xzr, [sp, #%d]\n%s_done:\n", 8*(textLenBase+dst), label)
 				continue
 			case SetText:
-				put("\tadrp x9, Lforge_text_%d@PAGE\n\tadd x9, x9, Lforge_text_%d@PAGEOFF\n", v.Imm, v.Imm)
+				put("\tadrp x9, Lforge_text_%d_%d@PAGE\n\tadd x9, x9, Lforge_text_%d_%d@PAGEOFF\n", index, v.Imm, index, v.Imm)
 				store(9, slots+v.A)
 				put("\tmov x9, #%d\n", len(f.Texts[v.Imm]))
 				store(9, textLenBase+v.A)
@@ -795,7 +796,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				continue
 			case PrintText:
 				// The string is always data; embedded percent signs cannot become format directives.
-				put("\tadrp x9, Lforge_text_%d@PAGE\n\tadd x9, x9, Lforge_text_%d@PAGEOFF\n", v.Imm, v.Imm)
+				put("\tadrp x9, Lforge_text_%d_%d@PAGE\n\tadd x9, x9, Lforge_text_%d_%d@PAGEOFF\n", index, v.Imm, index, v.Imm)
 				emitDarwinPrintString(out)
 				continue
 			case PrintSpace, PrintLine:

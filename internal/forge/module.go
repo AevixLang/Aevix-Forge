@@ -83,8 +83,14 @@ func (m Module) Verify() error {
 		signatures[i] = sig
 	}
 	for i, f := range m.Functions {
-		if i != m.Entry && (len(f.Texts) != 0 || f.TextCells != 0) {
-			return fmt.Errorf("function %d: string table is entry-only", i)
+		if i != m.Entry {
+			for _, b := range f.Blocks {
+				for _, v := range b.Values {
+					if v.Op == ArgText {
+						return fmt.Errorf("function %d: argument text is entry-only", i)
+					}
+				}
+			}
 		}
 		if err := f.verify(signatures[:len(m.Functions)], m.Program); err != nil {
 			return fmt.Errorf("function %d: %w", i, err)

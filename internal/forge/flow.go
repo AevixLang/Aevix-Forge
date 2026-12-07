@@ -139,7 +139,7 @@ type Flow struct {
 	U64Args          uint8 // private call boundary: unsigned machine words, without extension
 	U64Result        bool
 	Void             bool
-	Texts            []string // interned UTF-8 bytes; program entry only
+	Texts            []string // function-local interned UTF-8 bytes, for program modules
 	TextCells        uint64
 	F64Cells         uint64 // floating cells have no word or reference access
 	F32Args, F64Args uint8  // private call boundary: checked floating bits
