@@ -61,3 +61,12 @@ Stride 8,191 visits every lane once per cycle, so an independent arithmetic
 sum checks the output. C uses `calloc`; Aevix uses arena allocation with
 zeroing and checked indexes. Both visit the same data in the same order.
 This is a compute-and-memory kernel, not an I/O benchmark.
+
+
+### Small scratch slices in repeated epochs
+
+Use `--workload epoch_scratch` to compare 250,000 fresh eight-element
+buffers. Each iteration writes one lane and reads it and its still-zero
+neighbor. The checksum is the arithmetic sum 1 through 250,000.
+Aevix uses arena rollback and C uses automatic stack storage; optimizers
+may remove some or all of these operations if they can prove the result.

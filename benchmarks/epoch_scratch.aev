@@ -1,0 +1,16 @@
+let i: i32 = 0;
+let one: i32 = 1;
+let seven: i32 = 7;
+let count: i32 = 250000;
+let acc: i64 = 0;
+while (i < count) {
+    epoch {
+        let scratch = new i32[8];
+        let lane: i32 = i % seven;
+        let neighbor: i32 = lane + one;
+        scratch[lane] = i + one;
+        acc = acc + to_i64(scratch[lane]) + to_i64(scratch[neighbor]);
+    }
+    i += one;
+}
+print acc;

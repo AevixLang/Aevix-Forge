@@ -14,14 +14,15 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKLOADS = ("scalar_recurrence", "gcd_batch", "array_ring", "slice_stride")
+WORKLOADS = ("scalar_recurrence", "gcd_batch", "array_ring", "slice_stride", "epoch_scratch")
 # 16 lanes updated 100,000 times apiece. Sum initial values plus
 # the arithmetic series of increments, independently of the programs.
 ARRAY_RING_ORACLE = 100_000 * sum(range(16)) + 16 * 3 * (100_000 * 100_001 // 2)
 # The odd stride visits each of the 32768 lanes exactly once per cycle.
 # Every lane contributes 3 + 6 + ... + 192 over 64 cycles.
 SLICE_STRIDE_ORACLE = 32_768 * 3 * (64 * 65 // 2)
-CHECKSUMS = {"array_ring": ARRAY_RING_ORACLE, "slice_stride": SLICE_STRIDE_ORACLE}
+CHECKSUMS = {"array_ring": ARRAY_RING_ORACLE, "slice_stride": SLICE_STRIDE_ORACLE,
+             "epoch_scratch": 250_000 * 250_001 // 2}
 
 
 def invoke(argv, cwd):
