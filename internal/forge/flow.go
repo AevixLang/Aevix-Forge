@@ -114,7 +114,6 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if f.Slices < 0 || f.Slices > 8 || (f.Slices != 0 && f.Epochs != 0) {
 		return fmt.Errorf("slice descriptors require a root frame and at most eight slots")
 	}
-	var sliceReady [8]bool
 	validSlice := func(id int64) bool { return id >= 0 && id < int64(f.Slices) }
 	words := 0
 	if len(f.Arrays) > 64 {
@@ -180,21 +179,20 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			switch v.Op {
 			case Const:
 			case AllocSlice:
-				if i != 0 || !validSlice(v.Imm) || sliceReady[v.Imm] || !isWord(v.A, here) || v.B != 0 {
-					return fmt.Errorf("block %d value %d: slice requires one entry allocation and a prior length word", i, here)
+				if !validSlice(v.Imm) || !isWord(v.A, here) || v.B != 0 {
+					return fmt.Errorf("block %d value %d: slice allocation requires a valid descriptor and a prior length word", i, here)
 				}
-				sliceReady[v.Imm] = true
 				kinds[here] = unavailable
 			case LenSlice, CheckSliceIndex:
-				if !validSlice(v.Imm) || !sliceReady[v.Imm] || v.B != 0 ||
+				if !validSlice(v.Imm) || v.B != 0 ||
 					(v.Op == LenSlice && v.A != 0) || (v.Op == CheckSliceIndex && !isWord(v.A, here)) {
-					return fmt.Errorf("block %d value %d: slice operation needs an initialized descriptor", i, here)
+					return fmt.Errorf("block %d value %d: slice operation has invalid descriptor or operands", i, here)
 				}
 				if v.Op == CheckSliceIndex {
 					kinds[here], arrayFor[here] = checkedSliceIndex, v.Imm
 				}
 			case LoadSliceElement, StoreSliceElement:
-				if !validSlice(v.Imm) || !sliceReady[v.Imm] || v.A < 0 || v.A >= here ||
+				if !validSlice(v.Imm) || v.A < 0 || v.A >= here ||
 					kinds[v.A] != checkedSliceIndex || arrayFor[v.A] != v.Imm ||
 					(v.Op == StoreSliceElement && !isWord(v.B, here)) || (v.Op == LoadSliceElement && v.B != 0) {
 					return fmt.Errorf("block %d value %d: access needs a prior checked index for the same slice", i, here)
@@ -324,13 +322,6 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				return fmt.Errorf("block %d value %d: unsupported instruction", i, here)
 			}
 		}
-		if i == 0 {
-			for _, ready := range sliceReady[:f.Slices] {
-				if !ready {
-					return fmt.Errorf("slice descriptor lacks an entry allocation")
-				}
-			}
-		}
 		if callCount != len(b.Calls) || memoryCount != len(b.Memory) {
 			return fmt.Errorf("block %d: extraneous operation descriptor", i)
 		}
@@ -406,6 +397,9 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	}
 	if count != len(f.Blocks) {
 		return fmt.Errorf("unreachable block")
+	}
+	if err := f.verifySliceLifetimes(); err != nil {
+		return err
 	}
 	return f.verifyEpochs()
 }

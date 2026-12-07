@@ -98,12 +98,14 @@ evaluates all elements before replacing the destination. Other element
 types, slices, nested arrays, parameters and references are not supported.
 For a named local fixed array, `len(a)` is a compile-time signed i32 value.
 
-An entry-block local `new i64[n]` accepts a positive integer literal or a runtime i32/u32 count,
+An outer-scope local `new i64[n]` accepts a positive integer literal or a runtime i32/u32 count,
 checks the full count against the arena byte limit, and zeroes the allocation.
 An invalid literal is rejected at compile time. `len(a)` returns signed i32; indexing and indexed assignments
 require checked i32 indexes, with the destination checked before RHS
 effects. The pointer and length are private to the function frame and
-cannot be reassigned or passed out. This first slice path does not support
+cannot be reassigned or passed out. The verifier checks that allocation
+precedes every access, with no path that re-enters the allocation. This
+slice path does not support
 epochs in the same function or copying/aliasing slices.
 
 

@@ -65,8 +65,8 @@ func i64SliceLiteralLength(size *aevNode) (int64, bool, error) {
 }
 
 func (l *aevLower) declareSlice(c *aevCursor, name string, size *aevNode, depth int) error {
-	if c.block != 0 || depth != 0 || l.flow.Slices >= 8 || l.flow.Cells >= 64 {
-		return fmt.Errorf("slice allocation requires function entry and an available descriptor")
+	if depth != 0 || l.flow.Slices >= 8 || l.flow.Cells >= 64 {
+		return fmt.Errorf("slice allocation requires the function's outer scope and an available descriptor")
 	}
 	literal, constant, err := i64SliceLiteralLength(size)
 	if err != nil {

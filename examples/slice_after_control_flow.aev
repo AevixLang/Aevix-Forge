@@ -1,0 +1,11 @@
+func count(): i32 { return 3; }
+let n: i32 = count();
+let one: i32 = 1;
+let zero: i32 = 0;
+if (n > zero) {
+    n = n + one;
+}
+let a = new i64[n];
+let val: i64 = 42;
+a[n - one] = val;
+print len(a), a[0], a[n - one];

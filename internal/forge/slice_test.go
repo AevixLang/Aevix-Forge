@@ -22,10 +22,6 @@ func TestVerifiedSliceDescriptor(t *testing.T) {
 		{"duplicate-allocation", func(f *Flow) { f.Blocks[0].Values[1].Imm = 0 }},
 		{"missing-allocation", func(f *Flow) { f.Blocks[0].Values[1] = Inst{Op: Const} }},
 		{"length-before-allocation", func(f *Flow) { f.Blocks[0].Values[0] = Inst{Op: LenSlice} }},
-		{"allocation-in-later-block", func(f *Flow) {
-			f.Blocks = append(f.Blocks, f.Blocks[0])
-			f.Blocks[0] = Block{Params: 1, End: Term{Op: Jump, Yes: Edge{To: 1, Args: []int{0}}}}
-		}},
 		{"unchecked-index", func(f *Flow) { f.Blocks[0].Values[4].A = 0 }},
 		{"other-slice", func(f *Flow) { f.Blocks[0].Values[4].Imm = 1 }},
 		{"index-as-word", func(f *Flow) { f.Blocks[0].Values[3].B = 3 }},
@@ -42,6 +38,46 @@ func TestVerifiedSliceDescriptor(t *testing.T) {
 			test.edit(&f)
 			if err := f.Verify(); err == nil {
 				t.Fatal("accepted invalid slice operation")
+			}
+		})
+	}
+}
+
+func TestSliceAllocationDominance(t *testing.T) {
+	fixture := func() Flow {
+		return Flow{Slices: 1, Blocks: []Block{
+			{Params: 1, Values: []Inst{{Op: Const, Imm: 0}, {Op: Eq, A: 0, B: 1}},
+				End: Term{Op: Branch, Value: 2, Yes: Edge{To: 1}, No: Edge{To: 2}}},
+			{End: Term{Op: Jump, Yes: Edge{To: 3}}},
+			{End: Term{Op: Jump, Yes: Edge{To: 3}}},
+			{Values: []Inst{{Op: Const, Imm: 3}, {Op: AllocSlice, A: 0}},
+				End: Term{Op: Jump, Yes: Edge{To: 4}}},
+			{Values: []Inst{{Op: LenSlice}}, End: Term{Op: Ret, Value: 0}},
+		}}
+	}
+	if err := fixture().Verify(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		modify func(*Flow)
+	}{
+		{"bypass-allocation", func(f *Flow) { f.Blocks[1].End.Yes.To = 4 }},
+		{"reenter-allocation", func(f *Flow) {
+			f.Blocks[4].Values = append(f.Blocks[4].Values, Inst{Op: Const}, Inst{Op: Eq, A: 0, B: 1})
+			f.Blocks[4].End = Term{Op: Branch, Value: 2, Yes: Edge{To: 3}, No: Edge{To: 5}}
+			f.Blocks = append(f.Blocks, Block{Values: []Inst{{Op: Const}}, End: Term{Op: Ret, Value: 0}})
+		}},
+		{"same-block-use-before-allocation", func(f *Flow) {
+			f.Blocks[3].Values = append([]Inst{{Op: LenSlice}}, f.Blocks[3].Values...)
+			f.Blocks[3].Values[2].A = 1
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := fixture()
+			tc.modify(&f)
+			if err := f.Verify(); err == nil {
+				t.Fatal("accepted invalid allocation path")
 			}
 		})
 	}

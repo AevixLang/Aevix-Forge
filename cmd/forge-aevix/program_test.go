@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("i64-slice-after-control-flow", func(t *testing.T) {
+		checkStandalone(t, "slice_after_control_flow.aev", "4 0 42\n")
+	})
 	t.Run("literal-i64-slice", func(t *testing.T) {
 		checkStandalone(t, "literal_i64_slice.aev", "3 0 0\n17 0\n")
 	})
