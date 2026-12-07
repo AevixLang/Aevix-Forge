@@ -74,13 +74,16 @@ func (l *aevLower) assignArray(c *aevCursor, id int, raw json.RawMessage) error 
 		return fmt.Errorf("invalid fixed i64 array value")
 	}
 	n := l.flow.Arrays[id]
+	if l.flow.isTextArray(id) {
+		return fmt.Errorf("whole text array assignments are not supported")
+	}
 	if rhs.Type == "Variable" {
 		var name string
 		if json.Unmarshal(rhs.Value, &name) != nil {
 			return fmt.Errorf("invalid source array binding")
 		}
 		ref, ok := c.cells[name]
-		if !ok || !l.isArray(ref) || l.flow.Arrays[l.arrayCells[ref.Index]] != n {
+		if !ok || !l.isArray(ref) || l.flow.isTextArray(l.arrayCells[ref.Index]) || l.flow.Arrays[l.arrayCells[ref.Index]] != n {
 			return fmt.Errorf("fixed array copy needs a local array of the same element type and size")
 		}
 		_, err := l.append(c, Inst{Op: CopyArray, A: id, B: l.arrayCells[ref.Index]})
@@ -141,6 +144,9 @@ func (l *aevLower) arrayIndex(c *aevCursor, node *aevNode, depth int) (checked, 
 		id, check, load, store = l.sliceCells[ref.Index], CheckSliceIndex, LoadSliceElement, StoreSliceElement
 	} else {
 		id = l.arrayCells[ref.Index]
+		if l.flow.isTextArray(id) {
+			load, store = LoadTextElement, StoreTextElement
+		}
 	}
 	var index int
 	if node.Index.Type == "Number" {
@@ -166,6 +172,9 @@ func (l *aevLower) loadIndexed(c *aevCursor, node *aevNode, depth int) (int, err
 	if err != nil {
 		return 0, err
 	}
+	if load == LoadTextElement {
+		return 0, fmt.Errorf("text array element requires a string context")
+	}
 	return l.append(c, Inst{Op: load, A: index, Imm: int64(id)})
 }
 
@@ -186,6 +195,21 @@ func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw jso
 	}
 	checked, id, load, store, err := l.arrayIndex(c, node, 0)
 	if err != nil {
+		return err
+	}
+	if store == StoreTextElement {
+		if op != "=" {
+			return fmt.Errorf("text array elements currently support only plain assignment")
+		}
+		var rhs aevNode
+		if json.Unmarshal(raw, &rhs) != nil {
+			return fmt.Errorf("expected a string value")
+		}
+		text, err := l.textOperand(c, &rhs)
+		if err != nil {
+			return err
+		}
+		_, err = l.append(c, Inst{Op: store, A: checked, B: text, Imm: int64(id)})
 		return err
 	}
 	// The bounds check and compound target read precede RHS effects.

@@ -85,7 +85,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program {
 					return fmt.Errorf("checked Linux integer operations require a standalone program")
 				}
-			case CheckIndex, LoadElement, StoreElement, CopyArray, AllocSlice, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement:
+			case CheckIndex, LoadElement, StoreElement, LoadTextElement, StoreTextElement, CopyArray, AllocSlice, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement:
 				if !program {
 					return fmt.Errorf("checked Linux arrays require a standalone program")
 				}
@@ -362,6 +362,17 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovl %d(%%rsp), %%eax\n\tcmpl $%d, %%eax\n\tjb %s\n", slot(v.A), length, label)
 				put("\tmovl %%eax, %%esi\n\tmovl $%d, %%edx\n\tleaq .Lforge_linux_array_oob(%%rip), %%rdi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n", length)
 				put("\tmovl $1, %%edi\n\tcall exit@PLT\n\tud2\n%s:\n", label)
+			case LoadTextElement, StoreTextElement:
+				base := f.TextArrayBases[int(v.Imm)]
+				put("\tmovq %d(%%rsp), %%rcx\n", slot(v.A))
+				for _, offset := range []func(int) int{cell, textLen} {
+					if v.Op == LoadTextElement {
+						put("\tmovq %d(%%rsp,%%rcx,8), %%rax\n\tmovq %%rax, %d(%%rsp)\n", offset(base), offset(v.B))
+					} else {
+						put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp,%%rcx,8)\n", offset(v.B), offset(base))
+					}
+				}
+				continue
 			case LoadElement:
 				put("\tmovq %d(%%rsp), %%rcx\n\tmovq %d(%%rsp,%%rcx,8), %%rax\n", slot(v.A), arrayOffsets[v.Imm])
 			case StoreElement:

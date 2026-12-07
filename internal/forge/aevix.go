@@ -988,6 +988,15 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				}
 				continue
 			}
+			if size := localTextArraySize(s); size != 0 && l.allowPrint {
+				if name == "" || shadow || cellShadow {
+					return nil, fmt.Errorf("invalid local text array name")
+				}
+				if err := l.declareTextArray(c, name, size); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if allocation, typ, ok := sliceAllocation(s); ok {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported slice local declaration")
@@ -1544,6 +1553,9 @@ func (l *aevLower) isTextExprDepth(c *aevCursor, n *aevNode, depth int) bool {
 	if n.Type == "String" || isArgText(n) || isFileNext(n) || isFormatText(n) || isSubstrText(n) {
 		return true
 	}
+	if n.Type == "Index" {
+		return l.isTextArrayIndex(c, n)
+	}
 	if n.Type == "Add" {
 		return l.isTextExprDepth(c, n.Left, depth+1) && l.isTextExprDepth(c, n.Right, depth+1)
 	}
@@ -1616,6 +1628,18 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 			return 0, err
 		}
 		return slot, l.assignLiteralTextCall(c, slot, callee, n)
+	}
+	if l.isTextArrayIndex(c, n) {
+		checked, id, _, _, err := l.arrayIndex(c, n, 0)
+		if err != nil {
+			return 0, err
+		}
+		cell, err := l.newTextCell(c)
+		if err != nil {
+			return 0, err
+		}
+		_, err = l.append(c, Inst{Op: LoadTextElement, A: checked, B: cell, Imm: int64(id)})
+		return cell, err
 	}
 	if n != nil && isSubstrText(n) {
 		return l.substrText(c, n)

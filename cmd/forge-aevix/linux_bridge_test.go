@@ -703,3 +703,7 @@ func TestPrivateLiteralStringResults(t *testing.T) {
 func TestInferredTextLocalBindings(t *testing.T) {
 	checkStandalone(t, "inferred_text_local_bindings.aev", "日本 日本語 日本語 日本\n")
 }
+
+func TestSmallIndexedStringArrays(t *testing.T) {
+	checkStandalone(t, "small_indexed_string_arrays.aev", "4 0\n雪 雪雪 6\n0 雪雪\n")
+}

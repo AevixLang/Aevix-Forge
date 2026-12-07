@@ -633,6 +633,32 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				put("\tmov w0, #1\n\tbl _exit\n\tbrk #0\n%s:\n\tmov w9, w9\n", label)
 				write(9, b.Params+j)
 				continue
+			case LoadTextElement, StoreTextElement:
+				base := f.TextArrayBases[int(v.Imm)]
+				offsets := [2]int{slots, textLenBase}
+				for _, start := range offsets {
+					if fixed := staticIndexes[v.A]; fixed != 0 {
+						at := start + base + fixed - 1
+						if v.Op == LoadTextElement {
+							load(11, at)
+							store(11, start+v.B)
+						} else {
+							load(11, start+v.B)
+							store(11, at)
+						}
+						continue
+					}
+					read(9, v.A)
+					put("\tadd x10, sp, #%d\n", 8*(start+base))
+					if v.Op == LoadTextElement {
+						put("\tldr x11, [x10, x9, lsl #3]\n")
+						store(11, start+v.B)
+					} else {
+						load(11, start+v.B)
+						put("\tstr x11, [x10, x9, lsl #3]\n")
+					}
+				}
+				continue
 			case LoadElement, StoreElement:
 				if offset := staticIndexes[v.A]; offset != 0 {
 					slot := arraySlots[v.Imm] + offset - 1

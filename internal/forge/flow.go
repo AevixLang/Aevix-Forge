@@ -91,6 +91,8 @@ const (
 	FileReplace       // A: live path string slot; B: live payload string slot
 	StdoutPut         // A: live payload string slot, without newline
 	FileOpenChecked   // A: live path slot; positive handle or negated status
+	LoadTextElement   // A: checked index, B: destination text slot, Imm: array ID
+	StoreTextElement  // A: checked index, B: source text slot, Imm: array ID
 	SelectTextLiteral // A: live destination, B: ordinal, Imm: choice table id
 )
 
@@ -158,6 +160,7 @@ type Flow struct {
 	TextOwners       map[int]int // cell to owner site; missing means root
 	Blocks           []Block
 	Cells            int
+	TextArrayBases   map[int]int // array id to first of its consecutive text slots
 	Arrays           []int       // lengths of separate, non-addressable i64 arrays
 	Slices           int         // separately stored, non-addressable i64 slice descriptors
 	SliceParams      map[int]int // logical entry parameter to incoming descriptor
@@ -239,6 +242,19 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	}
 	if f.TextCells>>f.Cells != 0 || (f.TextCells != 0 && (len(f.Texts) == 0 || f.Texts[0] != "")) {
 		return fmt.Errorf("invalid text cell declaration or missing empty string")
+	}
+	var arrayTextCells uint64
+	for id, base := range f.TextArrayBases {
+		if id < 0 || id >= len(f.Arrays) || base < 0 || base > f.Cells || f.Arrays[id] > f.Cells-base {
+			return fmt.Errorf("invalid local text array range")
+		}
+		for cell := base; cell < base+f.Arrays[id]; cell++ {
+			bit := uint64(1) << cell
+			if f.TextCells&bit == 0 || arrayTextCells&bit != 0 || f.TextOwners[base] != f.TextOwners[cell] {
+				return fmt.Errorf("overlapping or invalid local text array slot")
+			}
+			arrayTextCells |= bit
+		}
 	}
 	if f.F64Cells>>f.Cells != 0 || f.F64Cells&f.TextCells != 0 {
 		return fmt.Errorf("invalid f64 cells")
@@ -384,16 +400,22 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				}
 				kinds[here], arrayFor[here] = checkedIndex, v.Imm
 			case LoadElement, StoreElement:
-				if v.A < 0 || v.A >= here || kinds[v.A] != checkedIndex || arrayFor[v.A] != v.Imm ||
+				if v.A < 0 || v.A >= here || kinds[v.A] != checkedIndex || arrayFor[v.A] != v.Imm || f.isTextArray(int(v.Imm)) ||
 					(v.Op == StoreElement && !isWord(v.B, here)) || (v.Op == LoadElement && v.B != 0) {
 					return fmt.Errorf("block %d value %d: access needs a prior checked index for the same array", i, here)
 				}
 				if v.Op == StoreElement {
 					kinds[here] = unavailable
 				}
+			case LoadTextElement, StoreTextElement:
+				if v.A < 0 || v.A >= here || kinds[v.A] != checkedIndex || arrayFor[v.A] != v.Imm || !f.isTextArray(int(v.Imm)) ||
+					!textCell(v.B) || arrayTextCells&(uint64(1)<<v.B) != 0 {
+					return fmt.Errorf("block %d value %d: text access needs a prior checked index and a separate text cell", i, here)
+				}
+				kinds[here] = unavailable
 			case CopyArray:
 				if v.A < 0 || v.A >= len(f.Arrays) || v.B < 0 || v.B >= len(f.Arrays) ||
-					v.Imm != 0 || f.Arrays[v.A] != f.Arrays[v.B] {
+					v.Imm != 0 || f.Arrays[v.A] != f.Arrays[v.B] || f.isTextArray(v.A) || f.isTextArray(v.B) {
 					return fmt.Errorf("block %d value %d: array copy requires equally sized arrays", i, here)
 				}
 				kinds[here] = unavailable

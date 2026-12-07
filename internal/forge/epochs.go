@@ -100,6 +100,11 @@ func (f Flow) verifyEpochs() error {
 				if depth(ins.A) < 0 || depth(ins.B) < 0 {
 					return fmt.Errorf("block %d: atomic output uses a string outside its epoch", id)
 				}
+			case LoadTextElement, StoreTextElement:
+				array, other := depth(f.TextArrayBases[int(ins.Imm)]), depth(ins.B)
+				if array < 0 || other < 0 || (ins.Op == LoadTextElement && array > other) || (ins.Op == StoreTextElement && other > array) {
+					return fmt.Errorf("block %d: text array access would outlive its owner", id)
+				}
 			case CopyText:
 				dest, src := depth(ins.A), depth(ins.B)
 				if dest < 0 || src < 0 || src > dest {
