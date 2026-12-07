@@ -111,8 +111,8 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if f.Cells < 0 || f.Cells > 64 {
 		return fmt.Errorf("invalid number of local cells")
 	}
-	if f.Slices < 0 || f.Slices > 8 || (f.Slices != 0 && f.Epochs != 0) {
-		return fmt.Errorf("slice descriptors require a root frame and at most eight slots")
+	if f.Slices < 0 || f.Slices > 8 {
+		return fmt.Errorf("expected at most eight slice descriptors")
 	}
 	validSlice := func(id int64) bool { return id >= 0 && id < int64(f.Slices) }
 	words := 0

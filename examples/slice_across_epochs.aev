@@ -1,0 +1,14 @@
+let a = new i64[2];
+let initial: string = "slice";
+let big: i64 = 42;
+let small: i64 = 7;
+epoch {
+    let label: string = initial + " alive";
+    a[0] = big;
+    epoch {
+        a[1] = small;
+    }
+    print label, a[0];
+}
+let b = new i64[2];
+print len(a), a[0], a[1], b[1];

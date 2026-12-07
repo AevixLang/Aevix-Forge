@@ -104,9 +104,9 @@ An invalid literal is rejected at compile time. `len(a)` returns signed i32; ind
 require checked i32 indexes, with the destination checked before RHS
 effects. The pointer and length are private to the function frame and
 cannot be reassigned or passed out. The verifier checks that allocation
-precedes every access, with no path that re-enters the allocation. This
-slice path does not support
-epochs in the same function or copying/aliasing slices.
+precedes every access, with no path that re-enters the allocation. A root slice can be used or
+updated inside nested epochs and remains valid after rollback. Allocation
+inside an epoch, copying and aliasing slices are not supported.
 
 
 Top-level flat structures with up to 16 `i64`, `i32`, `u32` or `bool` fields per

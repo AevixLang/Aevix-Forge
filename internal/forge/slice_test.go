@@ -31,7 +31,6 @@ func TestVerifiedSliceDescriptor(t *testing.T) {
 			f.Blocks[0].End = Term{Op: Jump, Yes: Edge{To: 1, Args: []int{3}}}
 			f.Blocks = append(f.Blocks, Block{Params: 1, End: Term{Op: Ret}})
 		}},
-		{"root-frame-only", func(f *Flow) { f.Epochs = 1 }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := fixture()
@@ -80,5 +79,23 @@ func TestSliceAllocationDominance(t *testing.T) {
 				t.Fatal("accepted invalid allocation path")
 			}
 		})
+	}
+}
+
+func TestRootSliceAcrossEpoch(t *testing.T) {
+	f := Flow{Slices: 1, Epochs: 1, Blocks: []Block{{Params: 1, Values: []Inst{
+		{Op: AllocSlice, A: 0},
+		{Op: EpochBegin, Imm: 1},
+		{Op: CheckSliceIndex, A: 0},
+		{Op: StoreSliceElement, A: 3, B: 0},
+		{Op: EpochEnd, Imm: 1},
+		{Op: LenSlice},
+	}, End: Term{Op: Ret, Value: 6}}}}
+	if err := f.Verify(); err != nil {
+		t.Fatal(err)
+	}
+	f.Blocks[0].Values[0], f.Blocks[0].Values[1] = f.Blocks[0].Values[1], f.Blocks[0].Values[0]
+	if err := f.Verify(); err == nil {
+		t.Fatal("accepted a root slice whose allocation can be rolled back")
 	}
 }

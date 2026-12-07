@@ -38,6 +38,13 @@ func (f Flow) verifyEpochs() error {
 		}
 		for _, ins := range b.Values {
 			switch ins.Op {
+			case AllocSlice:
+				// Slice descriptors are immutable and may be used in nested
+				// epochs, but their allocation must never be rolled back by
+				// ending a local epoch.
+				if len(stack) != 0 {
+					return fmt.Errorf("block %d: root slice allocated inside an epoch", id)
+				}
 			case EpochBegin:
 				site := int(ins.Imm)
 				if slices.Contains(stack, site) {
