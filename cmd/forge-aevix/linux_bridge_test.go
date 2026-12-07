@@ -699,3 +699,7 @@ func TestPrivateLiteralStringResults(t *testing.T) {
 	}
 	checkStandalone(t, "private_literal_string_results.aev", "9\n雪 3\n9\n0\n9\n雪\n9\nmissing ready 雪\n")
 }
+
+func TestInferredTextLocalBindings(t *testing.T) {
+	checkStandalone(t, "inferred_text_local_bindings.aev", "日本 日本語 日本語 日本\n")
+}

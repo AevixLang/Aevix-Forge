@@ -923,7 +923,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				// other expression families.
 				var src aevNode
 				if json.Unmarshal(s.Value, &src) == nil {
-					if _, text := l.textCall(&src); text {
+					if l.allowPrint && l.isTextExpr(c, &src) {
 						s.VarType = "string"
 					} else if l.isBoolCall(&src) {
 						s.VarType = "bool"

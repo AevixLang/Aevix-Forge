@@ -1,0 +1,5 @@
+let prefix = "日本";
+let combined = prefix + "語";
+let alias = combined;
+let substring = substr(alias, 0, 6);
+print prefix, combined, alias, substring;
