@@ -29,6 +29,8 @@ const (
 	PrintLine
 	SignI32
 	CheckI32
+	SDiv32
+	SRem32
 )
 
 type TermOp uint8
@@ -230,7 +232,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if !isWord(v.A, here) || v.B != 0 || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: signed i32 conversion requires one prior word", i, here)
 				}
-			case Add, Sub, Mul, Eq, Ult, Slt, SDiv, SRem:
+			case Add, Sub, Mul, Eq, Ult, Slt, SDiv, SRem, SDiv32, SRem32:
 				if !isWord(v.A, here) || !isWord(v.B, here) {
 					return fmt.Errorf("block %d value %d: expected earlier word operands", i, here)
 				}

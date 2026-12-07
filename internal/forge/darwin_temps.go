@@ -14,7 +14,7 @@ func darwinBlockTemps(b Block, void bool) (regs [256]int) {
 		case Const, LoadCell:
 		case StoreCell, SignI32, CheckI32:
 			last[v.A] = at
-		case Add, Sub, Mul, Eq, Ult, Slt, SDiv, SRem:
+		case Add, Sub, Mul, Eq, Ult, Slt, SDiv, SRem, SDiv32, SRem32:
 			last[v.A], last[v.B] = at, at
 		default:
 			return regs

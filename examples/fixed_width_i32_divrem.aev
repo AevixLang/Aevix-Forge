@@ -1,0 +1,12 @@
+let zero: i32 = 0;
+let one: i32 = 1;
+let two: i32 = 2;
+let high: i32 = 2147483647;
+let low: i32 = (zero - high) - one;
+let neg: i32 = zero - two;
+let a: i32 = 17;
+let b: i32 = zero - a;
+print a / neg, a % neg, b / two, b % two;
+print low / two, low % two;
+b /= two;
+print b;

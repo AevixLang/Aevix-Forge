@@ -107,7 +107,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == CheckI32 || v.Op == SDiv || v.Op == SRem || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == CheckI32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -372,6 +372,17 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 						op = "mul"
 					}
 					put("\t%s x%d, x%d, x%d\n", op, dest, a, b)
+				case SDiv32, SRem32:
+					read(9, v.A)
+					read(10, v.B)
+					label := fmt.Sprintf("Lforge_arith_%d_%d_%d", index, i, j)
+					emitDarwinDivGuard(out, label, true)
+					if v.Op == SDiv32 {
+						put("\tsdiv w11, w9, w10\n")
+					} else {
+						put("\tsdiv w11, w9, w10\n\tmsub w11, w11, w10, w9\n")
+					}
+					put("\tsxtw x%d, w11\n", dest)
 				case SDiv, SRem:
 					read(9, v.A)
 					read(10, v.B)
@@ -379,11 +390,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					divisor := literals[v.B]
 					if !divisor.known || divisor.value == 0 || divisor.value == -1 {
 						label := fmt.Sprintf("Lforge_arith_%d_%d_%d", index, i, j)
-						// Do not inherit ARM's defined zero/overflow result: Aevix must fail.
-						put("\tcbz x10, %s_zero\n\tcmn x10, #1\n\tb.ne %s_ok\n", label, label)
-						put("\tmovz x11, #32768, lsl #48\n\tcmp x9, x11\n\tb.ne %s_ok\n", label)
-						put("\tmov w0, #1\n\tb %s_fail\n%s_zero:\n\tmov w0, #0\n", label, label)
-						put("%s_fail:\n\tbl ___aevix_invalid_integer_arithmetic\n\tbrk #0\n%s_ok:\n", label, label)
+						emitDarwinDivGuard(out, label, false)
 					}
 					if multiplier, shift, ok := reciprocalI64(divisor.value); divisor.known && ok {
 						// The unsigned reciprocal occupies all 64 bits. SMULH
@@ -460,4 +467,16 @@ func emitDarwinWord(out *strings.Builder, reg int, value uint64) {
 			fmt.Fprintf(out, "\tmovk x%d, #%d, lsl #%d\n", reg, part, shift)
 		}
 	}
+}
+
+func emitDarwinDivGuard(out *strings.Builder, label string, narrow bool) {
+	// ARM defines zero and signed-overflow results; Aevix diagnoses them.
+	reg, shift := "x", 48
+	if narrow {
+		reg, shift = "w", 16
+	}
+	fmt.Fprintf(out, "\tcbz %s10, %s_zero\n\tcmn %s10, #1\n\tb.ne %s_ok\n", reg, label, reg, label)
+	fmt.Fprintf(out, "\tmovz %s11, #32768, lsl #%d\n\tcmp %s9, %s11\n\tb.ne %s_ok\n", reg, shift, reg, reg, label)
+	fmt.Fprintf(out, "\tmov w0, #1\n\tb %s_fail\n%s_zero:\n\tmov w0, #0\n", label, label)
+	fmt.Fprintf(out, "%s_fail:\n\tbl ___aevix_invalid_integer_arithmetic\n\tbrk #0\n%s_ok:\n", label, label)
 }

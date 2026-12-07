@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("fixed-width-i32-divrem", func(t *testing.T) {
+		checkStandalone(t, "fixed_width_i32_divrem.aev", "-8 1 -8 -1\n-1073741824 0\n-8\n")
+	})
 	t.Run("fixed-width-i32-locals", func(t *testing.T) {
 		checkStandalone(t, "fixed_width_i32_locals.aev", "-2147483648 true\n2147483647\n-2\n12 0\n")
 	})

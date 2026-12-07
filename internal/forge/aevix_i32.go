@@ -22,7 +22,7 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 		return ok && l.isI32(ref)
 	case "Call":
 		return n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0
-	case "Add", "Sub", "Mul":
+	case "Add", "Sub", "Mul", "Div", "Mod":
 		return l.isI32Expr(c, n.Left, depth+1) && l.isI32Expr(c, n.Right, depth+1)
 	}
 	return false
@@ -30,7 +30,7 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 
 // exprI32 leaves a canonical sign-extended word. Widening then narrowing
 // addition/subtraction/multiplication preserves exactly the low 32 bits.
-// Width-specific division and remainder intentionally remain unsupported.
+// Division and remainder have their own checked width-specific operators.
 func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if n == nil || depth > 32 {
 		return 0, fmt.Errorf("signed i32 expression exceeds bridge limits")
@@ -68,6 +68,10 @@ func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 			op = Sub
 		} else if n.Type == "Mul" {
 			op = Mul
+		} else if n.Type == "Div" {
+			return l.append(c, Inst{Op: SDiv32, A: left, B: right})
+		} else if n.Type == "Mod" {
+			return l.append(c, Inst{Op: SRem32, A: left, B: right})
 		}
 		value, err = l.append(c, Inst{Op: op, A: left, B: right})
 	}
@@ -116,6 +120,8 @@ func (l *aevLower) storeI32(c *aevCursor, ref CellRef, op string, data json.RawM
 			arithmetic = Sub
 		case "*=":
 			arithmetic = Mul
+		case "/=":
+			arithmetic = SDiv32
 		default:
 			return fmt.Errorf("unsupported signed i32 assignment %q", op)
 		}
@@ -123,9 +129,11 @@ func (l *aevLower) storeI32(c *aevCursor, ref CellRef, op string, data json.RawM
 		if err != nil {
 			return err
 		}
-		v, err = l.append(c, Inst{Op: SignI32, A: v})
-		if err != nil {
-			return err
+		if arithmetic != SDiv32 {
+			v, err = l.append(c, Inst{Op: SignI32, A: v})
+			if err != nil {
+				return err
+			}
 		}
 	}
 	_, err = l.memory(c, StoreCell, ref, v)
