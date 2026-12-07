@@ -81,9 +81,9 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 		for _, v := range b.Values {
 			switch v.Op {
 			case Const, Add, Sub, Mul, Eq, Ult, Slt, Slt32, SignI32, ZeroU32, Call, LoadCell, StoreCell:
-			case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32:
+			case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32, CheckI32, CheckU32, CheckNonnegative:
 				if !program {
-					return fmt.Errorf("checked Linux division requires a standalone program")
+					return fmt.Errorf("checked Linux integer operations require a standalone program")
 				}
 			case ArgText:
 				if !program || !entry {
@@ -260,6 +260,20 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32:
 				label := fmt.Sprintf(".Lforge_linux_div_%d_%d_%d", index, i, j)
 				emitLinuxCheckedDivision(out, v.Op, label, slot(v.A), slot(v.B))
+			case CheckI32, CheckU32, CheckNonnegative:
+				label := fmt.Sprintf(".Lforge_linux_convert_%d_%d_%d", index, i, j)
+				put("\tmovq %d(%%rsp), %%rax\n", slot(v.A))
+				if v.Op == CheckNonnegative {
+					put("\ttestq %%rax, %%rax\n\tjns %s\n", label)
+				} else {
+					if v.Op == CheckI32 {
+						put("\tmovslq %%eax, %%rcx\n")
+					} else {
+						put("\tmovl %%eax, %%ecx\n")
+					}
+					put("\tcmpq %%rcx, %%rax\n\tje %s\n", label)
+				}
+				put("\tcall %s@PLT\n\tud2\n%s:\n", linuxRuntimeName(v.Op), label)
 			case Slt32:
 				put("\tmovl %d(%%rsp), %%eax\n\tcmpl %d(%%rsp), %%eax\n\tsetl %%al\n\tmovzbq %%al, %%rax\n", slot(v.A), slot(v.B))
 			case SignI32:

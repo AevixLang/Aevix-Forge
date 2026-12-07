@@ -352,3 +352,21 @@ func TestLinuxTypedIntegerCalls(t *testing.T) {
 	}
 	checkStandalone(t, "linux_typed_integer_calls.aev", "-2147483631 17\n-2147483648 0 0 1 18446744073709551615\n")
 }
+
+func TestLinuxCheckedIntegerCasts(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	var plan linuxLinkPlan
+	if err := runTargetWithLinkPlan(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/linux_checked_integer_casts.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil, &plan); err != nil {
+		t.Fatal(err)
+	}
+	if !plan.requireRuntime || !strings.Contains(out.String(), "call __aevix_invalid_numeric_conversion@PLT") {
+		t.Fatal("checked numeric conversion requires the matching trap runtime")
+	}
+	checkStandalone(t, "linux_checked_integer_casts.aev", "before\n-2147483648 2147483647 4294967295 9223372036854775807 18446744073709551615\n")
+}
