@@ -33,9 +33,10 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	}
 	fmt.Fprintf(&out, ".globl %s\n", entryName)
 
+	allocating := arenaAllocationEffects(m.Functions)
 	hasArrays := false
 	for i, f := range m.Functions {
-		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions)
+		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions, allocating)
 		hasArrays = hasArrays || len(f.Arrays) != 0 || f.Slices != 0
 	}
 	if hasArrays {
@@ -105,7 +106,7 @@ func darwinCellRegisters(f Flow) (regs [64]int, count int) {
 	return regs, count
 }
 
-func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow) {
+func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow, allocating uint32) {
 	nonLeaf := false
 	slots := 0
 	for _, b := range f.Blocks {
@@ -164,8 +165,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	needsRuntimeEpoch := false
 	if f.Epochs != 0 {
 		for _, b := range f.Blocks {
-			for _, v := range b.Values {
-				if v.Op == Call || v.Op == ConcatText || (v.Op == AllocSlice && sliceScratch[v.Imm] == 0) {
+			for j, v := range b.Values {
+				if (v.Op == Call && allocating&(1<<b.Calls[j].Callee) != 0) ||
+					v.Op == ConcatText || (v.Op == AllocSlice && sliceScratch[v.Imm] == 0) {
 					needsRuntimeEpoch = true
 				}
 			}

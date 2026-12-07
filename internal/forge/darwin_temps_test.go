@@ -148,8 +148,18 @@ func TestDarwinElidesOnlyAllocationFreeRuntimeEpoch(t *testing.T) {
 	if err := EmitDarwinARM64Module(&out, Module{Functions: []Flow{f, helper}}); err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(out.String(), "bl ___aevix_epoch") || !strings.Contains(out.String(), "bl Lforge_function_1") {
+		t.Fatalf("nonallocating call should not require runtime epoch marks:\n%s", out.String())
+	}
+	out.Reset()
+	helper.Blocks[0] = Block{Values: []Inst{{Op: Call}}, Calls: map[int]DirectCall{0: {Callee: 2}}, End: Term{Op: Ret}}
+	allocating := Flow{Slices: 1, Blocks: []Block{{Values: []Inst{{Op: Const, Imm: 8}, {Op: AllocSlice}},
+		End: Term{Op: Ret, Value: 0}}}}
+	if err := EmitDarwinARM64Module(&out, Module{Functions: []Flow{f, helper, allocating}}); err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(out.String(), "bl ___aevix_epoch_begin") || !strings.Contains(out.String(), "bl ___aevix_epoch_end") {
-		t.Fatalf("epoch with a call incorrectly became silent:\n%s", out.String())
+		t.Fatalf("epoch incorrectly became silent across transitive allocation:\n%s", out.String())
 	}
 }
 
