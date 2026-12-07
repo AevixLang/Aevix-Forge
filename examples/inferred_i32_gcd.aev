@@ -1,0 +1,13 @@
+func gcd(a: int, b: int) : int {
+    if (a < 0) { a = -a; }
+    if (b < 0) { b = -b; }
+    while (b != 0) {
+        let t = b;
+        b = a % b;
+        a = t;
+    }
+    return a;
+}
+let first: int = to_int(arg(0));
+let second: i32 = to_int(arg(1));
+print gcd(first, second);
