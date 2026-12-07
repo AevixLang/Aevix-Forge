@@ -1,0 +1,11 @@
+func banner(n: i64) : i64 {
+    let source: string = "é!";
+    print "helper", source, len(source);
+    return n;
+}
+let main_text: string = "мир%";
+let copy: string = main_text;
+let empty: string = "";
+let n: i64 = 7;
+let value: i64 = banner(n);
+print "main", copy, len(copy), byte_at(copy, 0), byte_at(copy, -1), byte_at(empty, 0), value;

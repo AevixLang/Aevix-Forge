@@ -26,6 +26,11 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 			return fmt.Errorf("function %d: %w", i, err)
 		}
 		for _, b := range f.Blocks {
+			for _, c := range b.Calls {
+				if m.Program && c.Callee == m.Entry {
+					return fmt.Errorf("synthetic Linux program entry cannot be called")
+				}
+			}
 			for _, v := range b.Values {
 				hasArgCount = hasArgCount || v.Op == ArgCount
 			}
@@ -37,7 +42,16 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1, m.Program, hasArgCount && i == m.Entry)
 	}
 	if m.Program {
-		out.WriteString(".section .rodata\n.Lforge_linux_print_i64:\n.asciz \"%lld\"\n")
+		out.WriteString(".section .rodata\n.Lforge_linux_print_i64:\n.asciz \"%lld\"\n.Lforge_linux_print_span:\n.asciz \"%.*s\"\n.Lforge_linux_text_empty:\n.byte 0\n")
+		for index, f := range m.Functions {
+			for i, t := range f.Texts {
+				fmt.Fprintf(&out, ".Lforge_linux_text_%d_%d:\n", index, i)
+				for k := 0; k < len(t); k++ {
+					fmt.Fprintf(&out, ".byte %d\n", t[k])
+				}
+				out.WriteString(".byte 0\n")
+			}
+		}
 	}
 	if hasArgCount {
 		out.WriteString(".bss\n.p2align 2\n.Lforge_linux_arg_count:\n.zero 4\n")
@@ -51,11 +65,11 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 }
 
 func checkLinuxScalarFlow(f Flow, program, entry bool) error {
-	emptyTextOnly := len(f.Texts) == 0 || (program && len(f.Texts) == 1 && f.Texts[0] == "")
+	textOK := program || len(f.Texts) == 0 && f.TextCells == 0
 
 	if f.Void || f.RefMask|f.I32Args|f.U32Args|f.U64Args|f.F32Args|f.F64Args != 0 ||
 		f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0 ||
-		f.TextCells|f.F32Cells|f.F64Cells != 0 || f.Slices != 0 || len(f.Arrays) != 0 || f.Epochs != 0 || !emptyTextOnly ||
+		f.F32Cells|f.F64Cells != 0 || f.Slices != 0 || len(f.Arrays) != 0 || f.Epochs != 0 || !textOK ||
 		len(f.TextParams) != 0 || len(f.SliceParams) != 0 {
 		return fmt.Errorf("Linux x86-64 flow currently only supports scalar words and local word cells")
 	}
@@ -63,7 +77,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 		for _, v := range b.Values {
 			switch v.Op {
 			case Const, Add, Sub, Mul, Eq, Ult, Slt, Slt32, SignI32, ZeroU32, Call, LoadCell, StoreCell:
-			case PrintWord, PrintSpace, PrintLine, ArgCount:
+			case PrintWord, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -92,7 +106,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		scratch = max(scratch, b.Params)
 		hasCall = hasCall || len(b.Calls) != 0
 		for _, v := range b.Values {
-			hasCall = hasCall || v.Op == PrintWord || v.Op == PrintSpace || v.Op == PrintLine
+			hasCall = hasCall || v.Op == PrintWord || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell
 		}
 	}
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
@@ -100,13 +114,18 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 	if hasCall {
 		argSlots = 2 // most arguments in registers; at most two on the stack
 	}
-	frame := (8*(argSlots+slots+scratch+f.Cells) + 15) &^ 15
+	textSlots := 0
+	if f.TextCells != 0 {
+		textSlots = f.Cells
+	}
+	frame := (8*(argSlots+slots+scratch+f.Cells+textSlots) + 15) &^ 15
 	if hasCall {
 		// SysV enters with rsp == 8 (mod 16); align before making a call.
 		frame += 8
 	}
 	slot := func(i int) int { return 8 * (argSlots + i) }
 	cell := func(i int) int { return slot(slots + scratch + i) }
+	textLen := func(i int) int { return cell(f.Cells + i) }
 	scope := ""
 	if module {
 		scope = fmt.Sprintf("%d_", index)
@@ -137,7 +156,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		}
 	}
 	for i := 0; i < f.Cells; i++ {
-		put("\tmovq $0, %d(%%rsp)\n", cell(i))
+		if f.TextCells&(uint64(1)<<i) != 0 {
+			put("\tleaq .Lforge_linux_text_empty(%%rip), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq $0, %d(%%rsp)\n", cell(i), textLen(i))
+		} else {
+			put("\tmovq $0, %d(%%rsp)\n", cell(i))
+		}
 	}
 	edge := func(e Edge) {
 		// First capture all incoming words. Updating the target slots may
@@ -184,6 +207,25 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovq %d(%%rsp), %%rax\n", cell(b.Memory[j].Index))
 			case StoreCell:
 				put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", slot(v.A), cell(b.Memory[j].Index))
+				continue
+			case SetText:
+				put("\tleaq .Lforge_linux_text_%d_%d(%%rip), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq $%d, %d(%%rsp)\n", index, v.Imm, cell(v.A), len(f.Texts[v.Imm]), textLen(v.A))
+				continue
+			case CopyText:
+				put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", cell(v.B), cell(v.A), textLen(v.B), textLen(v.A))
+				continue
+			case LenText:
+				put("\tmovq %d(%%rsp), %%rax\n", textLen(v.A))
+			case ByteAt:
+				label := fmt.Sprintf(".Lforge_linux_byte_%d_%d_%d", index, i, j)
+				put("\tmovl %d(%%rsp), %%eax\n\tcmpl %d(%%rsp), %%eax\n\tjae %s_bad\n\tmovq %d(%%rsp), %%rdx\n\tmovzbl (%%rdx,%%rax), %%eax\n\tjmp %s_done\n%s_bad:\n\tmovq $-1, %%rax\n%s_done:\n", slot(v.B), textLen(v.A), label, cell(v.A), label, label, label)
+			case PrintText, PrintTextCell:
+				if v.Op == PrintText {
+					put("\tmovl $%d, %%esi\n\tleaq .Lforge_linux_text_%d_%d(%%rip), %%rdx\n", len(f.Texts[v.Imm]), index, v.Imm)
+				} else {
+					put("\tmovl %d(%%rsp), %%esi\n\tmovq %d(%%rsp), %%rdx\n", textLen(v.A), cell(v.A))
+				}
+				put("\tleaq .Lforge_linux_print_span(%%rip), %%rdi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n")
 				continue
 			case PrintWord:
 				put("\tleaq .Lforge_linux_print_i64(%%rip), %%rdi\n\tmovq %d(%%rsp), %%rsi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n", slot(v.A))

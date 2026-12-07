@@ -134,3 +134,23 @@ func TestLinuxArgCount(t *testing.T) {
 	}
 	checkStandalone(t, "linux_arg_count.aev", "0 0\n")
 }
+
+func TestLinuxLocalText(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	source := "../../examples/linux_text.aev"
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", source, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{".Lforge_linux_text_0_1:", ".Lforge_linux_text_1_1:", "jae .Lforge_linux_byte_"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %s", want)
+		}
+	}
+	checkStandalone(t, "linux_text.aev", "helper é! 3\nmain мир% 7 208 -1 -1 7\n")
+}
