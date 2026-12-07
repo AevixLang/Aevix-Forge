@@ -106,6 +106,15 @@ func runProfile(fe, sema, fn, source string, out io.Writer, opts forge.DarwinOpt
 }
 
 func runTargetProfile(fe, sema, fn, source, target string, out io.Writer, opts forge.DarwinOptions, timings compileTimings) error {
+	return runTargetWithLinkPlan(fe, sema, fn, source, target, out, opts, timings, nil)
+}
+
+type linuxLinkPlan struct {
+	requireRuntime bool
+}
+
+func runTargetWithLinkPlan(fe, sema, fn, source, target string, out io.Writer, opts forge.DarwinOptions, timings compileTimings, plan *linuxLinkPlan) error {
+
 	if target != "darwin-arm64" && target != "linux-x86_64" {
 		return fmt.Errorf("unknown target %q", target)
 	}
@@ -166,6 +175,9 @@ func runTargetProfile(fe, sema, fn, source, target string, out io.Writer, opts f
 	done = timings.track("emit_assembly")
 	defer done()
 	if target == "linux-x86_64" {
+		if plan != nil {
+			plan.requireRuntime = forge.LinuxX8664NeedsRuntime(flow)
+		}
 		return forge.EmitLinuxX8664Module(out, flow)
 	}
 	return forge.EmitDarwinARM64ModuleWithOptions(out, flow, opts)

@@ -190,3 +190,26 @@ func TestLinuxBorrowedText(t *testing.T) {
 	}
 	checkStandalone(t, "linux_borrowed_text.aev", " 0\n23\n")
 }
+
+func TestLinuxParseTextLinkPlan(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	for _, tc := range []struct {
+		file string
+		want bool
+	}{{"linux_parse_text.aev", true}, {"linux_numeric_program.aev", false}} {
+		var out bytes.Buffer
+		var plan linuxLinkPlan
+		if err := runTargetWithLinkPlan(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+			"", "../../examples/"+tc.file, "linux-x86_64", &out, forge.DarwinOptions{}, nil, &plan); err != nil {
+			t.Fatal(err)
+		}
+		if plan.requireRuntime != tc.want {
+			t.Fatalf("%s runtime=%t", tc.file, plan.requireRuntime)
+		}
+	}
+	checkStandalone(t, "linux_parse_text.aev", "0 -14\n")
+}

@@ -89,7 +89,8 @@ func buildExecutableTargetProfile(fe, sema, src, output, target string, opts for
 	if err != nil {
 		return err
 	}
-	genErr := runTargetProfile(fe, sema, "", src, target, asm, opts, timings)
+	var plan linuxLinkPlan
+	genErr := runTargetWithLinkPlan(fe, sema, "", src, target, asm, opts, timings, &plan)
 	closeErr := asm.Close()
 	if genErr != nil {
 		return genErr
@@ -102,7 +103,30 @@ func buildExecutableTargetProfile(fe, sema, src, output, target string, opts for
 	defer cancel()
 	var cmd *exec.Cmd
 	if target == "linux-x86_64" {
-		cmd = exec.CommandContext(ctx, "/usr/bin/cc", asm.Name(), "-o", candidate)
+		args := []string{asm.Name()}
+		if plan.requireRuntime {
+			real, err := filepath.EvalSymlinks(sema)
+			if err != nil {
+				return fmt.Errorf("resolve semantic checker: %w", err)
+			}
+			obj := filepath.Join(filepath.Dir(real), "runtime.o")
+			info, err := os.Stat(obj)
+			if err != nil {
+				return fmt.Errorf("Linux runtime object: %w", err)
+			}
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("Linux runtime.o must be a regular file")
+			}
+			if initial != nil && os.SameFile(initial, info) {
+				return fmt.Errorf("output would overwrite Linux runtime.o")
+			}
+			if err := verifyLinuxRuntimeObject(obj); err != nil {
+				return err
+			}
+			args = append(args, obj, "-lm")
+		}
+		args = append(args, "-o", candidate)
+		cmd = exec.CommandContext(ctx, "/usr/bin/cc", args...)
 	} else {
 		cmd = exec.CommandContext(ctx, "/usr/bin/xcrun", "clang", "-arch", "arm64", "-Wl,-dead_strip", asm.Name(), runtimeObject, "-lm", "-o", candidate)
 	}
@@ -190,6 +214,19 @@ func verifyLinuxExecutable(path string) error {
 	if file.Class != elf.ELFCLASS64 || file.Data != elf.ELFDATA2LSB || file.Machine != elf.EM_X86_64 ||
 		(file.Type != elf.ET_EXEC && file.Type != elf.ET_DYN) || file.Entry == 0 {
 		return fmt.Errorf("linker did not produce an x86-64 ELF executable")
+	}
+	return nil
+}
+
+func verifyLinuxRuntimeObject(path string) error {
+	file, err := elf.Open(path)
+	if err != nil {
+		return fmt.Errorf("read Linux runtime.o: %w", err)
+	}
+	defer file.Close()
+	if file.Class != elf.ELFCLASS64 || file.Data != elf.ELFDATA2LSB ||
+		file.Machine != elf.EM_X86_64 || file.Type != elf.ET_REL {
+		return fmt.Errorf("Linux runtime.o must be an x86-64 ELF relocatable object")
 	}
 	return nil
 }

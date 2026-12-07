@@ -15,7 +15,7 @@ func EmitLinuxX8664Flow(w io.Writer, f Flow) error {
 }
 
 // EmitLinuxX8664Module emits checked scalar System V functions or numeric
-// programs. It does not yet implement Aevix runtime calls or aggregate storage.
+// programs and selected runtime calls; aggregate storage is still unsupported.
 func EmitLinuxX8664Module(w io.Writer, m Module) error {
 	if err := m.Verify(); err != nil {
 		return err
@@ -85,7 +85,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell:
+			case PrintWord, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, ParseTextI32:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -114,7 +114,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		scratch = max(scratch, b.Params)
 		hasCall = hasCall || len(b.Calls) != 0
 		for _, v := range b.Values {
-			hasCall = hasCall || v.Op == PrintWord || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText
+			hasCall = hasCall || v.Op == PrintWord || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
 		}
 	}
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
@@ -251,6 +251,8 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case ByteAt:
 				label := fmt.Sprintf(".Lforge_linux_byte_%d_%d_%d", index, i, j)
 				put("\tmovl %d(%%rsp), %%eax\n\tcmpl %d(%%rsp), %%eax\n\tjae %s_bad\n\tmovq %d(%%rsp), %%rdx\n\tmovzbl (%%rdx,%%rax), %%eax\n\tjmp %s_done\n%s_bad:\n\tmovq $-1, %%rax\n%s_done:\n", slot(v.B), textLen(v.A), label, cell(v.A), label, label, label)
+			case ParseTextI32:
+				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tcall %s@PLT\n\tmovslq %%eax, %%rax\n", cell(v.A), textLen(v.A), linuxRuntimeName(v.Op))
 			case PrintText, PrintTextCell:
 				if v.Op == PrintText {
 					put("\tmovl $%d, %%esi\n\tleaq .Lforge_linux_text_%d_%d(%%rip), %%rdx\n", len(f.Texts[v.Imm]), index, v.Imm)

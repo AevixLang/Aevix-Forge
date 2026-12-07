@@ -1,0 +1,2 @@
+let prefix: string = arg(0);
+print to_int(prefix), to_int(" -14tail");
