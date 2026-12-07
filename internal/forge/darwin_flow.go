@@ -171,6 +171,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		emitDarwinWord(out, reciprocalReg, loopMultiplier)
 	}
 	for i := 0; i < f.Blocks[0].Params; i++ {
+		if f.I32Args&(1<<i) != 0 {
+			put("\tsxtw x%d, w%d\n", i, i)
+		}
 		if f.RefMask&(1<<i) != 0 {
 			store(i, refBase+i)
 		} else {
@@ -433,6 +436,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		case Ret:
 			if !f.Void {
 				read(0, b.End.Value)
+				if f.I32Result {
+					put("\tsxtw x0, w0\n")
+				}
 			}
 			for i := 0; i < savedRegs; i++ {
 				load(19+i, savedBase+i)

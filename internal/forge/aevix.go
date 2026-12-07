@@ -68,8 +68,8 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 		decls = append(decls, fn)
 		id := fn.name()
 		_, duplicate := symbols[id]
-		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && !fn.isVoid()) || len(fn.Params) > 8 || len(fn.Body) == 0 {
-			return Module{}, fmt.Errorf("unsupported Aevix function shape: expected a body and scalar i64 ABI")
+		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && fn.ReturnType != "i32" && !fn.isVoid()) || len(fn.Params) > 8 || len(fn.Body) == 0 {
+			return Module{}, fmt.Errorf("unsupported Aevix function shape: expected a body and supported scalar ABI")
 		}
 		symbols[id] = i
 		for _, p := range fn.Params {
@@ -86,9 +86,12 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	} else if !ok {
 		return Module{}, fmt.Errorf("entry function %q not found", name)
 	}
+	if decls[entry].ReturnType == "i32" {
+		return Module{}, fmt.Errorf("unsupported Aevix result: exported entry uses i64 ABI")
+	}
 	for _, p := range decls[entry].Params {
-		if p.IsRef {
-			return Module{}, fmt.Errorf("unsupported Aevix parameter: exported entry must be by-value")
+		if p.IsRef || p.VarType != "i64" {
+			return Module{}, fmt.Errorf("unsupported Aevix parameter: exported entry must take by-value i64")
 		}
 	}
 	m := Module{Entry: entry, Functions: make([]Flow, len(decls)), Program: program}
@@ -170,14 +173,16 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cel
 	seen := make(map[string]bool, len(fn.Params))
 	for _, p := range fn.Params {
 		id := p.name()
-		if p.Type != "Param" || id == "" || p.VarType != "i64" || seen[id] {
-			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct i64 or ref i64")
+		if p.Type != "Param" || id == "" || (p.VarType != "i64" && (p.VarType != "i32" || p.IsRef)) || seen[id] {
+			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct i64, ref i64 or by-value i32")
 		}
 		seen[id] = true
+		cellMode = cellMode || p.VarType == "i32"
 		names = append(names, id)
 	}
 	l := aevLower{symbols: symbols, decls: decls, cellMode: cellMode, program: program, allowPrint: allowPrint}
 	l.flow.Void = !program && fn.isVoid()
+	l.flow.I32Result = fn.ReturnType == "i32"
 	if program {
 		l.flow.Texts = []string{""}
 	}
@@ -190,8 +195,14 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cel
 			if fn.Params[i].IsRef {
 				l.flow.RefMask |= 1 << i
 				entry.cells[name] = CellRef{Index: i, Incoming: true}
-			} else if err := l.bindCell(entry, name, i); err != nil {
-				return Flow{}, err
+			} else {
+				if err := l.bindCell(entry, name, i); err != nil {
+					return Flow{}, err
+				}
+				if fn.Params[i].VarType == "i32" {
+					l.flow.I32Args |= 1 << i
+					l.i32Cells |= uint64(1) << entry.cells[name].Index
+				}
 			}
 		}
 		entry.names = nil
@@ -505,7 +516,11 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				} else {
 					// Internal procedures can print words, but do not own a text table.
 					var value int
-					value, err = l.expr(c, &s.Args[i], 0)
+					integerExpr := l.expr
+					if l.isI32Expr(c, &s.Args[i], 0) {
+						integerExpr = l.exprI32
+					}
+					value, err = integerExpr(c, &s.Args[i], 0)
 					if err == nil {
 						_, err = l.append(c, Inst{Op: PrintWord, A: value})
 					}
@@ -528,7 +543,11 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				}
 			} else {
 				var err error
-				v, err = l.assignedValue(c, s.Value)
+				if l.flow.I32Result {
+					v, err = l.assignedI32(c, s.Value)
+				} else {
+					v, err = l.assignedValue(c, s.Value)
+				}
 				if err != nil {
 					return nil, err
 				}
@@ -1182,6 +1201,9 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		}
 	}
 	if n.Type == "Call" {
+		if l.isI32Call(n) {
+			return 0, fmt.Errorf("i32 call result requires explicit widening in an i64 expression")
+		}
 		return l.lowerCall(c, n, depth, true)
 	}
 
@@ -1248,7 +1270,15 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 			refs[i] = ref
 			argv[i] = -1
 		} else {
-			v, err := l.expr(c, &n.Args[i], depth+1)
+			arg := &n.Args[i]
+			integerExpr := l.expr
+			if params[i].VarType == "i32" {
+				if !l.isI32Expr(c, arg, depth+1) {
+					return 0, fmt.Errorf("i32 arguments require explicit i32 expressions")
+				}
+				integerExpr = l.exprI32
+			}
+			v, err := integerExpr(c, arg, depth+1)
 			if err != nil {
 				return 0, err
 			}

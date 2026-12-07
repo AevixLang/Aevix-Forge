@@ -1,0 +1,16 @@
+func fold(counter: i32, zero: i32, one: i32, accumulated: i32): i32 {
+    if (counter == zero) {
+        return accumulated;
+    }
+    return fold(counter - one, zero, one, accumulated + counter);
+}
+func mix(a: i32, b: i64): i64 {
+    return to_i64(a) + b;
+}
+let zero: i32 = 0;
+let one: i32 = 1;
+let three: i32 = 3;
+let high: i32 = 2147483647;
+let offset: i64 = 10;
+let result: i32 = fold(three, zero, one, high);
+print result, mix(result, offset), to_i64(fold(zero, zero, one, high));

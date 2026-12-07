@@ -5,8 +5,8 @@ runs the existing native parser and semantic checker on an isolated source
 snapshot, then emits Darwin ARM64 assembly from Forge. Pass the matching tool
 pair from an Aevix 0.13.0 toolchain. The existing stable Aevix CLI is not changed.
 
-The accepted module is 1 to 32 functions with 0 to 8 distinct by-value
-`i64` parameters and an `i64` return. Functions may contain explicit `i64` locals, assignments (`=`, `+=`, `-=`,
+The accepted module is 1 to 32 functions of at most 8 parameters.
+The externally exposed function keeps the existing by-value `i64` ABI. Functions may contain explicit `i64` locals, assignments (`=`, `+=`, `-=`,
 `*=`), `if/else`, `while` and numeric `for` with an explicit condition,
 `break`, `continue` and `return`. Branches and loops pass visible bindings as
 block parameters; initializer bindings exit scope after a `for`. The bridge
@@ -66,8 +66,9 @@ i32 add/subtract/multiply wraps at 32 bits and widening sign-extends;
 Forge must not perform these as unbounded i64 arithmetic. Typed `i32` locals also support scoped storage, direct small nonnegative
 literals, assignments, `+=`, `-=`, `*=`, `/=`, signed same-type comparisons,
 loop conditions and printing. Use `to_i64(local)` to widen. This is not
-general i32 support: mixed-width arithmetic and the i32
-parameter/return/ref ABI are not yet accepted. For same-width division
+general i32 support: mixed-width arithmetic, exported i32 parameters and
+results, and `ref i32` are not yet accepted. Internal calls support by-value
+i32 arguments and results with sign-extended word boundaries. For same-width division
 and remainder, zero divisors and `MIN_I32 / -1` (or remainder) use the
 same arithmetic diagnostics as Aevix. Link the matching Aevix runtime
 for conversion and arithmetic traps.
