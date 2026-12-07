@@ -21,7 +21,7 @@ int main(void) {
     for (unsigned iter = 0; iter < 4096; ++iter) {
         uint64_t a[8];
         for (unsigned j = 0; j < 8; ++j) a[j] = next(&state);
-        uint64_t want = mix(a[7], a[6], a[5], a[4], a[3], a[2], a[1], a[0])
+        uint64_t want = mix(a[7], a[6], a[5], a[4], a[3], a[2], a[1], a[0]) * a[3]
                       + mix(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
         if (aevix_forge_entry(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]) != want) return 1;
     }

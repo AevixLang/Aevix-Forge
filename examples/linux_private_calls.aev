@@ -2,5 +2,5 @@ func mix(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64) : i64 {
     return (a + h) * (g - b) + c * d - e + f;
 }
 func route(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64) : i64 {
-    return mix(h, g, f, e, d, c, b, a) + mix(a, b, c, d, e, f, g, h);
+    return mix(h, g, f, e, d, c, b, a) * d + mix(a, b, c, d, e, f, g, h);
 }
