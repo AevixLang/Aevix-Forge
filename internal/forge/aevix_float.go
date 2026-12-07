@@ -6,6 +6,23 @@ import (
 	"math"
 )
 
+func aevFloatWidth(typ string) int {
+	switch typ {
+	case "f32":
+		return 32
+	case "f64", "float":
+		return 64
+	}
+	return 0
+}
+
+func (l *aevLower) floatCallWidth(n *aevNode) int {
+	if id, ok := l.symbols[n.Callee]; ok {
+		return aevFloatWidth(l.decls[id].ReturnType)
+	}
+	return 0
+}
+
 func (l *aevLower) floatCellWidth(ref CellRef) int {
 	if !ref.Incoming {
 		if l.flow.F32Cells&(1<<ref.Index) != 0 {
@@ -41,6 +58,8 @@ func (l *aevLower) floatExprWidth(c *aevCursor, n *aevNode, depth int) int {
 		return 0
 	}
 	switch n.Type {
+	case "Call":
+		return l.floatCallWidth(n)
 	case "Float":
 		return 64
 	case "Variable":
@@ -65,6 +84,10 @@ func (l *aevLower) exprFloat(c *aevCursor, n *aevNode, depth, width int) (int, e
 		return 0, fmt.Errorf("floating expression exceeds bridge limits")
 	}
 	switch n.Type {
+	case "Call":
+		if l.floatCallWidth(n) == width {
+			return l.lowerCall(c, n, depth, true)
+		}
 	case "Float":
 		var v float64
 		if len(n.Value) == 0 || string(n.Value) == "null" || json.Unmarshal(n.Value, &v) != nil {
@@ -128,7 +151,7 @@ func (l *aevLower) compareFloat(c *aevCursor, n *aevNode, width int) (int, error
 	return l.append(c, Inst{Op: floatingOp(CmpF64, width), A: a, B: b, Imm: pred})
 }
 
-func (l *aevLower) bindFloat(c *aevCursor, name string, raw json.RawMessage, width int) error {
+func (l *aevLower) allocFloatCell(width int) CellRef {
 	ref := CellRef{Index: l.flow.Cells}
 	l.flow.Cells++
 	if width == 32 {
@@ -136,6 +159,11 @@ func (l *aevLower) bindFloat(c *aevCursor, name string, raw json.RawMessage, wid
 	} else {
 		l.flow.F64Cells |= 1 << ref.Index
 	}
+	return ref
+}
+
+func (l *aevLower) bindFloat(c *aevCursor, name string, raw json.RawMessage, width int) error {
+	ref := l.allocFloatCell(width)
 	if err := l.assignFloat(c, ref, "=", raw, width); err != nil {
 		return err
 	}

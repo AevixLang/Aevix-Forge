@@ -112,26 +112,28 @@ type Block struct {
 	End    Term
 }
 type Flow struct {
-	I32Args       uint8 // private call boundary: arguments sign-extended from low 32 bits
-	I32Result     bool  // returned word is sign-extended from low 32 bits
-	U32Args       uint8 // private call boundary: arguments zero-extended from low 32 bits
-	U32Result     bool  // returned word is zero-extended from low 32 bits
-	Void          bool
-	Texts         []string // interned UTF-8 bytes; program entry only
-	TextCells     uint64
-	F64Cells      uint64 // floating cells have no word or reference access
-	F32Cells      uint64
-	Epochs        int         // syntactic epoch sites, numbered from one
-	TextOwners    map[int]int // cell to owner site; missing means root
-	Blocks        []Block
-	Cells         int
-	Arrays        []int       // lengths of separate, non-addressable i64 arrays
-	Slices        int         // separately stored, non-addressable i64 slice descriptors
-	SliceParams   map[int]int // logical entry parameter to incoming descriptor
-	SliceOwners   map[int]int // descriptor to local epoch site; missing means root
-	SliceNarrow   uint8       // descriptors with 32-bit elements
-	SliceUnsigned uint8       // unsigned subset of the 32-bit elements
-	RefMask       uint8
+	I32Args          uint8 // private call boundary: arguments sign-extended from low 32 bits
+	I32Result        bool  // returned word is sign-extended from low 32 bits
+	U32Args          uint8 // private call boundary: arguments zero-extended from low 32 bits
+	U32Result        bool  // returned word is zero-extended from low 32 bits
+	Void             bool
+	Texts            []string // interned UTF-8 bytes; program entry only
+	TextCells        uint64
+	F64Cells         uint64 // floating cells have no word or reference access
+	F32Args, F64Args uint8  // private call boundary: checked floating bits
+	FloatResult      int    // zero for non-floating signatures, otherwise 32 or 64
+	F32Cells         uint64
+	Epochs           int         // syntactic epoch sites, numbered from one
+	TextOwners       map[int]int // cell to owner site; missing means root
+	Blocks           []Block
+	Cells            int
+	Arrays           []int       // lengths of separate, non-addressable i64 arrays
+	Slices           int         // separately stored, non-addressable i64 slice descriptors
+	SliceParams      map[int]int // logical entry parameter to incoming descriptor
+	SliceOwners      map[int]int // descriptor to local epoch site; missing means root
+	SliceNarrow      uint8       // descriptors with 32-bit elements
+	SliceUnsigned    uint8       // unsigned subset of the 32-bit elements
+	RefMask          uint8
 }
 
 func (f Flow) sliceKind(id int) uint8 {
@@ -155,7 +157,7 @@ func (f Flow) sliceElementBytes(id int) int {
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
 func (f Flow) Verify() error {
-	if f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result {
+	if f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
 		return fmt.Errorf("standalone flow requires word return and by-value parameters")
 	}
 	return f.verify(nil, false)
@@ -239,6 +241,10 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			for p := 0; p < b.Params; p++ {
 				if _, borrowed := f.SliceParams[p]; borrowed || f.RefMask&(1<<p) != 0 {
 					kinds[p] = unavailable
+				} else if f.F32Args&(1<<p) != 0 {
+					kinds[p] = floating32
+				} else if f.F64Args&(1<<p) != 0 {
+					kinds[p] = floating64
 				}
 			}
 		}
@@ -416,6 +422,14 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 							return fmt.Errorf("block %d value %d: borrowed slice argument requires a descriptor with matching element type", i, here)
 						}
 						borrowed++
+					} else if (sig.f32|sig.f64)&(1<<pos) != 0 {
+						kind := uint8(floating64)
+						if sig.f32&(1<<pos) != 0 {
+							kind = floating32
+						}
+						if !isFP(arg, here, kind) {
+							return fmt.Errorf("block %d value %d: floating argument requires matching width", i, here)
+						}
 					} else if !isWord(arg, here) {
 						return fmt.Errorf("block %d value %d: call needs prior word operands", i, here)
 					}
@@ -428,6 +442,10 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				}
 				if sig.void {
 					kinds[here] = unavailable
+				} else if sig.floatResult == 32 {
+					kinds[here] = floating32
+				} else if sig.floatResult == 64 {
+					kinds[here] = floating64
 				}
 				callCount++
 			case SignI32, CheckI32, ZeroU32, CheckU32:
@@ -476,6 +494,14 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			if f.Void {
 				if t.Value != -1 {
 					return fmt.Errorf("block %d: void return cannot carry a value", i)
+				}
+			} else if f.FloatResult != 0 {
+				kind := uint8(floating64)
+				if f.FloatResult == 32 {
+					kind = floating32
+				}
+				if !isFP(t.Value, limit, kind) {
+					return fmt.Errorf("block %d: ret requires matching floating value", i)
 				}
 			} else if !value(t.Value, false) {
 				return fmt.Errorf("block %d: ret requires a word", i)

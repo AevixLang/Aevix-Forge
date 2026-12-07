@@ -99,7 +99,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 		decls = append(decls, fn)
 		id := fn.name()
 		_, duplicate := symbols[id]
-		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && fn.ReturnType != "i32" && fn.ReturnType != "u32" && !fn.isVoid()) || len(fn.Params) > 8 || len(fn.Body) == 0 {
+		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && fn.ReturnType != "i32" && fn.ReturnType != "u32" && aevFloatWidth(fn.ReturnType) == 0 && !fn.isVoid()) || len(fn.Params) > 8 || len(fn.Body) == 0 {
 			return Module{}, fmt.Errorf("unsupported Aevix function shape: expected a body and supported scalar ABI")
 		}
 		symbols[id] = i
@@ -117,7 +117,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	} else if !ok {
 		return Module{}, fmt.Errorf("entry function %q not found", name)
 	}
-	if decls[entry].ReturnType == "i32" || decls[entry].ReturnType == "u32" {
+	if decls[entry].ReturnType == "i32" || decls[entry].ReturnType == "u32" || aevFloatWidth(decls[entry].ReturnType) != 0 {
 		return Module{}, fmt.Errorf("unsupported Aevix result: exported entry uses i64 ABI")
 	}
 	for _, p := range decls[entry].Params {
@@ -216,11 +216,11 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		id := p.name()
 		isSlice := aevSliceParamType(p.VarType) != ""
 		if p.Type != "Param" || id == "" || (p.VarType != "i64" && (p.IsRef ||
-			(p.VarType != "i32" && p.VarType != "u32" && !isSlice))) || seen[id] {
+			(p.VarType != "i32" && p.VarType != "u32" && !isSlice && aevFloatWidth(p.VarType) == 0))) || seen[id] {
 			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct scalar, ref i64 or borrowed integer slice parameters")
 		}
 		seen[id] = true
-		cellMode = cellMode || isSlice || p.VarType == "i32" || p.VarType == "u32"
+		cellMode = cellMode || isSlice || p.VarType == "i32" || p.VarType == "u32" || aevFloatWidth(p.VarType) != 0
 		if isSlice {
 			lanes++
 		}
@@ -233,6 +233,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 	l.flow.Void = !program && fn.isVoid()
 	l.flow.I32Result = fn.ReturnType == "i32"
 	l.flow.U32Result = fn.ReturnType == "u32"
+	l.flow.FloatResult = aevFloatWidth(fn.ReturnType)
 	if program {
 		l.flow.Texts = []string{""}
 	}
@@ -247,6 +248,20 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 				entry.cells[name] = CellRef{Index: i, Incoming: true}
 			} else if typ := aevSliceParamType(fn.Params[i].VarType); typ != "" {
 				if err := l.bindBorrowedSlice(entry, i, name, typ); err != nil {
+					return Flow{}, err
+				}
+			} else if width := aevFloatWidth(fn.Params[i].VarType); width != 0 {
+				if l.flow.Cells >= 64 {
+					return Flow{}, fmt.Errorf("no slot for incoming float")
+				}
+				ref := l.allocFloatCell(width)
+				entry.cells[name] = ref
+				if width == 32 {
+					l.flow.F32Args |= 1 << i
+				} else {
+					l.flow.F64Args |= 1 << i
+				}
+				if _, err := l.append(entry, Inst{Op: floatingOp(StoreF64, width), A: ref.Index, B: i}); err != nil {
 					return Flow{}, err
 				}
 			} else {
@@ -618,7 +633,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					}
 				}
 				var err error
-				if l.program {
+				if l.program || l.floatExprWidth(c, &s.Args[i], 0) != 0 {
 					c, err = l.printValue(c, &s.Args[i])
 				} else {
 					// Internal procedures can print words, but do not own a text table.
@@ -652,7 +667,13 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				}
 			} else {
 				var err error
-				if l.flow.I32Result {
+				if width := l.flow.FloatResult; width != 0 {
+					var expr aevNode
+					if json.Unmarshal(s.Value, &expr) != nil {
+						return nil, fmt.Errorf("expected a floating return expression")
+					}
+					v, err = l.exprFloat(c, &expr, 0, width)
+				} else if l.flow.I32Result {
 					v, err = l.assignedI32(c, s.Value)
 				} else if l.flow.U32Result {
 					v, err = l.assignedU32(c, s.Value)
@@ -1487,6 +1508,9 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		}
 	}
 	if n.Type == "Call" {
+		if l.floatCallWidth(n) != 0 {
+			return 0, fmt.Errorf("floating call result cannot be used as i64")
+		}
 		if l.isI32Call(n) || l.isU32Call(n) {
 			return 0, fmt.Errorf("32-bit call result requires explicit widening in an i64 expression")
 		}
@@ -1564,6 +1588,16 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 				borrowed = make(map[int]int)
 			}
 			borrowed[i], argv[i] = id, -1
+		} else if width := aevFloatWidth(params[i].VarType); width != 0 {
+			arg := &n.Args[i]
+			if l.floatExprWidth(c, arg, 0) != width {
+				return 0, fmt.Errorf("floating argument requires matching width")
+			}
+			v, err := l.exprFloat(c, arg, depth+1, width)
+			if err != nil {
+				return 0, err
+			}
+			argv[i] = v
 		} else {
 			arg := &n.Args[i]
 			integerExpr := l.expr

@@ -10,6 +10,10 @@ import (
 	"testing"
 )
 
+func TestLocalImportedFloatingCalls(t *testing.T) {
+	checkImportedProgram(t, "import_float_calls", "2.250000\n16777216.000000\n")
+}
+
 func TestLocalImportedAggregateProgram(t *testing.T) {
 	checkImportedProgram(t, "import_window", "38 4 4294967295\n38 4 0\n")
 }

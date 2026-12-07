@@ -1,0 +1,12 @@
+import "helpers";
+let large: f32 = 16777216.0;
+let one: f32 = 1.0;
+let index: i32 = 0;
+let amount: i64 = 1;
+let two: i64 = 2;
+let f: f64 = 1.5;
+let item = new i64[1];
+item[index] = amount;
+let answer: f64 = edge(amount, amount, two, index, item, large, f);
+print answer;
+print add32(large, one);

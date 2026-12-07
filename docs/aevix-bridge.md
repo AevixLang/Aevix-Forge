@@ -148,7 +148,12 @@ Explicit `f32` locals support the same binary arithmetic, comparisons and
 compound assignments at binary32 precision, widening only for printing.
 A plain float literal can initialize a binary32 local, but float operands
 in arithmetic and comparisons must have matching widths. No f32 unary
-negation, floating calls/returns, casts or remainder yet.
+negation, floating casts or floating remainder yet.
+Direct private calls may take and return `f32`/`f64` by value, including
+across local modules. One argument uses one private register lane; the
+bits travel in general registers, not the public C floating-point ABI.
+Declared widths must match. Exported floating signatures, floating `ref`
+parameters and capturing float parameters in `defer` are unsupported.
 
 ## Standalone scalar program
 

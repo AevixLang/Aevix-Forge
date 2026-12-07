@@ -1,0 +1,27 @@
+func add32(a: f32, step: f32): f32 {
+    return a + step;
+}
+func poly(a: f64, n: i64, b: f64): f64 {
+    let zero: i64 = 0;
+    if (n == zero) {
+        return a;
+    }
+    return a * b;
+}
+func blend(x: f32, index: i32, a: i64[], y: f64): f64 {
+    let k: i64 = a[index];
+    let one: f32 = 1.0;
+    let step: f32 = add32(x, one);
+    if (step == x) {
+        return poly(y, k, y);
+    }
+    return y;
+}
+func edge(p: i64, q: i64, r: i64, index: i32, a: i64[], x: f32, y: f64): f64 {
+    let count: i64 = p + q - r;
+    let zero: i64 = 0;
+    if (count == zero) {
+        return blend(x, index, a, y);
+    }
+    return y;
+}

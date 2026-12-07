@@ -19,10 +19,12 @@ type CellRef struct {
 	Incoming bool
 }
 type callSig struct {
-	arity  int
-	refs   uint8
-	slices [8]uint8 // one-based element kind at each borrowed argument
-	void   bool
+	arity       int
+	refs        uint8
+	slices      [8]uint8 // one-based element kind at each borrowed argument
+	void        bool
+	f32, f64    uint8
+	floatResult int
 }
 
 type Module struct {
@@ -36,7 +38,7 @@ func (m Module) Verify() error {
 		return fmt.Errorf("expected 1 to 32 functions with a valid module entry")
 	}
 	var signatures [32]callSig
-	if f := m.Functions[m.Entry]; f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result {
+	if f := m.Functions[m.Entry]; f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
 		return fmt.Errorf("exported entry requires word return and by-value word parameters")
 	}
 	for i, f := range m.Functions {
@@ -52,13 +54,18 @@ func (m Module) Verify() error {
 			(f.I32Result && f.U32Result) || (f.Void && (f.I32Result || f.U32Result)) {
 			return fmt.Errorf("function %d: invalid 32-bit call boundary", i)
 		}
+		floats := f.F32Args | f.F64Args
+		if uint16(floats)>>arity != 0 || floats&(narrow|f.RefMask) != 0 || f.F32Args&f.F64Args != 0 ||
+			(f.FloatResult != 0 && (f.Void || f.I32Result || f.U32Result || (f.FloatResult != 32 && f.FloatResult != 64))) {
+			return fmt.Errorf("function %d: invalid floating call boundary", i)
+		}
 		if m.Program && i == m.Entry && arity != 0 {
 			return fmt.Errorf("program entry must take no arguments")
 		}
-		sig := callSig{arity: arity, refs: f.RefMask, void: f.Void}
+		sig := callSig{arity: arity, refs: f.RefMask, void: f.Void, f32: f.F32Args, f64: f.F64Args, floatResult: f.FloatResult}
 		var borrowed uint8
 		for pos, descriptor := range f.SliceParams {
-			if pos < 0 || pos >= arity || (f.RefMask|narrow)&(1<<pos) != 0 ||
+			if pos < 0 || pos >= arity || (f.RefMask|narrow|floats)&(1<<pos) != 0 ||
 				descriptor < 0 || descriptor >= f.Slices || descriptor >= 8 ||
 				borrowed&(1<<descriptor) != 0 || f.SliceOwners[descriptor] != 0 {
 				return fmt.Errorf("function %d: invalid borrowed slice parameter", i)
