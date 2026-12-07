@@ -1,0 +1,4 @@
+struct Reading { total: i64, count: i32, mask: u32 }
+func scale_value(x: i64, factor: i64): i64 {
+    return x * factor;
+}

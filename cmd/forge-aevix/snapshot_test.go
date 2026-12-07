@@ -10,6 +10,36 @@ import (
 	"testing"
 )
 
+func TestLocalImportedAggregateProgram(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("requires Darwin ARM64 and built Aevix reference")
+	}
+	src, err := filepath.Abs("../../examples/import_window/main.aev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := t.TempDir()
+	exe := filepath.Join(d, "window")
+	tools := filepath.Join(root, "backend", "build")
+	if err := buildExecutable(filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema"), src, exe); err != nil {
+		t.Fatal(err)
+	}
+	got, err := exec.Command(exe).CombinedOutput()
+	if err != nil {
+		t.Fatalf("Forge: %v: %s", err, got)
+	}
+	reference := exec.Command(filepath.Join(root, "aevix"), "run", src)
+	reference.Dir = d
+	want, err := reference.CombinedOutput()
+	if err != nil {
+		t.Fatalf("LLVM reference: %v: %s", err, want)
+	}
+	if string(got) != "38 4 4294967295\n38 4 0\n" || !bytes.Equal(got, want) {
+		t.Fatalf("Forge %q; LLVM %q", got, want)
+	}
+}
+
 func TestLocalImportSnapshot(t *testing.T) {
 	root := os.Getenv("FORGE_AEVIX_REFERENCE")
 	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {

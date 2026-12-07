@@ -106,6 +106,8 @@ the reference backend. Assigning a whole struct copies fields by value,
 with no aliasing, and a replacement literal reads the old destination
 until all of its values are evaluated. Parameters, references, nested
 layouts and aggregate printing remain unsupported.
+`examples/import_window` checks an imported record and helper with a
+fixed-array traversal and an independent value copy.
 
 ## Standalone scalar program
 
