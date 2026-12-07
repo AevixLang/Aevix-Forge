@@ -112,7 +112,8 @@ File status and close also work in private program functions with a scalar
 handle. File output and deferred file close are not supported.
 `stderr_line` writes a newline-terminated diagnostic using the same runtime;
 `exit(i32)` ends the program with that status without returning or falling
-through to later statements.
+through to later statements. String `len` yields a byte count and
+`byte_at` returns an unsigned byte as `i32`, or `-1` outside the string.
 
 Explicit fixed `i64[N]` local arrays support full literals, signed i32
 or default integer indexes, element reads and assignments `=`, `+=`,

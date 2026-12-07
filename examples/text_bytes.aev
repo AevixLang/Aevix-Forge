@@ -1,0 +1,6 @@
+let text: string = "猫\t";
+let size: i32 = len(text);
+let zero: i32 = 0;
+let one: i32 = 1;
+let negative: i32 = zero - one;
+print size, byte_at(text, 0), byte_at(text, 1), byte_at(text, 2), byte_at(text, 3), byte_at(text, size), byte_at(text, negative);

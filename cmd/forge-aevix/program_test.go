@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("text-byte-inspection", func(t *testing.T) {
+		checkStandalone(t, "text_bytes.aev", "4 231 140 171 9 -1 -1\n")
+	})
 	t.Run("u64-calls", func(t *testing.T) {
 		checkStandalone(t, "u64_calls.aev", "1 0 18446744073709551615\n")
 	})

@@ -29,6 +29,7 @@ const (
 	SetText
 	CopyText
 	LenText
+	ByteAt
 	EqText
 	ConcatText
 	EpochBegin
@@ -407,6 +408,10 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("block %d value %d: concat needs string operands and a distinct result cell", i, here)
 				}
 				kinds[here] = unavailable
+			case ByteAt:
+				if !textCell(v.A) || !isWord(v.B, here) || v.Imm != 0 {
+					return fmt.Errorf("block %d value %d: byte_at requires a text slot and word index", i, here)
+				}
 			case LenText, PrintTextCell:
 				if !textCell(v.A) {
 					return fmt.Errorf("block %d value %d: expected a string cell", i, here)

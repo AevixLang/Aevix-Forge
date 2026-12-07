@@ -754,6 +754,16 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				load(2, textLenBase+right)
 				put("\tbl _memcpy\n")
 				continue
+			case ByteAt:
+				load(9, v.B)
+				load(10, textLenBase+v.A)
+				label := fmt.Sprintf("Lforge_byte_at_%d_%d_%d", index, i, j)
+				// Unsigned bounds also exclude negative i32 indexes.
+				put("\tcmp w9, w10\n\tb.hs %s_bad\n", label)
+				load(11, slots+v.A)
+				put("\tldrb w9, [x11, w9, uxtw]\n\tb %s_done\n%s_bad:\n\tmov x9, #-1\n%s_done:\n", label, label, label)
+				store(9, b.Params+j)
+				continue
 			case LenText:
 				load(9, textLenBase+v.A)
 				store(9, b.Params+j)
