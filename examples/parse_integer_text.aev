@@ -1,0 +1,17 @@
+func parse_borrowed(text: string) : i32 {
+    return to_int(text);
+}
+
+let empty: string = "";
+let plus: string = "+15";
+let a: string = " \t\r\n-2048tail";
+let b: string = "2147483647";
+let c: string = "81雪";
+let d: string = "xyz123";
+print to_int(empty), parse_borrowed(plus), parse_borrowed(a), to_int(b), to_int(c), to_int(d);
+epoch {
+    let computed: string = " 7" + "5suffix";
+    let x: i32 = parse_borrowed(computed);
+    let y: i64 = to_i64(to_int(computed));
+    print x, y;
+}

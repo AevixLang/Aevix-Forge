@@ -85,6 +85,7 @@ const (
 	FloatToI32 // truncate toward zero, then range-check; Imm is source width
 	FloatToU32
 	CheckNonnegative // signed word must be in [0, MaxInt64]
+	ParseTextI32     // A: live string slot containing a decimal prefix
 )
 
 func fpWidthOp(op Op) (Op, bool) {
@@ -415,6 +416,10 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			case ByteAt:
 				if !textCell(v.A) || !isWord(v.B, here) || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: byte_at requires a text slot and word index", i, here)
+				}
+			case ParseTextI32:
+				if !allowPrint || !textCell(v.A) || v.B != 0 || v.Imm != 0 {
+					return fmt.Errorf("block %d value %d: integer parse needs one program text slot", i, here)
 				}
 			case LenText, PrintTextCell:
 				if !textCell(v.A) {
