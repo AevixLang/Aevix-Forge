@@ -1,0 +1,4 @@
+func report_divide(value: u64, divisor: u64) : u64 {
+    print value;
+    return value / divisor;
+}

@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("u64-calls", func(t *testing.T) {
+		checkStandalone(t, "u64_calls.aev", "1 0 18446744073709551615\n")
+	})
 	t.Run("local-u64", func(t *testing.T) {
 		checkStandalone(t, "local_u64.aev", "18446744073709551615 9223372036854775808 0 18446744073709551615 0\ntrue true true true true true\n9223372036854775807\n17 3\n")
 	})

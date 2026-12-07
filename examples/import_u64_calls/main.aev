@@ -1,0 +1,5 @@
+import "helpers";
+
+let max: u64 = 18446744073709551615;
+let two: u64 = 2;
+print report_divide(max, two);

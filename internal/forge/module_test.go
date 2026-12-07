@@ -60,7 +60,7 @@ func TestVoidModuleReturns(t *testing.T) {
 	}
 }
 
-func TestModuleVerifyNarrowABI(t *testing.T) {
+func TestModuleVerifyIntegerABI(t *testing.T) {
 	fixture := func() Module {
 		return Module{Functions: []Flow{
 			{Blocks: []Block{{Params: 1, Values: []Inst{{Op: Call}},
@@ -77,10 +77,21 @@ func TestModuleVerifyNarrowABI(t *testing.T) {
 	if err := unsigned.Verify(); err != nil {
 		t.Fatal(err)
 	}
+	wide := fixture()
+	wide.Functions[1].I32Args, wide.Functions[1].I32Result = 0, false
+	wide.Functions[1].U64Args, wide.Functions[1].U64Result = 1, true
+	if err := wide.Verify(); err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name string
 		edit func(*Module)
 	}{
+		{"wide-beyond-arity", func(m *Module) { m.Functions[1].U64Args = 2 }},
+		{"wide-overlap", func(m *Module) { m.Functions[1].U64Args = 1 }},
+		{"wide-result-overlap", func(m *Module) { m.Functions[1].U64Result = true }},
+		{"wide-entry-parameter", func(m *Module) { m.Functions[0].U64Args = 1 }},
+		{"wide-entry-result", func(m *Module) { m.Functions[0].U64Result = true }},
 		{"beyond-arity", func(m *Module) { m.Functions[1].I32Args = 2 }},
 		{"unsigned-beyond-arity", func(m *Module) { m.Functions[1].U32Args = 2 }},
 		{"overlapping-widths", func(m *Module) { m.Functions[1].U32Args = 1 }},
@@ -102,7 +113,7 @@ func TestModuleVerifyNarrowABI(t *testing.T) {
 			m := fixture()
 			test.edit(&m)
 			if err := m.Verify(); err == nil {
-				t.Fatal("accepted invalid 32-bit boundary")
+				t.Fatal("accepted invalid integer boundary")
 			}
 		})
 	}

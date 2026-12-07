@@ -92,7 +92,10 @@ wrapping addition/subtraction/multiplication, checked division, unsigned
 comparisons and decimal printing. Compound assignments support the same
 arithmetic. Values must not mix with signed or narrower types. Remainder
 (the reference backend rejects assignment of a `u64` remainder), casts,
-arrays, arguments, returns and references are outside this subset.
+arrays, and references are outside this subset. Private direct calls accept
+and return by-value `u64` without changing the 64 bits, including nested
+calls and calls in imported modules. `defer` capture of `u64` and exported
+`u64` signatures are not supported.
 
 Explicit fixed `i64[N]` local arrays support full literals, signed i32
 or default integer indexes, element reads and assignments `=`, `+=`,

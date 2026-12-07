@@ -9,11 +9,18 @@ func (l *aevLower) isU64(ref CellRef) bool {
 	return !ref.Incoming && l.u64Cells&(uint64(1)<<ref.Index) != 0
 }
 
+func (l *aevLower) isU64Call(n *aevNode) bool {
+	id, ok := l.symbols[n.Callee]
+	return ok && l.decls[id].ReturnType == "u64"
+}
+
 func (l *aevLower) isU64Expr(c *aevCursor, n *aevNode, depth int) bool {
 	if n == nil || depth > 32 {
 		return false
 	}
 	switch n.Type {
+	case "Call":
+		return l.isU64Call(n)
 	case "Variable":
 		var name string
 		if json.Unmarshal(n.Value, &name) != nil {
@@ -47,6 +54,9 @@ func (l *aevLower) exprU64(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if n == nil || depth > 32 {
 		return 0, fmt.Errorf("unsigned u64 expression exceeds bridge limits")
 	}
+	if n.Type == "Call" && l.isU64Call(n) {
+		return l.lowerCall(c, n, depth, true)
+	}
 	if n.Type == "Variable" {
 		var name string
 		if json.Unmarshal(n.Value, &name) != nil {
@@ -73,11 +83,23 @@ func (l *aevLower) exprU64(c *aevCursor, n *aevNode, depth int) (int, error) {
 	return l.append(c, Inst{Op: op, A: a, B: b})
 }
 
-func (l *aevLower) storeU64(c *aevCursor, ref CellRef, op string, data json.RawMessage) error {
+func (l *aevLower) assignedU64(c *aevCursor, data json.RawMessage) (int, error) {
 	var n aevNode
 	if json.Unmarshal(data, &n) != nil {
-		return fmt.Errorf("expected a u64 expression")
+		return 0, fmt.Errorf("expected a u64 expression")
 	}
+	if n.Type != "Number" {
+		return l.exprU64(c, &n, 0)
+	}
+	var bits uint64
+	if json.Unmarshal(n.Value, &bits) != nil || len(n.Value) == 0 || string(n.Value) == "null" {
+		return 0, fmt.Errorf("literal outside the bridge's checked u64 range")
+	}
+	// Const carries the machine word's bits, not its source signedness.
+	return l.append(c, Inst{Op: Const, Imm: int64(bits)})
+}
+
+func (l *aevLower) storeU64(c *aevCursor, ref CellRef, op string, data json.RawMessage) error {
 	var a int
 	var arithmetic Op
 	if op != "=" {
@@ -92,18 +114,7 @@ func (l *aevLower) storeU64(c *aevCursor, ref CellRef, op string, data json.RawM
 			return err
 		}
 	}
-	var v int
-	var err error
-	if n.Type == "Number" {
-		var bits uint64
-		if json.Unmarshal(n.Value, &bits) != nil || len(n.Value) == 0 || string(n.Value) == "null" {
-			return fmt.Errorf("literal outside the bridge's checked u64 range")
-		}
-		// Const carries the machine word's bits, not its source signedness.
-		v, err = l.append(c, Inst{Op: Const, Imm: int64(bits)})
-	} else {
-		v, err = l.exprU64(c, &n, 0)
-	}
+	v, err := l.assignedU64(c, data)
 	if err != nil {
 		return err
 	}

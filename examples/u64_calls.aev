@@ -1,0 +1,13 @@
+func divide(x: u64, divisor: u64) : u64 {
+    return x / divisor;
+}
+
+func bump(x: u64) : u64 {
+    let one: u64 = 1;
+    return x + one;
+}
+
+let max: u64 = 18446744073709551615;
+let high: u64 = 9223372036854775808;
+let result: u64 = divide(max, high);
+print result, bump(max), divide(max, result);

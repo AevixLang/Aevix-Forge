@@ -99,7 +99,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 		decls = append(decls, fn)
 		id := fn.name()
 		_, duplicate := symbols[id]
-		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && fn.ReturnType != "i32" && fn.ReturnType != "u32" && aevFloatWidth(fn.ReturnType) == 0 && !fn.isVoid()) || len(fn.Params) > 8 || len(fn.Body) == 0 {
+		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && fn.ReturnType != "i32" && fn.ReturnType != "u32" && fn.ReturnType != "u64" && aevFloatWidth(fn.ReturnType) == 0 && !fn.isVoid()) || len(fn.Params) > 8 || len(fn.Body) == 0 {
 			return Module{}, fmt.Errorf("unsupported Aevix function shape: expected a body and supported scalar ABI")
 		}
 		symbols[id] = i
@@ -117,7 +117,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	} else if !ok {
 		return Module{}, fmt.Errorf("entry function %q not found", name)
 	}
-	if decls[entry].ReturnType == "i32" || decls[entry].ReturnType == "u32" || aevFloatWidth(decls[entry].ReturnType) != 0 {
+	if decls[entry].ReturnType == "i32" || decls[entry].ReturnType == "u32" || decls[entry].ReturnType == "u64" || aevFloatWidth(decls[entry].ReturnType) != 0 {
 		return Module{}, fmt.Errorf("unsupported Aevix result: exported entry uses i64 ABI")
 	}
 	for _, p := range decls[entry].Params {
@@ -217,11 +217,11 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		id := p.name()
 		isSlice := aevSliceParamType(p.VarType) != ""
 		if p.Type != "Param" || id == "" || (p.VarType != "i64" && (p.IsRef ||
-			(p.VarType != "i32" && p.VarType != "u32" && !isSlice && aevFloatWidth(p.VarType) == 0))) || seen[id] {
+			(p.VarType != "i32" && p.VarType != "u32" && p.VarType != "u64" && !isSlice && aevFloatWidth(p.VarType) == 0))) || seen[id] {
 			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct scalar, ref i64 or borrowed integer slice parameters")
 		}
 		seen[id] = true
-		cellMode = cellMode || isSlice || p.VarType == "i32" || p.VarType == "u32" || aevFloatWidth(p.VarType) != 0
+		cellMode = cellMode || isSlice || p.VarType == "i32" || p.VarType == "u32" || p.VarType == "u64" || aevFloatWidth(p.VarType) != 0
 		if isSlice {
 			lanes++
 		}
@@ -234,6 +234,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 	l.flow.Void = !program && fn.isVoid()
 	l.flow.I32Result = fn.ReturnType == "i32"
 	l.flow.U32Result = fn.ReturnType == "u32"
+	l.flow.U64Result = fn.ReturnType == "u64"
 	l.flow.FloatResult = aevFloatWidth(fn.ReturnType)
 	if program {
 		l.flow.Texts = []string{""}
@@ -275,6 +276,9 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 				} else if fn.Params[i].VarType == "u32" {
 					l.flow.U32Args |= 1 << i
 					l.u32Cells |= uint64(1) << entry.cells[name].Index
+				} else if fn.Params[i].VarType == "u64" {
+					l.flow.U64Args |= 1 << i
+					l.u64Cells |= uint64(1) << entry.cells[name].Index
 				}
 			}
 		}
@@ -681,6 +685,8 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					v, err = l.assignedI32(c, s.Value)
 				} else if l.flow.U32Result {
 					v, err = l.assignedU32(c, s.Value)
+				} else if l.flow.U64Result {
+					v, err = l.assignedU64(c, s.Value)
 				} else {
 					v, err = l.assignedValue(c, s.Value)
 				}
@@ -1543,6 +1549,9 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		if l.isI32Call(n) || l.isU32Call(n) {
 			return 0, fmt.Errorf("32-bit call result requires explicit widening in an i64 expression")
 		}
+		if l.isU64Call(n) {
+			return 0, fmt.Errorf("u64 call result cannot be used as i64")
+		}
 		return l.lowerCall(c, n, depth, true)
 	}
 
@@ -1640,6 +1649,11 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 					return 0, fmt.Errorf("u32 arguments require explicit u32 expressions")
 				}
 				integerExpr = l.exprU32
+			} else if params[i].VarType == "u64" {
+				if !l.isU64Expr(c, arg, depth+1) {
+					return 0, fmt.Errorf("u64 arguments require explicit u64 expressions")
+				}
+				integerExpr = l.exprU64
 			}
 			v, err := integerExpr(c, arg, depth+1)
 			if err != nil {

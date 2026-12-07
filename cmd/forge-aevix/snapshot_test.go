@@ -10,6 +10,10 @@ import (
 	"testing"
 )
 
+func TestLocalImportedU64Calls(t *testing.T) {
+	checkImportedProgram(t, "import_u64_calls", "18446744073709551615\n9223372036854775807\n")
+}
+
 func TestLocalImportedFloatingCalls(t *testing.T) {
 	checkImportedProgram(t, "import_float_calls", "2.250000\n16777216.000000\n")
 }
