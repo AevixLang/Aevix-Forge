@@ -1,0 +1,15 @@
+let count: i32 = 2000000;
+let i: i32 = 0;
+let inc: i32 = 1;
+let half: f64 = 0.5;
+let next: f64 = 0.25;
+let one: f64 = 1.0;
+let state: f64 = 0.0;
+let sum: f64 = 0.0;
+while (i < count) {
+    state = state * half + next;
+    sum += state;
+    next = one - next;
+    i += inc;
+}
+print state, sum;

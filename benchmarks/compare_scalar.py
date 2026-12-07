@@ -14,7 +14,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKLOADS = ("scalar_recurrence", "gcd_batch", "array_ring", "slice_stride", "epoch_scratch", "borrowed_epoch")
+WORKLOADS = ("scalar_recurrence", "gcd_batch", "array_ring", "slice_stride", "epoch_scratch", "borrowed_epoch", "f64_smooth")
 # 16 lanes updated 100,000 times apiece. Sum initial values plus
 # the arithmetic series of increments, independently of the programs.
 ARRAY_RING_ORACLE = 100_000 * sum(range(16)) + 16 * 3 * (100_000 * 100_001 // 2)
@@ -47,11 +47,12 @@ def measure(args, d):
     forge = d / "forge-aevix"
     invoke(["go", "build", "-o", forge, "./cmd/forge-aevix"], ROOT)
     names = ("forge", "llvm", "c")
+    c_flags = ["-O2", "-ffp-contract=off"] if args.workload == "f64_smooth" else ["-O2"]
     commands = {
         "forge": ([forge, "-frontend", tools/"aevix-frontend", "-sema", tools/"aevix-sema",
                    "-program", "-o", d/"forge", ROOT/f"benchmarks/{args.workload}.aev"], d),
         "llvm": ([cli, "build", "--mode", "release", "-o", d/"llvm"], llvm_src),
-        "c": ([args.cc, "-O2", "-o", d/"c", ROOT/f"benchmarks/{args.workload}.c"], d),
+        "c": ([args.cc, *c_flags, "-o", d/"c", ROOT/f"benchmarks/{args.workload}.c"], d),
     }
     builds = {}
     for name in names:
@@ -67,6 +68,8 @@ def measure(args, d):
             raise RuntimeError(f"output mismatch before benchmark: {name} has {out!r}, expected {expected!r}")
     if args.workload in CHECKSUMS and expected != f"{CHECKSUMS[args.workload]}\n".encode():
         raise RuntimeError(f"checksum does not match the independent oracle: {expected!r}")
+    if args.workload == "f64_smooth" and expected != b"1.166667 1999998.833333\n":
+        raise RuntimeError(f"floating recurrence does not match the analytic oracle: {expected!r}")
     samples = {name:[] for name in names}
     rng = random.Random(6081)
     for _ in range(args.repeats):
@@ -88,6 +91,7 @@ def measure(args, d):
         "workload":args.workload, "platform":platform.platform(), "arch":platform.machine(),
         "cpu":host.decode().strip(), "refs":refs,
         "c_compiler":compiler.decode().splitlines()[0],
+        "c_flags": c_flags,
         "aevix_version":toolvers.decode().strip(),
         "repeats":args.repeats,
         "builds_single_cold_sample":builds,

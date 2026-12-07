@@ -80,3 +80,13 @@ the arithmetic sum 1 through 600,000. C uses an automatic zeroed buffer and
 two noinline helpers with bounds checks; LLVM may inline the Aevix helper,
 and Forge uses an ordinary private call with pointer and length. Results
 test this call pattern only, not the general performance of the compilers.
+
+### Floating recurrence
+
+Use `--workload f64_smooth` for two million updates to a binary64
+exponential smoother. Inputs alternate between 0.25 and 0.75; folding two
+steps gives `x[2k] = x[2k-2]/4 + 7/8`. At this scale the final value
+rounds to 7/6 and the sum to 2,000,000 minus 7/6 at six decimal places.
+C is built with `-O2 -ffp-contract=off` so it uses the same separate
+multiply and addition rather than fusing them. This measures a tight
+scalar numeric loop, not general floating-point workloads.
