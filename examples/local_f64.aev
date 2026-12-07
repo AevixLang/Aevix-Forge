@@ -1,0 +1,18 @@
+let zero: f64 = 0.0;
+let negative: f64 = -0.0;
+let one: f64 = 1.0;
+let three: f64 = 3.0;
+let half: f64 = 0.5;
+let posinf: f64 = one / zero;
+let neginf: f64 = one / negative;
+let nan: f64 = zero / zero;
+let basic: f64 = (one + half) * three - half;
+print basic, one / three, negative;
+print posinf, neginf, nan;
+print nan == nan, nan != nan, nan < one, nan > one, nan <= one, nan >= one, zero == negative;
+let abc: float = three;
+abc -= half;
+abc += half;
+abc *= half;
+abc /= half;
+print abc, abc == three, half < abc, half <= abc, abc >= three;

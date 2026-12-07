@@ -139,6 +139,14 @@ An enum `match` expression can initialize an explicitly typed `i64`, `i32`
 or `u32` local. Only the selected expression evaluates. Use in other
 expression positions or with other result types is not supported.
 
+Explicit `f64` or `float` locals support IEEE 754 binary64
+arithmetic `+`, `-`, `*`, `/`, unary negation and compound assignments
+with matching operand types. All six comparisons are ordered, including
+`!=`: comparing NaN with any value is false. Program-level printing uses
+`%f`, preserving signed zero and the platform's NaN/infinity spelling.
+No f32, floating calls/returns, mixed integer/float operators, casts,
+or floating remainder yet.
+
 ## Standalone scalar program
 
 Run `forge-aevix -frontend /…/aevix-frontend -sema /…/aevix-sema -program examples/standalone_report.aev > report.s`,

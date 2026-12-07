@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("local-f64", func(t *testing.T) {
+		checkStandalone(t, "local_f64.aev", "4.000000 0.333333 -0.000000\ninf -inf nan\nfalse false false false false false true\n3.000000 true true true true\n")
+	})
 	t.Run("enum-match-initializers", func(t *testing.T) {
 		checkStandalone(t, "enum_match_initializers.aev", "20\n30\n20 30 -7 4294967295\n")
 	})

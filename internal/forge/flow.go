@@ -45,6 +45,25 @@ const (
 	CheckSliceIndex   // A: index word interpreted as i32; Imm: descriptor ID
 	LoadSliceElement  // A: checked slice index; Imm: descriptor ID
 	StoreSliceElement // A: checked slice index; B: word value; Imm: descriptor ID
+	F64Const          // Imm: IEEE 754 bits
+	LoadF64           // A: private floating cell
+	StoreF64          // A: private floating cell, B: floating SSA operand
+	AddF64
+	SubF64
+	MulF64
+	DivF64
+	NegF64
+	CmpF64 // Imm: ordered comparison predicate
+	PrintF64
+)
+
+const (
+	fpEQ int64 = iota
+	fpNE
+	fpLT
+	fpLE
+	fpGT
+	fpGE
 )
 
 // The Aevix arena allocator takes a signed 32-bit byte count.
@@ -82,6 +101,7 @@ type Flow struct {
 	Void          bool
 	Texts         []string // interned UTF-8 bytes; program entry only
 	TextCells     uint64
+	F64Cells      uint64      // floating cells have no word or reference access
 	Epochs        int         // syntactic epoch sites, numbered from one
 	TextOwners    map[int]int // cell to owner site; missing means root
 	Blocks        []Block
@@ -155,6 +175,10 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if f.TextCells>>f.Cells != 0 || (f.TextCells != 0 && (len(f.Texts) == 0 || f.Texts[0] != "")) {
 		return fmt.Errorf("invalid text cell declaration or missing empty string")
 	}
+	if f.F64Cells>>f.Cells != 0 || f.F64Cells&f.TextCells != 0 {
+		return fmt.Errorf("invalid f64 cells")
+	}
+	fpCell := func(i int) bool { return i >= 0 && i < f.Cells && f.F64Cells&(1<<i) != 0 }
 	unique := make(map[string]bool, len(f.Texts))
 	textBytes := 0
 	for _, str := range f.Texts {
@@ -175,7 +199,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		if ref.Incoming {
 			return ref.Index >= 0 && ref.Index < 8 && f.RefMask&(1<<ref.Index) != 0
 		}
-		return ref.Index >= 0 && ref.Index < f.Cells && !textCell(ref.Index)
+		return ref.Index >= 0 && ref.Index < f.Cells && !textCell(ref.Index) && !fpCell(ref.Index)
 	}
 	total := 0
 	for i, b := range f.Blocks {
@@ -186,7 +210,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		if b.Params+len(b.Values) > 256 || total > 256 {
 			return fmt.Errorf("block %d: value limit exceeded", i)
 		}
-		const word, condition, unavailable, checkedIndex, checkedSliceIndex = 0, 1, 2, 3, 4
+		const word, condition, unavailable, checkedIndex, checkedSliceIndex, floating = 0, 1, 2, 3, 4, 5
 		var kinds [256]uint8
 		var arrayFor [256]int64
 		if i == 0 {
@@ -198,10 +222,42 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		}
 		callCount, memoryCount := 0, 0
 		isWord := func(v, before int) bool { return v >= 0 && v < before && kinds[v] == word }
+		isFP := func(v, before int) bool { return v >= 0 && v < before && kinds[v] == floating }
 		for j, v := range b.Values {
 			here := b.Params + j
 			switch v.Op {
 			case Const:
+			case F64Const:
+				if v.A != 0 || v.B != 0 {
+					return fmt.Errorf("invalid f64 constant")
+				}
+				kinds[here] = floating
+			case LoadF64, StoreF64:
+				if !fpCell(v.A) || v.Imm != 0 || (v.Op == LoadF64 && v.B != 0) ||
+					(v.Op == StoreF64 && !isFP(v.B, here)) {
+					return fmt.Errorf("invalid f64 cell access")
+				}
+				kinds[here] = floating
+				if v.Op == StoreF64 {
+					kinds[here] = unavailable
+				}
+			case AddF64, SubF64, MulF64, DivF64, CmpF64:
+				if !isFP(v.A, here) || !isFP(v.B, here) ||
+					(v.Op != CmpF64 && v.Imm != 0) || (v.Op == CmpF64 && (v.Imm < fpEQ || v.Imm > fpGE)) {
+					return fmt.Errorf("invalid f64 binary operation")
+				}
+				kinds[here] = floating
+				if v.Op == CmpF64 {
+					kinds[here] = condition
+				}
+			case NegF64, PrintF64:
+				if !isFP(v.A, here) || v.B != 0 || v.Imm != 0 || (v.Op == PrintF64 && !allowPrint) {
+					return fmt.Errorf("invalid f64 unary operation")
+				}
+				kinds[here] = floating
+				if v.Op == PrintF64 {
+					kinds[here] = unavailable
+				}
 			case AllocSlice:
 				if !validSlice(v.Imm) || !isWord(v.A, here) || v.B != 0 {
 					return fmt.Errorf("block %d value %d: slice allocation requires a valid descriptor and a prior length word", i, here)

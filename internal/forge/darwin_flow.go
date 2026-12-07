@@ -44,6 +44,7 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	}
 	if m.Program {
 		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_print_i64:\n.asciz \"%lld\"\nLforge_print_str:\n.asciz \"%s\"\nLforge_print_span:\n.asciz \"%.*s\"\n")
+		out.WriteString("Lforge_print_f64:\n.asciz \"%f\"\n")
 		text := m.Functions[m.Entry].Texts
 		out.WriteString(".section __TEXT,__const\n")
 		for i, t := range text {
@@ -113,7 +114,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintF64 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -310,6 +311,43 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				continue
 			}
 			switch v.Op {
+			case F64Const:
+				emitDarwinWord(out, 9, uint64(v.Imm))
+				store(9, b.Params+j)
+				continue
+			case LoadF64:
+				load(9, slots+v.A)
+				store(9, b.Params+j)
+				continue
+			case StoreF64:
+				load(9, v.B)
+				store(9, slots+v.A)
+				continue
+			case AddF64, SubF64, MulF64, DivF64, NegF64, CmpF64:
+				put("\tldr d0, [sp, #%d]\n", 8*v.A)
+				if v.Op == NegF64 {
+					put("\tfneg d0, d0\n")
+				} else {
+					put("\tldr d1, [sp, #%d]\n", 8*v.B)
+					if v.Op == CmpF64 {
+						put("\tfcmp d0, d1\n")
+						cond := [...]string{"eq", "ne", "mi", "ls", "gt", "ge"}
+						put("\tcset w9, %s\n", cond[v.Imm])
+						if v.Imm == fpNE {
+							put("\tcset w10, vc\n\tand w9, w9, w10\n")
+						}
+						store(9, b.Params+j)
+						continue
+					}
+					op := [...]string{"fadd", "fsub", "fmul", "fdiv"}
+					put("\t%s d0, d0, d1\n", op[v.Op-AddF64])
+				}
+				put("\tstr d0, [sp, #%d]\n", 8*(b.Params+j))
+				continue
+			case PrintF64:
+				load(9, v.A)
+				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, Lforge_print_f64@PAGE\n\tadd x0, x0, Lforge_print_f64@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
+				continue
 			case AllocSlice:
 				base := sliceBase + 2*int(v.Imm)
 				width := f.sliceElementBytes(int(v.Imm))
