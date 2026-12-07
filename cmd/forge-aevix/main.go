@@ -20,7 +20,7 @@ func main() {
 	sema := flag.String("sema", "", "absolute path to the matching trusted Aevix semantic checker")
 	fn := flag.String("function", "", "name of the exported entry function")
 	program := flag.Bool("program", false, "emit a standalone program entry instead of an exported function")
-	disable := flag.String("no-opt", "", "experiment only: comma-separated cell-regs,word-temps")
+	disable := flag.String("no-opt", "", "experiment only: comma-separated cell-regs,word-temps,reciprocal-i64,hoist-reciprocal-i64")
 	out := flag.String("o", "", "link executable to this path (requires -program)")
 	target := flag.String("target", "darwin-arm64", "target: darwin-arm64 or scalar linux-x86_64 function module")
 	profile := flag.Bool("timings", false, "report compiler phase wall times as JSON on stderr")
@@ -73,6 +73,10 @@ func parseDisabledOptimizations(raw string) (forge.DarwinOptions, error) {
 			opts.DisableCellRegisters = true
 		case "word-temps":
 			opts.DisableWordTemps = true
+		case "reciprocal-i64":
+			opts.DisableReciprocalI64 = true
+		case "hoist-reciprocal-i64":
+			opts.DisableReciprocalHoisting = true
 		default:
 			return forge.DarwinOptions{}, fmt.Errorf("unknown optimization %q", name)
 		}

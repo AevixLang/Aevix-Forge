@@ -1,0 +1,16 @@
+func recurrence(rounds: i32): i64 {
+    let count: i64 = to_i64(rounds);
+    let state: i64 = 1;
+    let zero: i64 = 0;
+    let one: i64 = 1;
+    let factor: i64 = 17;
+    let salt: i64 = 23;
+    let modulus: i64 = 1000000007;
+    while (count > zero) {
+        state = (state * factor + salt) % modulus;
+        count -= one;
+    }
+    return state;
+}
+let rounds: i32 = 5000000;
+print recurrence(rounds);

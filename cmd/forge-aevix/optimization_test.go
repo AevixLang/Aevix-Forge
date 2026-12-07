@@ -4,11 +4,11 @@ import "testing"
 
 func TestParseDisabledOptimizations(t *testing.T) {
 	defaults, err := parseDisabledOptimizations("")
-	if err != nil || defaults.DisableCellRegisters || defaults.DisableWordTemps {
+	if err != nil || defaults.DisableCellRegisters || defaults.DisableWordTemps || defaults.DisableReciprocalI64 || defaults.DisableReciprocalHoisting {
 		t.Fatalf("bad default: %+v %v", defaults, err)
 	}
-	both, err := parseDisabledOptimizations("word-temps,cell-regs")
-	if err != nil || !both.DisableCellRegisters || !both.DisableWordTemps {
+	both, err := parseDisabledOptimizations("word-temps,cell-regs,reciprocal-i64,hoist-reciprocal-i64")
+	if err != nil || !both.DisableCellRegisters || !both.DisableWordTemps || !both.DisableReciprocalI64 || !both.DisableReciprocalHoisting {
 		t.Fatalf("bad combined options: %+v %v", both, err)
 	}
 	for _, input := range []string{"unknown", "word-temps,"} {

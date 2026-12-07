@@ -132,4 +132,24 @@ func TestDarwinLoopHoistsReciprocal(t *testing.T) {
 		!strings.Contains(start, "str x19,") || !strings.Contains(body, "ldr x19,") {
 		t.Fatalf("reciprocal was not saved and materialized outside the loop:\n%s", out.String())
 	}
+
+	for _, tc := range []struct {
+		name         string
+		opts         DarwinOptions
+		want, absent string
+	}{
+		{"hardware-divide", DarwinOptions{DisableReciprocalI64: true}, "sdiv ", "smulh "},
+		{"local-reciprocal", DarwinOptions{DisableReciprocalHoisting: true}, "smulh x11, x9, x12", "smulh x11, x9, x19"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var asm strings.Builder
+			if err := EmitDarwinARM64ModuleWithOptions(&asm, Module{Functions: []Flow{f}}, tc.opts); err != nil {
+				t.Fatal(err)
+			}
+			code := asm.String()
+			if !strings.Contains(code, tc.want) || strings.Contains(code, tc.absent) {
+				t.Fatalf("wrong division strategy:\n%s", code)
+			}
+		})
+	}
 }

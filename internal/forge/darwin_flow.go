@@ -9,8 +9,10 @@ import (
 // DarwinOptions disables selected code generation optimizations for controlled
 // comparisons. Its zero value is the normal optimized configuration.
 type DarwinOptions struct {
-	DisableCellRegisters bool
-	DisableWordTemps     bool
+	DisableCellRegisters      bool
+	DisableWordTemps          bool
+	DisableReciprocalI64      bool
+	DisableReciprocalHoisting bool
 }
 
 // EmitDarwinARM64Flow emits a verified standalone function.
@@ -220,7 +222,11 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	if len(f.Arrays) != 0 || f.Slices != 0 {
 		addressed = flowAddressedCells(f)
 	}
-	loopMultiplier, hoistReciprocal := flowLoopReciprocal(f, literalCells)
+	var loopMultiplier uint64
+	var hoistReciprocal bool
+	if !opts.DisableReciprocalI64 && !opts.DisableReciprocalHoisting {
+		loopMultiplier, hoistReciprocal = flowLoopReciprocal(f, literalCells)
+	}
 	reciprocalReg := 0
 	if hoistReciprocal && savedRegs < 10 {
 		reciprocalReg = 19 + savedRegs
@@ -1001,7 +1007,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 						label := fmt.Sprintf("Lforge_arith_%d_%d_%d", index, i, j)
 						emitDarwinDivGuard(out, label, false)
 					}
-					if multiplier, shift, ok := reciprocalI64(divisor.value); divisor.known && ok {
+					if multiplier, shift, ok := reciprocalI64(divisor.value); !opts.DisableReciprocalI64 && divisor.known && ok {
 						// The unsigned reciprocal occupies all 64 bits. SMULH
 						// treats it as negative, so restore the omitted x * 2^64
 						// contribution before the shift. Finally round toward zero.
