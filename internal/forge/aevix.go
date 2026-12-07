@@ -508,13 +508,18 @@ func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
 		return v, n.Op == "!=", err
 	}
 	integerExpr := l.expr
-	i32 := l.isI32Expr(c, n.Left, 0) && l.isI32Expr(c, n.Right, 0)
+	// The checked AST leaves bare Number operands untyped. In the
+	// signed i32 lane, materialize them only after a checked range parse.
+	i32Operand := func(n *aevNode) bool {
+		return n != nil && (n.Type == "Number" || l.isI32Expr(c, n, 0))
+	}
+	i32 := i32Operand(n.Left) && i32Operand(n.Right)
 	u32 := l.isU32Expr(c, n.Left, 0) && l.isU32Expr(c, n.Right, 0)
 	u64 := l.isU64Expr(c, n.Left, 0) && l.isU64Expr(c, n.Right, 0)
 	if u64 {
 		integerExpr = l.exprU64
 	} else if i32 {
-		integerExpr = l.exprI32
+		integerExpr = l.i32Operand
 	} else if u32 {
 		integerExpr = l.exprU32
 	}

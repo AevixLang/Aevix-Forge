@@ -124,3 +124,8 @@ func TestCheckedU32ConversionErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckedI32LiteralComparisons(t *testing.T) {
+	checkStandalone(t, "i32_literal_comparisons.aev",
+		"false true false false\ntrue true true\ntrue true true\n")
+}
