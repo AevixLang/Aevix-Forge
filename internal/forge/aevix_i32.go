@@ -8,6 +8,10 @@ import (
 // The checked AST does not annotate every node with its resolved type.
 // Do not guess widths: only a typed i32 local, an explicit conversion,
 // or arithmetic built entirely from such leaves enters this path.
+func isArgCount(n *aevNode) bool {
+	return n.Callee == "argc" && len(n.Args) == 0 && len(n.RefArgs) == 0
+}
+
 func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 	if n == nil || depth > 32 {
 		return false
@@ -28,7 +32,7 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 	case "Call":
 		_, arrayLength := l.fixedArrayLength(c, n)
 		_, sliceLength := l.sliceLengthOperand(c, n)
-		return arrayLength || sliceLength || l.isI32Call(n) || (n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0)
+		return arrayLength || sliceLength || l.isI32Call(n) || isArgCount(n) || (n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0)
 	case "Add", "Sub", "Mul", "Div", "Mod":
 		return l.isI32Expr(c, n.Left, depth+1) && l.isI32Expr(c, n.Right, depth+1)
 	}
@@ -69,6 +73,12 @@ func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	var value int
 	var err error
 	if n.Type == "Call" {
+		if isArgCount(n) {
+			if !l.allowPrint {
+				return 0, fmt.Errorf("argc requires a standalone Aevix program")
+			}
+			return l.append(c, Inst{Op: ArgCount})
+		}
 		if length, ok := l.fixedArrayLength(c, n); ok {
 			return l.append(c, Inst{Op: Const, Imm: int64(length)})
 		}

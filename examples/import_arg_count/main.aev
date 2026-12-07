@@ -1,0 +1,4 @@
+import "helpers";
+
+let counted: i32 = count_program_arguments();
+print argc(), counted;

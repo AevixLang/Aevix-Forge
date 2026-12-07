@@ -34,10 +34,21 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	fmt.Fprintf(&out, ".globl %s\n", entryName)
 
 	allocating, recursiveReach := arenaEpochBarrier(m.Functions)
+	hasArgs := false
+	for _, f := range m.Functions {
+		for _, b := range f.Blocks {
+			for _, v := range b.Values {
+				hasArgs = hasArgs || v.Op == ArgCount
+			}
+		}
+	}
 	hasArrays := false
 	for i, f := range m.Functions {
-		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions, allocating, recursiveReach&(1<<i) != 0)
+		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions, allocating, recursiveReach&(1<<i) != 0, hasArgs && i == m.Entry)
 		hasArrays = hasArrays || len(f.Arrays) != 0 || f.Slices != 0
+	}
+	if hasArgs {
+		out.WriteString(".section __DATA,__data\n.p2align 2\nLforge_arg_count:\n.long 0\n")
 	}
 	if hasArrays {
 		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_array_oob:\n.asciz \"array index %d out of bounds (size %d)\\n\"\n")
@@ -113,7 +124,7 @@ func darwinCellRegisters(f Flow) (regs [64]int, count int) {
 	return regs, count
 }
 
-func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow, allocating uint32, recursiveDepth bool) {
+func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow, allocating uint32, recursiveDepth, captureArgs bool) {
 	nonLeaf := false
 	slots := 0
 	for _, b := range f.Blocks {
@@ -227,6 +238,11 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		put("%s:\n", entryName)
 	}
 	put("Lforge_function_%d:\n", index)
+	if captureArgs {
+		// The language counts arguments after argv[0]. Private calls use
+		// the captured count, not the incoming register at their call site.
+		put("\tsub w9, w0, #1\n\tadrp x10, Lforge_arg_count@PAGE\n\tstr w9, [x10, Lforge_arg_count@PAGEOFF]\n")
+	}
 	if nonLeaf {
 		put("\tstp x29, x30, [sp, #-16]!\n\tmov x29, sp\n")
 	}
@@ -784,6 +800,8 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 						op = "mul"
 					}
 					put("\t%s x%d, x%d, x%d\n", op, dest, a, b)
+				case ArgCount:
+					put("\tadrp x9, Lforge_arg_count@PAGE\n\tldrsw x%d, [x9, Lforge_arg_count@PAGEOFF]\n", dest)
 				case UDiv64:
 					read(9, v.A)
 					read(10, v.B)

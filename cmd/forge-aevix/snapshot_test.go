@@ -10,6 +10,15 @@ import (
 	"testing"
 )
 
+func TestProgramArgCount(t *testing.T) {
+	t.Run("no arguments", func(t *testing.T) {
+		checkImportedProgram(t, "import_arg_count", "0 0\n")
+	})
+	t.Run("four arguments", func(t *testing.T) {
+		checkImportedProgram(t, "import_arg_count", "4 4\n", "привет", "", "--", "hello world")
+	})
+}
+
 func TestLocalImportedU64Calls(t *testing.T) {
 	checkImportedProgram(t, "import_u64_calls", "18446744073709551615\n9223372036854775807\n")
 }
@@ -26,7 +35,7 @@ func TestLocalImportedBorrowedSlices(t *testing.T) {
 	checkImportedProgram(t, "import_slice_borrow", "41 41 41\n0 41 0\n47\n-7 4294967295 -7 4294967295\n")
 }
 
-func checkImportedProgram(t *testing.T, example, output string) {
+func checkImportedProgram(t *testing.T, example, output string, args ...string) {
 	t.Helper()
 	root := os.Getenv("FORGE_AEVIX_REFERENCE")
 	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
@@ -42,11 +51,15 @@ func checkImportedProgram(t *testing.T, example, output string) {
 	if err := buildExecutable(filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema"), src, exe); err != nil {
 		t.Fatal(err)
 	}
-	got, err := exec.Command(exe).CombinedOutput()
+	got, err := exec.Command(exe, args...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("Forge: %v: %s", err, got)
 	}
-	reference := exec.Command(filepath.Join(root, "aevix"), "run", src)
+	referenceArgs := []string{"run", src}
+	if len(args) != 0 {
+		referenceArgs = append(append(referenceArgs, "--"), args...)
+	}
+	reference := exec.Command(filepath.Join(root, "aevix"), referenceArgs...)
 	reference.Dir = d
 	want, err := reference.CombinedOutput()
 	if err != nil {

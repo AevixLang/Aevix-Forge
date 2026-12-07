@@ -17,6 +17,7 @@ const (
 	SRem
 	PrintWord
 	PrintU64
+	ArgCount
 	PrintText
 	PrintTextCell
 	SetText
@@ -405,6 +406,10 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				}
 				if v.Op == PrintTextCell {
 					kinds[here] = unavailable
+				}
+			case ArgCount:
+				if !allowPrint || v.A != 0 || v.B != 0 || v.Imm != 0 {
+					return fmt.Errorf("block %d value %d: argument count requires a program and no operands", i, here)
 				}
 			case PrintWord, PrintU64, PrintSpace, PrintLine:
 				if !allowPrint || ((v.Op == PrintWord || v.Op == PrintU64) && !isWord(v.A, here)) {
