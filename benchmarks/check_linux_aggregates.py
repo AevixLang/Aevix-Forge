@@ -35,6 +35,7 @@ CASES = {
         out_of_bounds(EARLY, 2, 2, "1"),
         out_of_bounds(EARLY, -1, 2, "2"),
     ],
+    "linux_private_i64_refs": [ok(b"44 19 25\n")],
     "narrow_slices": [ok(b"2 2 -1 4294967295\n-2 0 -2\n")],
     "linux_local_narrow_slices": [
         ok(b"before\n2 0 0\n-2147483648 4294967295 7 -2\n", "0"),

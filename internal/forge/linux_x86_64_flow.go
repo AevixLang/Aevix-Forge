@@ -71,7 +71,7 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 	textOK := program || len(f.Texts) == 0 && f.TextCells == 0
 
-	if f.Void || f.RefMask|f.F32Args|f.F64Args != 0 || f.FloatResult != 0 ||
+	if f.Void || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 || ((!program || entry) && f.RefMask != 0) ||
 		(!program && (f.I32Args|f.U32Args|f.U64Args != 0 || f.I32Result || f.U32Result || f.U64Result)) ||
 		f.F32Cells|f.F64Cells != 0 || (!program && (len(f.Arrays) != 0 || f.Epochs != 0 || f.Slices != 0)) || !textOK ||
 		(!program && len(f.TextParams) != 0) || ((!program || entry) && len(f.SliceParams) != 0) {
@@ -362,11 +362,19 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 					put("\tleaq %d(%%rsp), %%rsi\n\tleaq %d(%%rsp), %%rdi\n\tmovl $%d, %%ecx\n\trep movsq\n", arrayOffsets[v.B], arrayOffsets[v.A], f.Arrays[v.A])
 				}
 				continue
-			case LoadCell:
-				put("\tmovq %d(%%rsp), %%rax\n", cell(b.Memory[j].Index))
-			case StoreCell:
-				put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", slot(v.A), cell(b.Memory[j].Index))
-				continue
+			case LoadCell, StoreCell:
+				ref := b.Memory[j]
+				location := fmt.Sprintf("%d(%%rsp)", cell(ref.Index))
+				if ref.Incoming {
+					put("\tmovq %d(%%rsp), %%rdx\n", slot(ref.Index))
+					location = "(%rdx)"
+				}
+				if v.Op == LoadCell {
+					put("\tmovq %s, %%rax\n", location)
+				} else {
+					put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %s\n", slot(v.A), location)
+					continue
+				}
 			case SetText:
 				put("\tleaq .Lforge_linux_text_%d_%d(%%rip), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq $%d, %d(%%rsp)\n", index, v.Imm, cell(v.A), len(f.Texts[v.Imm]), textLen(v.A))
 				continue
@@ -475,23 +483,33 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case Call:
 				call := b.Calls[j]
 				lane := 0
-				outgoing := func(src int) {
+				outgoing := func(src int, address bool) {
+					op := "movq"
+					if address {
+						op = "leaq"
+					}
 					if lane < len(x8664ArgRegs) {
-						put("\tmovq %d(%%rsp), %s\n", src, x8664ArgRegs[lane])
+						put("\t%s %d(%%rsp), %s\n", op, src, x8664ArgRegs[lane])
 					} else {
-						put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", src, 8*(lane-len(x8664ArgRegs)))
+						put("\t%s %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", op, src, 8*(lane-len(x8664ArgRegs)))
 					}
 					lane++
 				}
 				for i, arg := range call.Args {
 					if x, ok := call.Texts[i]; ok {
-						outgoing(cell(x))
-						outgoing(textLen(x))
+						outgoing(cell(x), false)
+						outgoing(textLen(x), false)
 					} else if id, ok := call.Slices[i]; ok {
-						outgoing(slicePtr(int64(id)))
-						outgoing(sliceLen(int64(id)))
+						outgoing(slicePtr(int64(id)), false)
+						outgoing(sliceLen(int64(id)), false)
+					} else if ref, ok := call.Refs[i]; ok {
+						if ref.Incoming {
+							outgoing(slot(ref.Index), false)
+						} else {
+							outgoing(cell(ref.Index), true)
+						}
 					} else {
-						outgoing(slot(arg))
+						outgoing(slot(arg), false)
 					}
 				}
 				put("\tcall .Lforge_linux_func_%d\n", call.Callee)

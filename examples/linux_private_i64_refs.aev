@@ -1,0 +1,14 @@
+func update(a: ref i64, v: i64): i64 {
+    a += v;
+    return a;
+}
+func bridge(a: ref i64, x1: i64, x2: i64, x3: i64, x4: i64, x5: i64, b: ref i64): i64 {
+    let v: i64 = x1 + x2 + x3 + x4 + x5;
+    let u: i64 = update(ref a, v);
+    return u + update(ref b, u);
+}
+let a: i64 = 14;
+let b: i64 = 6;
+let one: i64 = 1;
+let sum: i64 = bridge(ref a, one, one, one, one, one, ref b);
+print sum, a, b;

@@ -514,3 +514,22 @@ func TestLinuxBorrowedSliceCalls(t *testing.T) {
 		})
 	}
 }
+
+func TestLinuxPrivateI64References(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/linux_private_i64_refs.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, instruction := range []string{"leaq ", "movq %rax, 0(%rsp)", "movq (%rdx), %rax", "movq %rax, (%rdx)"} {
+		if !strings.Contains(out.String(), instruction) {
+			t.Fatalf("missing %q", instruction)
+		}
+	}
+	checkStandalone(t, "linux_private_i64_refs.aev", "44 19 25\n")
+}
