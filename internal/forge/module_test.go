@@ -60,7 +60,7 @@ func TestVoidModuleReturns(t *testing.T) {
 	}
 }
 
-func TestModuleVerifyI32ABI(t *testing.T) {
+func TestModuleVerifyNarrowABI(t *testing.T) {
 	fixture := func() Module {
 		return Module{Functions: []Flow{
 			{Blocks: []Block{{Params: 1, Values: []Inst{{Op: Call}},
@@ -71,11 +71,28 @@ func TestModuleVerifyI32ABI(t *testing.T) {
 	if err := fixture().Verify(); err != nil {
 		t.Fatal(err)
 	}
+	unsigned := fixture()
+	unsigned.Functions[1].I32Args, unsigned.Functions[1].I32Result = 0, false
+	unsigned.Functions[1].U32Args, unsigned.Functions[1].U32Result = 1, true
+	if err := unsigned.Verify(); err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name string
 		edit func(*Module)
 	}{
 		{"beyond-arity", func(m *Module) { m.Functions[1].I32Args = 2 }},
+		{"unsigned-beyond-arity", func(m *Module) { m.Functions[1].U32Args = 2 }},
+		{"overlapping-widths", func(m *Module) { m.Functions[1].U32Args = 1 }},
+		{"overlapping-results", func(m *Module) { m.Functions[1].U32Result = true }},
+		{"unsigned-ref", func(m *Module) { m.Functions[1].I32Args = 0; m.Functions[1].U32Args = 1; m.Functions[1].RefMask = 1 }},
+		{"unsigned-void", func(m *Module) {
+			m.Functions[1].I32Result = false
+			m.Functions[1].U32Result = true
+			m.Functions[1].Void = true
+		}},
+		{"exported-unsigned-parameter", func(m *Module) { m.Functions[0].U32Args = 1 }},
+		{"exported-unsigned-result", func(m *Module) { m.Functions[0].U32Result = true }},
 		{"also-ref", func(m *Module) { m.Functions[1].RefMask = 1 }},
 		{"also-void", func(m *Module) { m.Functions[1].Void = true }},
 		{"exported-parameter", func(m *Module) { m.Functions[0].I32Args = 1 }},
@@ -85,7 +102,7 @@ func TestModuleVerifyI32ABI(t *testing.T) {
 			m := fixture()
 			test.edit(&m)
 			if err := m.Verify(); err == nil {
-				t.Fatal("accepted invalid i32 boundary")
+				t.Fatal("accepted invalid 32-bit boundary")
 			}
 		})
 	}

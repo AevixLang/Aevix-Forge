@@ -1,0 +1,24 @@
+func fold(counter: u32, zero: u32, one: u32, acc: u32): u32 {
+    if (counter == zero) {
+        return acc;
+    }
+    return fold(counter - one, zero, one, acc + counter);
+}
+func mix(a: u32, b: i32, c: i64): i64 {
+    return to_i64(b) - to_i64(a) + c;
+}
+func halve(a: u32, two: u32): u32 {
+    return a / two;
+}
+let zero: u32 = 0;
+let one: u32 = 1;
+let two: u32 = 2;
+let high: u32 = 4294967295;
+let start: u32 = 4294967291;
+let iZero: i32 = 0;
+let iOne: i32 = 1;
+let iMax: i32 = 2147483647;
+let iMin: i32 = iZero - iMax - iOne;
+let ten: i64 = 10;
+let result: u32 = fold(two, zero, one, start);
+print result, mix(result, iMin, ten), to_i64(fold(zero, zero, one, high)), halve(high, two);

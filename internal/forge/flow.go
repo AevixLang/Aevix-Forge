@@ -65,6 +65,8 @@ type Block struct {
 type Flow struct {
 	I32Args    uint8 // private call boundary: arguments sign-extended from low 32 bits
 	I32Result  bool  // returned word is sign-extended from low 32 bits
+	U32Args    uint8 // private call boundary: arguments zero-extended from low 32 bits
+	U32Result  bool  // returned word is zero-extended from low 32 bits
 	Void       bool
 	Texts      []string // interned UTF-8 bytes; program entry only
 	TextCells  uint64
@@ -79,7 +81,7 @@ type Flow struct {
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
 func (f Flow) Verify() error {
-	if f.Void || f.RefMask != 0 || f.I32Args != 0 || f.I32Result {
+	if f.Void || f.RefMask != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result {
 		return fmt.Errorf("standalone flow requires word return and by-value parameters")
 	}
 	return f.verify(nil, false)

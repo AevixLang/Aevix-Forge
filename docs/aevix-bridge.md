@@ -83,8 +83,9 @@ Scoped u32 locals support unsigned literals, assignments, `+=`, `-=`,
 LLVM loses unsigned result type information for a `%` expression, so
 printing a high-bit remainder directly can produce a negative number,
 and assigning a remainder to a `u32` local can fail code generation.
-Forge preserves the unsigned result. The u32 call ABI
-is still unsupported.
+Forge preserves the unsigned result. Private by-value
+u32 parameters and results use zero-extended word boundaries. Exported
+u32 signatures and `ref u32` are not supported.
 
 ## Standalone scalar program
 

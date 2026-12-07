@@ -20,7 +20,7 @@ func (l *aevLower) isU32Expr(c *aevCursor, n *aevNode, depth int) bool {
 		ref, ok := c.cells[name]
 		return ok && l.isU32(ref)
 	case "Call":
-		return n.Callee == "to_u32" && len(n.Args) == 1 && len(n.RefArgs) == 0
+		return l.isU32Call(n) || (n.Callee == "to_u32" && len(n.Args) == 1 && len(n.RefArgs) == 0)
 	case "Add", "Sub", "Mul", "Div", "Mod":
 		return l.isU32Expr(c, n.Left, depth+1) && l.isU32Expr(c, n.Right, depth+1)
 	}
@@ -43,6 +43,9 @@ func (l *aevLower) exprU32(c *aevCursor, n *aevNode, depth int) (int, error) {
 		return l.memory(c, LoadCell, ref, 0)
 	}
 	if n.Type == "Call" {
+		if l.isU32Call(n) {
+			return l.lowerCall(c, n, depth, true)
+		}
 		v, err := l.expr(c, &n.Args[0], depth+1)
 		if err != nil {
 			return 0, err
@@ -77,6 +80,11 @@ func (l *aevLower) exprU32(c *aevCursor, n *aevNode, depth int) (int, error) {
 		return 0, err
 	}
 	return l.append(c, Inst{Op: ZeroU32, A: v})
+}
+
+func (l *aevLower) isU32Call(n *aevNode) bool {
+	id, ok := l.symbols[n.Callee]
+	return ok && l.decls[id].ReturnType == "u32"
 }
 
 func (l *aevLower) isU32(ref CellRef) bool {

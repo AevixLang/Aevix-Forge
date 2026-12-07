@@ -174,6 +174,8 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	for i := 0; i < f.Blocks[0].Params; i++ {
 		if f.I32Args&(1<<i) != 0 {
 			put("\tsxtw x%d, w%d\n", i, i)
+		} else if f.U32Args&(1<<i) != 0 {
+			put("\tmov w%d, w%d\n", i, i)
 		}
 		if f.RefMask&(1<<i) != 0 {
 			store(i, refBase+i)
@@ -470,6 +472,8 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				read(0, b.End.Value)
 				if f.I32Result {
 					put("\tsxtw x0, w0\n")
+				} else if f.U32Result {
+					put("\tmov w0, w0\n")
 				}
 			}
 			for i := 0; i < savedRegs; i++ {

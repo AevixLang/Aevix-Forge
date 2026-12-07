@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("fixed-width-u32-calls", func(t *testing.T) {
+		checkStandalone(t, "fixed_width_u32_calls.aev", "4294967294 -6442450932 4294967295 2147483647\n")
+	})
 	t.Run("fixed-width-u32-divrem", func(t *testing.T) {
 		// Aevix 0.13 drops unsigned type metadata when printing a remainder.
 		// Record that reference bug explicitly: the underlying u32 value is not negative.

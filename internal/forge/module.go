@@ -34,8 +34,8 @@ func (m Module) Verify() error {
 		return fmt.Errorf("expected 1 to 32 functions with a valid module entry")
 	}
 	var signatures [32]callSig
-	if f := m.Functions[m.Entry]; f.Void || f.RefMask != 0 || f.I32Args != 0 || f.I32Result {
-		return fmt.Errorf("exported entry must return a word and cannot take references")
+	if f := m.Functions[m.Entry]; f.Void || f.RefMask != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result {
+		return fmt.Errorf("exported entry requires word return and by-value word parameters")
 	}
 	for i, f := range m.Functions {
 		if len(f.Blocks) == 0 || f.Blocks[0].Params < 0 || f.Blocks[0].Params > 8 {
@@ -45,8 +45,10 @@ func (m Module) Verify() error {
 		if uint16(f.RefMask)>>arity != 0 {
 			return fmt.Errorf("function %d: reference mask exceeds signature", i)
 		}
-		if uint16(f.I32Args)>>arity != 0 || f.I32Args&f.RefMask != 0 || (f.I32Result && f.Void) {
-			return fmt.Errorf("function %d: invalid signed i32 call boundary", i)
+		narrow := f.I32Args | f.U32Args
+		if uint16(narrow)>>arity != 0 || narrow&f.RefMask != 0 || f.I32Args&f.U32Args != 0 ||
+			(f.I32Result && f.U32Result) || (f.Void && (f.I32Result || f.U32Result)) {
+			return fmt.Errorf("function %d: invalid 32-bit call boundary", i)
 		}
 		if m.Program && i == m.Entry && arity != 0 {
 			return fmt.Errorf("program entry must take no arguments")

@@ -68,7 +68,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 		decls = append(decls, fn)
 		id := fn.name()
 		_, duplicate := symbols[id]
-		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && fn.ReturnType != "i32" && !fn.isVoid()) || len(fn.Params) > 8 || len(fn.Body) == 0 {
+		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && fn.ReturnType != "i32" && fn.ReturnType != "u32" && !fn.isVoid()) || len(fn.Params) > 8 || len(fn.Body) == 0 {
 			return Module{}, fmt.Errorf("unsupported Aevix function shape: expected a body and supported scalar ABI")
 		}
 		symbols[id] = i
@@ -86,7 +86,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	} else if !ok {
 		return Module{}, fmt.Errorf("entry function %q not found", name)
 	}
-	if decls[entry].ReturnType == "i32" {
+	if decls[entry].ReturnType == "i32" || decls[entry].ReturnType == "u32" {
 		return Module{}, fmt.Errorf("unsupported Aevix result: exported entry uses i64 ABI")
 	}
 	for _, p := range decls[entry].Params {
@@ -174,16 +174,17 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cel
 	seen := make(map[string]bool, len(fn.Params))
 	for _, p := range fn.Params {
 		id := p.name()
-		if p.Type != "Param" || id == "" || (p.VarType != "i64" && (p.VarType != "i32" || p.IsRef)) || seen[id] {
-			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct i64, ref i64 or by-value i32")
+		if p.Type != "Param" || id == "" || (p.VarType != "i64" && ((p.VarType != "i32" && p.VarType != "u32") || p.IsRef)) || seen[id] {
+			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct i64, ref i64 or by-value i32/u32")
 		}
 		seen[id] = true
-		cellMode = cellMode || p.VarType == "i32"
+		cellMode = cellMode || p.VarType == "i32" || p.VarType == "u32"
 		names = append(names, id)
 	}
 	l := aevLower{symbols: symbols, decls: decls, cellMode: cellMode, program: program, allowPrint: allowPrint}
 	l.flow.Void = !program && fn.isVoid()
 	l.flow.I32Result = fn.ReturnType == "i32"
+	l.flow.U32Result = fn.ReturnType == "u32"
 	if program {
 		l.flow.Texts = []string{""}
 	}
@@ -203,6 +204,9 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cel
 				if fn.Params[i].VarType == "i32" {
 					l.flow.I32Args |= 1 << i
 					l.i32Cells |= uint64(1) << entry.cells[name].Index
+				} else if fn.Params[i].VarType == "u32" {
+					l.flow.U32Args |= 1 << i
+					l.u32Cells |= uint64(1) << entry.cells[name].Index
 				}
 			}
 		}
@@ -557,6 +561,8 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				var err error
 				if l.flow.I32Result {
 					v, err = l.assignedI32(c, s.Value)
+				} else if l.flow.U32Result {
+					v, err = l.assignedU32(c, s.Value)
 				} else {
 					v, err = l.assignedValue(c, s.Value)
 				}
@@ -1223,8 +1229,8 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		}
 	}
 	if n.Type == "Call" {
-		if l.isI32Call(n) {
-			return 0, fmt.Errorf("i32 call result requires explicit widening in an i64 expression")
+		if l.isI32Call(n) || l.isU32Call(n) {
+			return 0, fmt.Errorf("32-bit call result requires explicit widening in an i64 expression")
 		}
 		return l.lowerCall(c, n, depth, true)
 	}
@@ -1299,6 +1305,11 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 					return 0, fmt.Errorf("i32 arguments require explicit i32 expressions")
 				}
 				integerExpr = l.exprI32
+			} else if params[i].VarType == "u32" {
+				if !l.isU32Expr(c, arg, depth+1) {
+					return 0, fmt.Errorf("u32 arguments require explicit u32 expressions")
+				}
+				integerExpr = l.exprU32
 			}
 			v, err := integerExpr(c, arg, depth+1)
 			if err != nil {
