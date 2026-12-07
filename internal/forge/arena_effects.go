@@ -11,7 +11,7 @@ func arenaEpochBarrier(functions []Flow) (allocating, recursiveReach uint32) {
 		for _, b := range f.Blocks {
 			for j, v := range b.Values {
 				switch v.Op {
-				case AllocSlice, ConcatText, ArgText, FileNext:
+				case AllocSlice, ConcatText, ArgText, FileNext, FormatIntegerText:
 					allocating |= 1 << i
 				case Call:
 					callees[i] |= 1 << b.Calls[j].Callee

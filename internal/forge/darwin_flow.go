@@ -149,7 +149,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0 || b.End.Op == Exit
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == FileNext || v.Op == FileOpen || v.Op == FileStatus || v.Op == FileClose || v.Op == StderrLine || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == FormatIntegerText || v.Op == FileNext || v.Op == FileOpen || v.Op == FileStatus || v.Op == FileClose || v.Op == StderrLine || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -795,6 +795,18 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				load(11, slots+v.A)
 				put("\tldrb w9, [x11, w9, uxtw]\n\tb %s_done\n%s_bad:\n\tmov x9, #-1\n%s_done:\n", label, label, label)
 				store(9, b.Params+j)
+				continue
+			case FormatIntegerText:
+				load(0, v.B)
+				fn := "___aevix_int_to_str"
+				if v.Imm == textSigned64 {
+					fn = "___aevix_i64_to_str"
+				} else if v.Imm == textUnsigned64 {
+					fn = "___aevix_u64_to_str"
+				}
+				put("\tsub sp, sp, #16\n\tmov x1, sp\n\tadd x2, sp, #8\n\tbl %s\n\tldr x9, [sp]\n\tldr w10, [sp, #8]\n\tadd sp, sp, #16\n", fn)
+				store(9, slots+v.A)
+				store(10, textLenBase+v.A)
 				continue
 			case ParseTextI32:
 				load(0, slots+v.A)

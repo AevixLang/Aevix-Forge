@@ -105,7 +105,7 @@ func (f Flow) verifyEpochs() error {
 				if depth(ins.A) < 0 || depth(ins.B) < 0 {
 					return fmt.Errorf("block %d: text comparison outside owner epoch", id)
 				}
-			case ArgText, FileNext:
+			case ArgText, FileNext, FormatIntegerText:
 				if depth(ins.A) != len(stack) {
 					return fmt.Errorf("block %d: new text result must belong to active epoch", id)
 				}

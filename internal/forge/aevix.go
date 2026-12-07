@@ -1375,7 +1375,7 @@ func (l *aevLower) isTextExprDepth(c *aevCursor, n *aevNode, depth int) bool {
 	if n == nil || depth > 32 {
 		return false
 	}
-	if n.Type == "String" || isArgText(n) || isFileNext(n) {
+	if n.Type == "String" || isArgText(n) || isFileNext(n) || isFormatText(n) {
 		return true
 	}
 	if n.Type == "Add" {
@@ -1453,6 +1453,9 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 		}
 		_, err = l.append(c, Inst{Op: ConcatText, A: slot, B: a, Imm: int64(b)})
 		return slot, err
+	}
+	if n != nil && isFormatText(n) {
+		return l.formatText(c, &n.Args[0])
 	}
 	if n != nil && isFileNext(n) {
 		return l.nextFileLine(c, n)

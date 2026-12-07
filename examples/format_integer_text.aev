@@ -1,0 +1,16 @@
+func width(n: i64) : i64 {
+    let formatted: string = to_str(n);
+    return to_i64(len(formatted));
+}
+
+let lo: i64 = -9223372036854775808;
+let high: u64 = 18446744073709551615;
+let narrow: u32 = 4294967295;
+let s: i32 = -12345;
+let root: string = "tag";
+print to_str(lo), to_str(high), to_str(narrow), to_str(s), to_str(42), to_str(root);
+epoch {
+    let result: string = root + to_str(s);
+    print result, to_int(to_str(s)), width(lo);
+}
+print root;
