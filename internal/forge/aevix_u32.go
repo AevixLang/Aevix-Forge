@@ -12,6 +12,9 @@ func (l *aevLower) isU32Expr(c *aevCursor, n *aevNode, depth int) bool {
 		return false
 	}
 	switch n.Type {
+	case "MemberAccess":
+		_, typ, err := l.structField(c, n)
+		return err == nil && typ == "u32"
 	case "Variable":
 		var name string
 		if json.Unmarshal(n.Value, &name) != nil {
@@ -30,6 +33,13 @@ func (l *aevLower) isU32Expr(c *aevCursor, n *aevNode, depth int) bool {
 func (l *aevLower) exprU32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if n == nil || depth > 32 {
 		return 0, fmt.Errorf("unsigned u32 expression exceeds bridge limits")
+	}
+	if n.Type == "MemberAccess" {
+		ref, typ, err := l.structField(c, n)
+		if err != nil || typ != "u32" {
+			return 0, fmt.Errorf("expected an unsigned u32 field")
+		}
+		return l.memory(c, LoadCell, ref, 0)
 	}
 	if n.Type == "Variable" {
 		var name string
@@ -91,17 +101,21 @@ func (l *aevLower) isU32(ref CellRef) bool {
 	return !ref.Incoming && l.u32Cells&(uint64(1)<<ref.Index) != 0
 }
 
+func (l *aevLower) unsigned32Literal(c *aevCursor, raw json.RawMessage) (int, error) {
+	var v uint32
+	if err := json.Unmarshal(raw, &v); err != nil || len(raw) == 0 || string(raw) == "null" {
+		return 0, fmt.Errorf("literal outside the bridge's checked u32 range")
+	}
+	return l.append(c, Inst{Op: Const, Imm: int64(v)})
+}
+
 func (l *aevLower) assignedU32(c *aevCursor, data json.RawMessage) (int, error) {
 	var n aevNode
 	if err := json.Unmarshal(data, &n); err != nil {
 		return 0, fmt.Errorf("expected a u32 expression")
 	}
 	if n.Type == "Number" {
-		var v uint32
-		if err := json.Unmarshal(n.Value, &v); err != nil || len(n.Value) == 0 || string(n.Value) == "null" {
-			return 0, fmt.Errorf("literal outside the bridge's checked u32 range")
-		}
-		return l.append(c, Inst{Op: Const, Imm: int64(v)})
+		return l.unsigned32Literal(c, n.Value)
 	}
 	if !l.isU32Expr(c, &n, 0) {
 		return 0, fmt.Errorf("unsupported unsigned u32 expression")

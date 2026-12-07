@@ -98,9 +98,10 @@ evaluates all elements before replacing the destination. Other element
 types, slices, nested arrays, parameters and references are not supported.
 For a named local fixed array, `len(a)` is a compile-time signed i32 value.
 
-Top-level flat structures with up to 16 `i64` fields per declaration
-support local positional or named construction, field reads, and plain
-field assignment. Named arguments follow field declaration order, like
+Top-level flat structures with up to 16 `i64`, `i32` or `u32` fields per
+declaration support local positional or named construction and field
+reads. Fields support plain assignment; 32-bit fields also support
+compound arithmetic with the matching width and signedness. Named arguments follow field declaration order, like
 the reference backend. Assigning a whole struct copies fields by value,
 with no aliasing, and a replacement literal reads the old destination
 until all of its values are evaluated. Parameters, references, nested

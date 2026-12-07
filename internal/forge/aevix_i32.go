@@ -13,6 +13,9 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 		return false
 	}
 	switch n.Type {
+	case "MemberAccess":
+		_, typ, err := l.structField(c, n)
+		return err == nil && typ == "i32"
 	case "Variable":
 		var name string
 		if json.Unmarshal(n.Value, &name) != nil {
@@ -35,6 +38,13 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if n == nil || depth > 32 {
 		return 0, fmt.Errorf("signed i32 expression exceeds bridge limits")
+	}
+	if n.Type == "MemberAccess" {
+		ref, typ, err := l.structField(c, n)
+		if err != nil || typ != "i32" {
+			return 0, fmt.Errorf("expected a signed i32 field")
+		}
+		return l.memory(c, LoadCell, ref, 0)
 	}
 	if n.Type == "Variable" {
 		var name string

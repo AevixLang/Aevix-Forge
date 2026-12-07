@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("struct-narrow-fields", func(t *testing.T) {
+		checkStandalone(t, "flat_struct_narrow.aev", "-1 4294967295 20\n-2 0 -2\n")
+	})
 	t.Run("struct-copy", func(t *testing.T) {
 		checkStandalone(t, "flat_struct_copy.aev", "7 3\n3 7 7 7\n3 7\n")
 	})

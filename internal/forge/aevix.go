@@ -1272,9 +1272,12 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		return 0, fmt.Errorf("missing expression or bridge limit reached")
 	}
 	if n.Type == "MemberAccess" {
-		ref, err := l.structField(c, n)
+		ref, typ, err := l.structField(c, n)
 		if err != nil {
 			return 0, err
+		}
+		if typ != "i64" {
+			return 0, fmt.Errorf("32-bit field requires explicit widening in an i64 expression")
 		}
 		return l.memory(c, LoadCell, ref, 0)
 	}

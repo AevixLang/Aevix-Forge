@@ -1,0 +1,13 @@
+struct Reading { signed: i32, flags: u32, total: i64 }
+let zero: i32 = 0;
+let one: i32 = 1;
+let negative: i32 = zero - one;
+let high: u32 = 4294967295;
+let uone: u32 = 1;
+let total: i64 = 20;
+let r = Reading { negative, high, total };
+print r.signed, r.flags, r.total;
+r.flags += uone;
+r.signed = r.signed - one;
+r.total = to_i64(r.signed) + to_i64(r.flags);
+print r.signed, r.flags, r.total;

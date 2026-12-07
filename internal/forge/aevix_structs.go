@@ -7,6 +7,7 @@ import (
 
 type structLayout struct {
 	order   []string
+	types   []string
 	offsets map[string]int
 }
 
@@ -18,11 +19,16 @@ func readStructLayout(n aevNode) (structLayout, error) {
 	for i, field := range n.Fields {
 		name := field.name()
 		_, duplicate := out.offsets[name]
-		if field.Type != "StructField" || name == "" || duplicate || field.VarType != "i64" {
-			return out, fmt.Errorf("structure %q requires unique named i64 fields", n.name())
+		typ := field.VarType
+		if typ == "int" {
+			typ = "i32"
+		}
+		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32") {
+			return out, fmt.Errorf("structure %q requires unique named i64, i32 or u32 fields", n.name())
 		}
 		out.offsets[name] = i
 		out.order = append(out.order, name)
+		out.types = append(out.types, typ)
 	}
 	return out, nil
 }
@@ -142,13 +148,35 @@ func (l *aevLower) structLiteralValues(c *aevCursor, layout structLayout, typ st
 	// Native Aevix evaluates expressions in declaration order even when
 	// named arguments appear in a different order in the source.
 	for i, arg := range order[:width] {
-		word, err := l.expr(c, &literal.Args[arg], 0)
+		word, err := l.structScalar(c, layout.types[i], &literal.Args[arg])
 		if err != nil {
 			return values, err
 		}
 		values[i] = word
 	}
 	return values, nil
+}
+
+func (l *aevLower) structScalar(c *aevCursor, typ string, n *aevNode) (int, error) {
+	switch typ {
+	case "i32":
+		if n.Type == "Number" {
+			return l.defaultIntegerLiteral(c, n.Value)
+		}
+		if l.isI32Expr(c, n, 0) {
+			return l.exprI32(c, n, 0)
+		}
+	case "u32":
+		if n.Type == "Number" {
+			return l.unsigned32Literal(c, n.Value)
+		}
+		if l.isU32Expr(c, n, 0) {
+			return l.exprU32(c, n, 0)
+		}
+	case "i64":
+		return l.expr(c, n, 0)
+	}
+	return 0, fmt.Errorf("structure field requires a %s expression", typ)
 }
 
 func (l *aevLower) findStruct(c *aevCursor, node *aevNode) (CellRef, string, bool) {
@@ -163,25 +191,29 @@ func (l *aevLower) findStruct(c *aevCursor, node *aevNode) (CellRef, string, boo
 	return base, l.structCells[base.Index], true
 }
 
-func (l *aevLower) structField(c *aevCursor, n *aevNode) (CellRef, error) {
+func (l *aevLower) structField(c *aevCursor, n *aevNode) (CellRef, string, error) {
 	base, typ, ok := l.findStruct(c, n.Object)
 	if !ok {
-		return CellRef{}, fmt.Errorf("structure field access needs a local structure variable")
+		return CellRef{}, "", fmt.Errorf("structure field access needs a local structure variable")
 	}
-	offset, ok := l.structs[typ].offsets[n.Member]
+	layout := l.structs[typ]
+	offset, ok := layout.offsets[n.Member]
 	if !ok {
-		return CellRef{}, fmt.Errorf("unknown structure field %q", n.Member)
+		return CellRef{}, "", fmt.Errorf("unknown structure field %q", n.Member)
 	}
-	return CellRef{Index: base.Index + offset}, nil
+	return CellRef{Index: base.Index + offset}, layout.types[offset], nil
 }
 
 func (l *aevLower) assignField(c *aevCursor, dst *aevNode, op string, raw json.RawMessage) error {
-	if op != "=" {
-		return fmt.Errorf("structure field assignment supports only =")
-	}
-	ref, err := l.structField(c, dst)
+	ref, typ, err := l.structField(c, dst)
 	if err != nil {
 		return err
+	}
+	if typ == "i32" || typ == "u32" {
+		return l.storeNarrow(c, ref, op, raw, typ == "u32")
+	}
+	if op != "=" {
+		return fmt.Errorf("i64 structure field assignment supports only =")
 	}
 	var rhs aevNode
 	if json.Unmarshal(raw, &rhs) != nil {
