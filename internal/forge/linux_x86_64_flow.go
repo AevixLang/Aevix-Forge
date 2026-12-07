@@ -93,7 +93,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, SubstrText, ParseTextI32, FileOpen, FileOpenChecked, FileStatus, FileClose, FileNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace:
+			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, SubstrText, ParseTextI32, FileOpen, FileOpenChecked, FileStatus, FileClose, FileNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -389,6 +389,27 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				}
 			case SetText:
 				put("\tleaq .Lforge_linux_text_%d_%d(%%rip), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq $%d, %d(%%rsp)\n", index, v.Imm, cell(v.A), len(f.Texts[v.Imm]), textLen(v.A))
+				continue
+			case SelectTextLiteral:
+				table := f.TextChoiceTables[v.Imm]
+				count := len(table)
+				label := fmt.Sprintf(".Lforge_linux_text_choice_%d_%d_%d", index, i, j)
+				put("\tmovq %d(%%rsp), %%rax\n", slot(v.B))
+				for k := 0; k < count; k++ {
+					put("\tcmpq $%d, %%rax\n\tje %s_%d\n", k, label, k)
+				}
+				for k := -1; k < count; k++ {
+					literal := 0
+					if k >= 0 {
+						literal = table[k]
+						put("%s_%d:\n", label, k)
+					}
+					put("\tleaq .Lforge_linux_text_%d_%d(%%rip), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq $%d, %d(%%rsp)\n", index, literal, cell(v.A), len(f.Texts[literal]), textLen(v.A))
+					if k != count-1 {
+						put("\tjmp %s_done\n", label)
+					}
+				}
+				put("%s_done:\n", label)
 				continue
 			case CopyText:
 				put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", cell(v.B), cell(v.A), textLen(v.B), textLen(v.A))

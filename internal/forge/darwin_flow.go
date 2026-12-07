@@ -770,6 +770,30 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				put("\tmov x9, #%d\n", len(f.Texts[v.Imm]))
 				store(9, textLenBase+v.A)
 				continue
+			case SelectTextLiteral:
+				table := f.TextChoiceTables[v.Imm]
+				count := len(table)
+				label := fmt.Sprintf("Lforge_text_choice_%d_%d_%d", index, i, j)
+				read(9, v.B)
+				for k := 0; k < count; k++ {
+					put("\tcmp x9, #%d\n\tb.eq %s_%d\n", k, label, k)
+				}
+				for k := -1; k < count; k++ {
+					literal := 0
+					if k >= 0 {
+						literal = table[k]
+						put("%s_%d:\n", label, k)
+					}
+					put("\tadrp x9, Lforge_text_%d_%d@PAGE\n\tadd x9, x9, Lforge_text_%d_%d@PAGEOFF\n", index, literal, index, literal)
+					store(9, slots+v.A)
+					put("\tmov x9, #%d\n", len(f.Texts[literal]))
+					store(9, textLenBase+v.A)
+					if k != count-1 {
+						put("\tb %s_done\n", label)
+					}
+				}
+				put("%s_done:\n", label)
+				continue
 			case CopyText:
 				load(9, slots+v.B)
 				load(10, textLenBase+v.B)

@@ -682,3 +682,20 @@ func TestPrivateBooleanResults(t *testing.T) {
 	}
 	checkStandalone(t, "private_bool_results.aev", "9\ntrue false false\nshort\n")
 }
+
+func TestPrivateLiteralStringResults(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/private_literal_string_results.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), ".Lforge_linux_text_choice_") {
+		t.Fatal("missing literal string choice lowering")
+	}
+	checkStandalone(t, "private_literal_string_results.aev", "9\n雪 3\n9\n0\n9\n雪\n9\nmissing ready 雪\n")
+}

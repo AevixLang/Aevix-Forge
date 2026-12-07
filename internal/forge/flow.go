@@ -91,6 +91,7 @@ const (
 	FileReplace       // A: live path string slot; B: live payload string slot
 	StdoutPut         // A: live payload string slot, without newline
 	FileOpenChecked   // A: live path slot; positive handle or negated status
+	SelectTextLiteral // A: live destination, B: ordinal, Imm: choice table id
 )
 
 func fpWidthOp(op Op) (Op, bool) {
@@ -146,6 +147,7 @@ type Flow struct {
 	U64Result        bool
 	Void             bool
 	Texts            []string // function-local interned UTF-8 bytes, for program modules
+	TextChoiceTables [][]int  // each table maps finite ordinals to interned literal IDs
 	TextCells        uint64
 	TextParams       map[int]int // logical entry parameter to incoming string slot
 	F64Cells         uint64      // floating cells have no word or reference access
@@ -221,6 +223,19 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	}
 	if len(f.Texts) > 64 || (!allowPrint && len(f.Texts) != 0) {
 		return fmt.Errorf("invalid program text table")
+	}
+	if len(f.TextChoiceTables) > 32 || (!allowPrint && len(f.TextChoiceTables) > 0) {
+		return fmt.Errorf("invalid literal choice tables")
+	}
+	for _, table := range f.TextChoiceTables {
+		if len(table) == 0 || len(table) > maxTextChoices {
+			return fmt.Errorf("invalid literal choice table size")
+		}
+		for _, index := range table {
+			if index < 0 || index >= len(f.Texts) {
+				return fmt.Errorf("invalid literal choice table index")
+			}
+		}
 	}
 	if f.TextCells>>f.Cells != 0 || (f.TextCells != 0 && (len(f.Texts) == 0 || f.Texts[0] != "")) {
 		return fmt.Errorf("invalid text cell declaration or missing empty string")
@@ -402,6 +417,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			case SetText:
 				if !textCell(v.A) || v.Imm < 0 || v.Imm >= int64(len(f.Texts)) {
 					return fmt.Errorf("block %d value %d: invalid string assignment", i, here)
+				}
+				kinds[here] = unavailable
+			case SelectTextLiteral:
+				if !textCell(v.A) || !isWord(v.B, here) || v.Imm < 0 || v.Imm >= int64(len(f.TextChoiceTables)) {
+					return fmt.Errorf("block %d value %d: invalid literal text choice", i, here)
 				}
 				kinds[here] = unavailable
 			case CopyText, EqText:

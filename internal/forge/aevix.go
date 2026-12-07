@@ -139,10 +139,10 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 		_, duplicate := symbols[id]
 		layout, record := structs[fn.ReturnType]
 		record = program && record && len(layout.order) <= maxPrivateRecordWords
-		if record {
+		if record || (program && fn.ReturnType == "string") {
 			cellMode = true
 		}
-		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && fn.ReturnType != "i32" && fn.ReturnType != "u32" && fn.ReturnType != "u64" && fn.ReturnType != "bool" && aevFloatWidth(fn.ReturnType) == 0 && !fn.isVoid() && !record) || len(fn.Params) > 8 || len(fn.Body) == 0 {
+		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && fn.ReturnType != "i32" && fn.ReturnType != "u32" && fn.ReturnType != "u64" && fn.ReturnType != "bool" && aevFloatWidth(fn.ReturnType) == 0 && !fn.isVoid() && !record && !(program && fn.ReturnType == "string")) || len(fn.Params) > 8 || len(fn.Body) == 0 {
 			return Module{}, fmt.Errorf("unsupported Aevix function shape: %q returns %q with %d parameters", id, fn.ReturnType, len(fn.Params))
 		}
 		symbols[id] = i
@@ -219,6 +219,8 @@ type aevLower struct {
 	decls         []aevNode
 	cellMode      bool
 	boolCells     uint64
+	textResults   []string
+	textChoices   map[int]int
 	boolResult    bool
 	boolReturn    CellRef
 	program       bool
@@ -295,6 +297,13 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 	l := aevLower{symbols: symbols, decls: decls, structs: structs, enums: enums, cellMode: cellMode, program: program, allowPrint: allowPrint}
 	l.flow.Void = !program && (fn.isVoid() || resultWords != 0)
 	l.boolResult = fn.ReturnType == "bool"
+	if fn.ReturnType == "string" {
+		var err error
+		l.textResults, err = literalResults(fn.Body, 0)
+		if err != nil {
+			return Flow{}, err
+		}
+	}
 	if resultWords != 0 {
 		l.recordResult = fn.ReturnType
 		l.recordArgs = len(fn.Params)
@@ -815,6 +824,13 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if l.program {
 				return nil, fmt.Errorf("explicit program return is not supported")
 			}
+			if l.textResults != nil {
+				if err := l.returnLiteralText(c, s.Value); err != nil {
+					return nil, err
+				}
+				c = nil
+				continue
+			}
 			if l.boolResult {
 				tail, err := l.assignBool(c, l.boolReturn, s.Value)
 				if err != nil {
@@ -907,7 +923,9 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				// other expression families.
 				var src aevNode
 				if json.Unmarshal(s.Value, &src) == nil {
-					if l.isBoolCall(&src) {
+					if _, text := l.textCall(&src); text {
+						s.VarType = "string"
+					} else if l.isBoolCall(&src) {
 						s.VarType = "bool"
 					} else if fitsI32Literal(&src) || l.isI32Expr(c, &src, 0) {
 						s.VarType = "i32"
@@ -1529,6 +1547,9 @@ func (l *aevLower) isTextExprDepth(c *aevCursor, n *aevNode, depth int) bool {
 	if n.Type == "Add" {
 		return l.isTextExprDepth(c, n.Left, depth+1) && l.isTextExprDepth(c, n.Right, depth+1)
 	}
+	if _, ok := l.textCall(n); ok {
+		return true
+	}
 	if n.Type != "Variable" {
 		return false
 	}
@@ -1543,6 +1564,9 @@ func (l *aevLower) isTextExprDepth(c *aevCursor, n *aevNode, depth int) bool {
 func (l *aevLower) setText(c *aevCursor, slot int, n *aevNode) error {
 	if n == nil || !l.isTextExpr(c, n) {
 		return fmt.Errorf("unsupported string expression: expected a literal or variable")
+	}
+	if callee, ok := l.textCall(n); ok {
+		return l.assignLiteralTextCall(c, slot, callee, n)
 	}
 	if n.Type == "String" {
 		var value string
@@ -1586,6 +1610,13 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 	}
 	l.textDepth++
 	defer func() { l.textDepth-- }()
+	if callee, ok := l.textCall(n); ok {
+		slot, err := l.newTextCell(c)
+		if err != nil {
+			return 0, err
+		}
+		return slot, l.assignLiteralTextCall(c, slot, callee, n)
+	}
 	if n != nil && isSubstrText(n) {
 		return l.substrText(c, n)
 	}
@@ -1853,6 +1884,9 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 }
 
 func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue bool) (int, error) {
+	if _, text := l.textCall(n); text && requireValue {
+		return 0, fmt.Errorf("private string result requires a text destination")
+	}
 	return l.lowerCallWithRecord(c, n, depth, requireValue, "", 0)
 }
 

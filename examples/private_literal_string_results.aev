@@ -1,0 +1,24 @@
+func note(code: i64) {
+    print code;
+}
+func describe(value: int): string {
+    let code: i64 = 9;
+    defer note(code);
+    if (value == 1) { return "雪"; }
+    if (value == 2) { return ""; }
+    if (value == 3) { return "雪"; }
+    return "missing";
+}
+func status(code: int): string {
+    if (code == 0) { return "ready"; }
+    return "雪";
+}
+let first = describe(1);
+print first, len(first);
+let second: string = describe(2);
+print len(second);
+epoch {
+    let nested = describe(3);
+    print nested;
+}
+print describe(8), status(0), status(1);
