@@ -143,13 +143,13 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			put("\tadd x%d, sp, #%d\n", reg, 8*(slots+ref.Index))
 		}
 	}
-	edge := func(e Edge) {
+	edge := func(e Edge, read func(int, int)) {
 		// Read every input before writing any destination, including self-edges.
 		for i, v := range e.Args {
-			load(9+i, v)
+			read(i, v)
 		}
 		for i := range e.Args {
-			store(9+i, i)
+			store(i, i)
 		}
 		put("\tb Lforge_block_%d_%d\n", index, e.To)
 	}
@@ -190,6 +190,32 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	}
 	for i, b := range f.Blocks {
 		literals := flowBlockLiterals(b, i == 0, literalCells)
+		temps := darwinBlockTemps(b, f.Void)
+		read := func(reg, v int) {
+			if source := temps[v]; source != 0 {
+				if source != reg {
+					put("\tmov x%d, x%d\n", reg, source)
+				}
+			} else {
+				load(reg, v)
+			}
+		}
+		operand := func(fallback, v int) int {
+			if reg := temps[v]; reg != 0 {
+				return reg
+			}
+			load(fallback, v)
+			return fallback
+		}
+		write := func(reg, v int) {
+			if dest := temps[v]; dest != 0 {
+				if reg != dest {
+					put("\tmov x%d, x%d\n", dest, reg)
+				}
+			} else {
+				store(reg, v)
+			}
+		}
 		put("Lforge_block_%d_%d:\n", index, i)
 		for j, v := range b.Values {
 			switch v.Op {
@@ -301,35 +327,47 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				if !ref.Incoming && cellRegs[ref.Index] != 0 {
 					reg := cellRegs[ref.Index]
 					if v.Op == LoadCell {
-						store(reg, b.Params+j)
+						write(reg, b.Params+j)
 					} else {
-						load(reg, v.A)
+						read(reg, v.A)
 					}
 					continue
 				}
 				addr(10, ref)
 				if v.Op == LoadCell {
-					put("\tldr x9, [x10]\n")
-					store(9, b.Params+j)
+					dest := temps[b.Params+j]
+					if dest == 0 {
+						dest = 9
+					}
+					put("\tldr x%d, [x10]\n", dest)
+					write(dest, b.Params+j)
 				} else {
-					load(9, v.A)
-					put("\tstr x9, [x10]\n")
+					reg := operand(9, v.A)
+					put("\tstr x%d, [x10]\n", reg)
 				}
 				continue
 			}
+			dest := temps[b.Params+j]
+			if dest == 0 {
+				dest = 9
+			}
 			if v.Op == Const {
-				emitDarwinWord(out, 9, uint64(v.Imm))
+				emitDarwinWord(out, dest, uint64(v.Imm))
 			} else {
-				load(9, v.A)
-				load(10, v.B)
 				switch v.Op {
-				case Add:
-					put("\tadd x9, x9, x10\n")
-				case Sub:
-					put("\tsub x9, x9, x10\n")
-				case Mul:
-					put("\tmul x9, x9, x10\n")
+				case Add, Sub, Mul:
+					a, b := operand(9, v.A), operand(10, v.B)
+					op := "add"
+					if v.Op == Sub {
+						op = "sub"
+					} else if v.Op == Mul {
+						op = "mul"
+					}
+					put("\t%s x%d, x%d, x%d\n", op, dest, a, b)
 				case SDiv, SRem:
+					read(9, v.A)
+					read(10, v.B)
+					dest = 9
 					divisor := literals[v.B]
 					if !divisor.known || divisor.value == 0 || divisor.value == -1 {
 						label := fmt.Sprintf("Lforge_arith_%d_%d_%d", index, i, j)
@@ -370,15 +408,16 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					} else if v.Op == Slt {
 						cond = "lt"
 					}
-					put("\tcmp x9, x10\n\tcset x9, %s\n", cond)
+					a, b := operand(9, v.A), operand(10, v.B)
+					put("\tcmp x%d, x%d\n\tcset x%d, %s\n", a, b, dest, cond)
 				}
 			}
-			store(9, b.Params+j)
+			write(dest, b.Params+j)
 		}
 		switch b.End.Op {
 		case Ret:
 			if !f.Void {
-				load(0, b.End.Value)
+				read(0, b.End.Value)
 			}
 			for i := 0; i < savedRegs; i++ {
 				load(19+i, savedBase+i)
@@ -391,13 +430,13 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			}
 			put("\tret\n")
 		case Jump:
-			edge(b.End.Yes)
+			edge(b.End.Yes, read)
 		case Branch:
-			load(9, b.End.Value)
+			read(9, b.End.Value)
 			put("\tcbz x9, Lforge_else_%d_%d\n", index, i)
-			edge(b.End.Yes)
+			edge(b.End.Yes, read)
 			put("Lforge_else_%d_%d:\n", index, i)
-			edge(b.End.No)
+			edge(b.End.No, read)
 		}
 	}
 }
