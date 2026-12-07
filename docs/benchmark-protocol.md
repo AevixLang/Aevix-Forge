@@ -51,3 +51,13 @@ to a 16-element `i64` array. The index varies at runtime and each update
 reads, changes, and writes one element. The harness independently
 computes the expected checksum using an arithmetic series. This small
 hot-array kernel does not exercise streaming I/O or large working sets.
+
+
+### Dynamically allocated, strided i64 array
+
+Use `--workload slice_stride` to sample allocation and zeroing followed by
+2,097,152 dependent indexed updates to 32,768 lanes (256 KiB).
+Stride 8,191 visits every lane once per cycle, so an independent arithmetic
+sum checks the output. C uses `calloc`; Aevix uses arena allocation with
+zeroing and checked indexes. Both visit the same data in the same order.
+This is a compute-and-memory kernel, not an I/O benchmark.

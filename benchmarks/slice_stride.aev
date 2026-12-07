@@ -1,0 +1,22 @@
+func width(): i32 { return 32768; }
+let n: i32 = width();
+let data = new i64[n];
+let zero: i32 = 0;
+let one: i32 = 1;
+let stride: i32 = 8191;
+let count: i32 = 2097152;
+let index: i32 = 0;
+let i: i32 = 0;
+let step: i64 = 3;
+let acc: i64 = 0;
+while (i < count) {
+    let next: i64 = data[index] + step;
+    data[index] = next;
+    acc = acc + next;
+    index += stride;
+    if (index >= n) {
+        index -= n;
+    }
+    i += one;
+}
+print acc;
