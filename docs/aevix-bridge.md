@@ -77,7 +77,9 @@ Explicit expressions such as
 `to_i64(to_u32(a) - to_u32(b))` use the unsigned 32-bit lane.
 Conversion from a supported i64 expression checks 0 through 4,294,967,295,
 then u32 add/subtract/multiply wraps and widening zero-extends.
-Unsigned locals, comparisons, division and the u32 call ABI are still unsupported.
+Scoped u32 locals support unsigned literals, assignments, `+=`, `-=`,
+`*=`, same-width comparison, loop conditions and printing. Division and
+the u32 call ABI are still unsupported.
 
 ## Standalone scalar program
 

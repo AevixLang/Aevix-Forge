@@ -1,18 +1,28 @@
 package forge
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // Only explicit u32 conversions and arithmetic entirely within this
 // lane are accepted; other source widths must not silently become words.
-func aevIsU32Expr(n *aevNode, depth int) bool {
+func (l *aevLower) isU32Expr(c *aevCursor, n *aevNode, depth int) bool {
 	if n == nil || depth > 32 {
 		return false
 	}
 	switch n.Type {
+	case "Variable":
+		var name string
+		if json.Unmarshal(n.Value, &name) != nil {
+			return false
+		}
+		ref, ok := c.cells[name]
+		return ok && l.isU32(ref)
 	case "Call":
 		return n.Callee == "to_u32" && len(n.Args) == 1 && len(n.RefArgs) == 0
 	case "Add", "Sub", "Mul":
-		return aevIsU32Expr(n.Left, depth+1) && aevIsU32Expr(n.Right, depth+1)
+		return l.isU32Expr(c, n.Left, depth+1) && l.isU32Expr(c, n.Right, depth+1)
 	}
 	return false
 }
@@ -20,6 +30,17 @@ func aevIsU32Expr(n *aevNode, depth int) bool {
 func (l *aevLower) exprU32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if n == nil || depth > 32 {
 		return 0, fmt.Errorf("unsigned u32 expression exceeds bridge limits")
+	}
+	if n.Type == "Variable" {
+		var name string
+		if json.Unmarshal(n.Value, &name) != nil {
+			return 0, fmt.Errorf("invalid unsigned u32 variable")
+		}
+		ref, ok := c.cells[name]
+		if !ok || !l.isU32(ref) {
+			return 0, fmt.Errorf("expected an unsigned u32 cell")
+		}
+		return l.memory(c, LoadCell, ref, 0)
 	}
 	if n.Type == "Call" {
 		v, err := l.expr(c, &n.Args[0], depth+1)
@@ -47,4 +68,26 @@ func (l *aevLower) exprU32(c *aevCursor, n *aevNode, depth int) (int, error) {
 		return 0, err
 	}
 	return l.append(c, Inst{Op: ZeroU32, A: v})
+}
+
+func (l *aevLower) isU32(ref CellRef) bool {
+	return !ref.Incoming && l.u32Cells&(uint64(1)<<ref.Index) != 0
+}
+
+func (l *aevLower) assignedU32(c *aevCursor, data json.RawMessage) (int, error) {
+	var n aevNode
+	if err := json.Unmarshal(data, &n); err != nil {
+		return 0, fmt.Errorf("expected a u32 expression")
+	}
+	if n.Type == "Number" {
+		var v uint32
+		if err := json.Unmarshal(n.Value, &v); err != nil || len(n.Value) == 0 || string(n.Value) == "null" {
+			return 0, fmt.Errorf("literal outside the bridge's checked u32 range")
+		}
+		return l.append(c, Inst{Op: Const, Imm: int64(v)})
+	}
+	if !l.isU32Expr(c, &n, 0) {
+		return 0, fmt.Errorf("unsupported unsigned u32 expression")
+	}
+	return l.exprU32(c, &n, 0)
 }

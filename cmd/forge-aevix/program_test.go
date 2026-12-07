@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("fixed-width-u32-locals", func(t *testing.T) {
+		checkStandalone(t, "fixed_width_u32_locals.aev", "4294967295 true\n0\n4294967294 4294967294\n9 0\n")
+	})
 	t.Run("fixed-width-u32", func(t *testing.T) {
 		checkStandalone(t, "fixed_width_u32.aev", "0 2147483648 4294967295\n0 4294967295\n4294967295\n")
 	})

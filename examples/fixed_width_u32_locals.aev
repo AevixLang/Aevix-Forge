@@ -1,0 +1,19 @@
+let zero: u32 = 0;
+let one: u32 = 1;
+let two: u32 = 2;
+let high: u32 = 4294967295;
+let x: u32 = high;
+print x, x > one;
+x += one;
+print x;
+x -= one;
+x *= two;
+print x, to_i64(x);
+let n: u32 = 3;
+let y: u32 = zero;
+while (n > zero) {
+    let extra: u32 = n + one;
+    y += extra;
+    n -= one;
+}
+print y, n;

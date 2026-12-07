@@ -102,7 +102,7 @@ func (l *aevLower) assignedI32(c *aevCursor, data json.RawMessage) (int, error) 
 	return l.exprI32(c, &n, 0)
 }
 
-func (l *aevLower) storeI32(c *aevCursor, ref CellRef, op string, data json.RawMessage) error {
+func (l *aevLower) storeNarrow(c *aevCursor, ref CellRef, op string, data json.RawMessage, unsigned bool) error {
 	var old int
 	var err error
 	if op != "=" {
@@ -111,7 +111,13 @@ func (l *aevLower) storeI32(c *aevCursor, ref CellRef, op string, data json.RawM
 			return err
 		}
 	}
-	v, err := l.assignedI32(c, data)
+	assign := l.assignedI32
+	wrap := SignI32
+	if unsigned {
+		assign = l.assignedU32
+		wrap = ZeroU32
+	}
+	v, err := assign(c, data)
 	if err != nil {
 		return err
 	}
@@ -124,16 +130,19 @@ func (l *aevLower) storeI32(c *aevCursor, ref CellRef, op string, data json.RawM
 		case "*=":
 			arithmetic = Mul
 		case "/=":
+			if unsigned {
+				return fmt.Errorf("unsupported u32 division assignment")
+			}
 			arithmetic = SDiv32
 		default:
-			return fmt.Errorf("unsupported signed i32 assignment %q", op)
+			return fmt.Errorf("unsupported 32-bit assignment %q", op)
 		}
 		v, err = l.append(c, Inst{Op: arithmetic, A: old, B: v})
 		if err != nil {
 			return err
 		}
 		if arithmetic != SDiv32 {
-			v, err = l.append(c, Inst{Op: SignI32, A: v})
+			v, err = l.append(c, Inst{Op: wrap, A: v})
 			if err != nil {
 				return err
 			}
