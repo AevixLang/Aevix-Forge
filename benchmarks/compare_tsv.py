@@ -29,8 +29,9 @@ def invoke(argv, cwd):
 
 
 def measure(args, work):
-    for name in ("main.aev", "aevix.toml"):
-        shutil.copyfile(ROOT / "examples/tsv_summary" / name, work / name)
+    names = ("main.aev", "aevix.toml", "row.aev") if args.example == "tsv_modules" else ("main.aev", "aevix.toml")
+    for name in names:
+        shutil.copyfile(ROOT / "examples" / args.example / name, work / name)
     data = work / "inputs.tsv"
     total = 0
     with data.open("x", encoding="ascii", newline="") as stream:
@@ -79,7 +80,7 @@ def measure(args, work):
     refs = {name: invoke(["git", "-C", repo, "rev-parse", "HEAD"], work)[0].stdout.decode().strip()
             for name, repo in (("forge", ROOT), ("aevix", args.reference))}
     return {
-        "rows": args.rows, "bytes": data.stat().st_size, "output": expected.decode().strip(),
+        "example": args.example, "rows": args.rows, "bytes": data.stat().st_size, "output": expected.decode().strip(),
         "platform": platform.platform(), "arch": platform.machine(), "refs": refs,
         "cpu": invoke(["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], work)[0].stdout.decode().strip(),
         "apple_clang": invoke(["xcrun", "clang", "--version"], work)[0].stdout.decode().splitlines()[0],
@@ -93,6 +94,7 @@ def measure(args, work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, required=True)
+    parser.add_argument("--example", choices=("tsv_summary", "tsv_modules"), default="tsv_summary")
     parser.add_argument("--rows", type=int, default=1_000_000)
     parser.add_argument("--repeats", type=int, default=9)
     parser.add_argument("--temp-root", type=Path)

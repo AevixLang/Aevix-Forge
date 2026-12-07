@@ -1,0 +1,35 @@
+// Return the row contribution, or -1 for a malformed row.
+// Both fields are bounded nonnegative values, so -1 is unambiguous.
+func row_total(line: string) : i64 {
+    let zero: i32 = 0;
+    let one: i32 = 1;
+    let tab: i32 = 9;
+    let ten: i32 = 10;
+    let ascii_zero: i32 = 48;
+    let ascii_nine: i32 = 57;
+    let maximum: i32 = 1000000;
+    let at: i32 = zero;
+    let col: i32 = zero;
+    let digits: i32 = zero;
+    let value: i32 = zero;
+    let amount: i32 = zero;
+    let size: i32 = len(line);
+    while (at < size) {
+        let b: i32 = byte_at(line, at);
+        if (b == tab && col == zero && digits != zero) {
+            amount = value;
+            value = zero;
+            digits = zero;
+            col = one;
+        } else if (b >= ascii_zero && b <= ascii_nine) {
+            value = value * ten + (b - ascii_zero);
+            digits += one;
+            if (value > maximum) { return -1; }
+        } else {
+            return -1;
+        }
+        at += one;
+    }
+    if (col != one || digits == zero) { return -1; }
+    return to_i64(amount) * to_i64(value);
+}

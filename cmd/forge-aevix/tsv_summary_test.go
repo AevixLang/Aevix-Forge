@@ -14,13 +14,22 @@ import (
 )
 
 func TestTSVSummaryNativeParity(t *testing.T) {
+	checkTSVNativeParity(t, "tsv_summary", []string{"main.aev", "aevix.toml"})
+}
+
+func TestTSVModulesNativeParity(t *testing.T) {
+	checkTSVNativeParity(t, "tsv_modules", []string{"main.aev", "row.aev", "aevix.toml"})
+}
+
+func checkTSVNativeParity(t *testing.T, example string, sources []string) {
+	t.Helper()
 	root := os.Getenv("FORGE_AEVIX_REFERENCE")
 	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		t.Skip("requires Darwin ARM64 and built Aevix reference")
 	}
 	project := t.TempDir()
-	for _, name := range []string{"main.aev", "aevix.toml"} {
-		b, err := os.ReadFile(filepath.Join("../../examples/tsv_summary", name))
+	for _, name := range sources {
+		b, err := os.ReadFile(filepath.Join("../../examples", example, name))
 		if err != nil {
 			t.Fatal(err)
 		}

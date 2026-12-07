@@ -1,0 +1,47 @@
+import "row";
+
+let zero: i32 = 0;
+let one: i32 = 1;
+let maximum: i32 = 1000000;
+let line_limit: i32 = 64;
+let rows: i32 = 0;
+let total: i64 = 0;
+
+if (argc() != one) {
+    stderr_line("usage: tsv-summary INPUT.tsv");
+    exit(2);
+}
+let handle: i32 = file_open(arg(zero));
+if (handle == zero) {
+    stderr_line("tsv-summary: cannot open input");
+    exit(2);
+}
+let status: i32 = zero;
+while (true) {
+    let bad: bool = false;
+    epoch {
+        let line: string = file_next(handle, line_limit);
+        status = file_status(handle);
+        if (status == zero) {
+            let result: i64 = row_total(line);
+            let invalid: i64 = -1;
+            bad = result == invalid || rows == maximum;
+            if (!bad) {
+                total += result;
+                rows += one;
+            }
+        }
+    }
+    if (bad) {
+        file_close(handle);
+        stderr_line("tsv-summary: invalid row or row limit exceeded");
+        exit(2);
+    }
+    if (status != zero) { break; }
+}
+let closed: bool = file_close(handle);
+if (!closed || status != one) {
+    stderr_line("tsv-summary: cannot read input");
+    exit(2);
+}
+print rows, total;
