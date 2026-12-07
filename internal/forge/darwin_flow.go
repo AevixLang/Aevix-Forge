@@ -107,7 +107,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == CheckI32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -360,11 +360,19 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				emitDarwinWord(out, dest, uint64(v.Imm))
 			} else {
 				switch v.Op {
-				case CheckI32:
+				case CheckI32, CheckU32:
 					src := operand(9, v.A)
 					label := fmt.Sprintf("Lforge_i32_%d_%d_%d", index, i, j)
-					put("\tsxtw x10, w%d\n\tcmp x%d, x10\n\tb.eq %s\n", src, src, label)
+					if v.Op == CheckI32 {
+						put("\tsxtw x10, w%d\n", src)
+					} else {
+						put("\tmov w10, w%d\n", src)
+					}
+					put("\tcmp x%d, x10\n\tb.eq %s\n", src, label)
 					put("\tbl ___aevix_invalid_numeric_conversion\n\tbrk #0\n%s:\n\tmov x%d, x10\n", label, dest)
+				case ZeroU32:
+					src := operand(9, v.A)
+					put("\tmov w%d, w%d\n", dest, src)
 				case SignI32:
 					src := operand(9, v.A)
 					put("\tsxtw x%d, w%d\n", dest, src)

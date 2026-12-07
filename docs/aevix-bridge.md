@@ -73,6 +73,12 @@ and remainder, zero divisors and `MIN_I32 / -1` (or remainder) use the
 same arithmetic diagnostics as Aevix. Link the matching Aevix runtime
 for conversion and arithmetic traps.
 
+Explicit expressions such as
+`to_i64(to_u32(a) - to_u32(b))` use the unsigned 32-bit lane.
+Conversion from a supported i64 expression checks 0 through 4,294,967,295,
+then u32 add/subtract/multiply wraps and widening zero-extends.
+Unsigned locals, comparisons, division and the u32 call ABI are still unsupported.
+
 ## Standalone scalar program
 
 Run `forge-aevix -frontend /…/aevix-frontend -sema /…/aevix-sema -program examples/standalone_report.aev > report.s`,

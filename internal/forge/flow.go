@@ -32,6 +32,8 @@ const (
 	SDiv32
 	SRem32
 	Slt32
+	ZeroU32
+	CheckU32
 )
 
 type TermOp uint8
@@ -231,9 +233,9 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					kinds[here] = unavailable
 				}
 				callCount++
-			case SignI32, CheckI32:
+			case SignI32, CheckI32, ZeroU32, CheckU32:
 				if !isWord(v.A, here) || v.B != 0 || v.Imm != 0 {
-					return fmt.Errorf("block %d value %d: signed i32 conversion requires one prior word", i, here)
+					return fmt.Errorf("block %d value %d: 32-bit conversion requires one prior word", i, here)
 				}
 			case Add, Sub, Mul, Eq, Ult, Slt, SDiv, SRem, SDiv32, SRem32, Slt32:
 				if !isWord(v.A, here) || !isWord(v.B, here) {

@@ -24,7 +24,7 @@ func TestCheckedI32ConversionErrors(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			program := "let zero: i64 = 0; let one: i64 = 1; let max: i64 = 2147483647;\n" +
 				"let bad: i64 = " + test.expr + "; print \"before\"; print to_i64(to_i32(bad)); print \"after\";\n"
-			checkI32Trap(t, root, program, "___aevix_invalid_numeric_conversion", "numeric conversion out of range\n")
+			checkIntegerTrap(t, root, program, "___aevix_invalid_numeric_conversion", "numeric conversion out of range\n")
 		})
 	}
 }
@@ -45,12 +45,12 @@ func TestCheckedI32DivRemErrors(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			program := "let zero: i32 = 0; let one: i32 = 1; let high: i32 = 2147483647; let low: i32 = (zero-high)-one; let neg: i32 = zero-one;\n" +
 				"print \"before\"; " + test.statement + " print \"after\";\n"
-			checkI32Trap(t, root, program, "___aevix_invalid_integer_arithmetic", test.diagnostic+"\n")
+			checkIntegerTrap(t, root, program, "___aevix_invalid_integer_arithmetic", test.diagnostic+"\n")
 		})
 	}
 }
 
-func checkI32Trap(t *testing.T, root, program, trap, diagnostic string) {
+func checkIntegerTrap(t *testing.T, root, program, trap, diagnostic string) {
 	t.Helper()
 	tools := filepath.Join(root, "backend", "build")
 	d := t.TempDir()
@@ -103,5 +103,19 @@ func checkI32Trap(t *testing.T, root, program, trap, diagnostic string) {
 	x, y, z := invoke(reference)
 	if a != "before\n" || b != diagnostic || c != 1 || a != x || b != y || c != z {
 		t.Fatalf("Forge %d %q %q; LLVM %d %q %q", c, a, b, z, x, y)
+	}
+}
+
+func TestCheckedU32ConversionErrors(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("requires Darwin ARM64 and built Aevix reference")
+	}
+	for _, test := range []struct{ name, expr string }{{"negative", "zero-one"}, {"too-large", "sign+sign"}} {
+		t.Run(test.name, func(t *testing.T) {
+			program := "let zero: i64=0; let one: i64=1; let high: i64=2147483647; let sign: i64=high+one;\n" +
+				"let bad: i64=" + test.expr + "; print \"before\"; print to_i64(to_u32(bad)); print \"after\";\n"
+			checkIntegerTrap(t, root, program, "___aevix_invalid_numeric_conversion", "numeric conversion out of range\n")
+		})
 	}
 }

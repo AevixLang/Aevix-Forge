@@ -1203,6 +1203,9 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		if l.isI32Expr(c, lenCall, depth+1) {
 			return l.exprI32(c, lenCall, depth+1)
 		}
+		if aevIsU32Expr(lenCall, depth+1) {
+			return l.exprU32(c, lenCall, depth+1)
+		}
 	}
 	if n.Type == "Call" {
 		if l.isI32Call(n) {

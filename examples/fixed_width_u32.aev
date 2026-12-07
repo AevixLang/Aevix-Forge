@@ -1,0 +1,9 @@
+let zero: i64 = 0;
+let one: i64 = 1;
+let two: i64 = 2;
+let high: i64 = 2147483647;
+let sign: i64 = high + one;
+let full: i64 = sign + high;
+print to_i64(to_u32(zero)), to_i64(to_u32(sign)), to_i64(to_u32(full));
+print to_i64(to_u32(full) + to_u32(one)), to_i64(to_u32(zero) - to_u32(one));
+print to_i64((to_u32(full) * to_u32(two)) + to_u32(one));

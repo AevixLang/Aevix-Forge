@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("fixed-width-u32", func(t *testing.T) {
+		checkStandalone(t, "fixed_width_u32.aev", "0 2147483648 4294967295\n0 4294967295\n4294967295\n")
+	})
 	t.Run("fixed-width-i32-calls", func(t *testing.T) {
 		checkStandalone(t, "fixed_width_i32_calls.aev", "-2147483643 -2147483633 2147483647\n")
 	})
