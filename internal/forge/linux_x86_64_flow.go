@@ -85,7 +85,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, ParseTextI32:
+			case PrintWord, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, ParseTextI32, FileOpen, FileStatus, FileClose, FileNext, StderrLine:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -251,6 +251,25 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case ByteAt:
 				label := fmt.Sprintf(".Lforge_linux_byte_%d_%d_%d", index, i, j)
 				put("\tmovl %d(%%rsp), %%eax\n\tcmpl %d(%%rsp), %%eax\n\tjae %s_bad\n\tmovq %d(%%rsp), %%rdx\n\tmovzbl (%%rdx,%%rax), %%eax\n\tjmp %s_done\n%s_bad:\n\tmovq $-1, %%rax\n%s_done:\n", slot(v.B), textLen(v.A), label, cell(v.A), label, label, label)
+			case FileOpen, StderrLine:
+				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tcall %s@PLT\n", cell(v.A), textLen(v.A), linuxRuntimeName(v.Op))
+				if v.Op == FileOpen {
+					put("\tmovslq %%eax, %%rax\n")
+				} else {
+					put("\ttestl %%eax, %%eax\n\tsetne %%al\n\tmovzbq %%al, %%rax\n")
+				}
+			case FileStatus, FileClose:
+				put("\tmovl %d(%%rsp), %%edi\n\tcall %s@PLT\n", slot(v.A), linuxRuntimeName(v.Op))
+				if v.Op == FileStatus {
+					put("\tmovslq %%eax, %%rax\n")
+				} else {
+					put("\ttestl %%eax, %%eax\n\tsetne %%al\n\tmovzbq %%al, %%rax\n")
+				}
+			case FileNext:
+				put("\tmovl %d(%%rsp), %%edi\n\tmovl %d(%%rsp), %%esi\n", slot(v.B), slot(int(v.Imm)))
+				put("\tsubq $16, %%rsp\n\tmovq %%rsp, %%rdx\n\tleaq 8(%%rsp), %%rcx\n\tcall %s@PLT\n", linuxRuntimeName(v.Op))
+				put("\tmovq (%%rsp), %%rax\n\tmovl 8(%%rsp), %%ecx\n\taddq $16, %%rsp\n\tleaq .Lforge_linux_text_empty(%%rip), %%rdx\n\ttestl %%ecx, %%ecx\n\tcmoveq %%rdx, %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq %%rcx, %d(%%rsp)\n", cell(v.A), textLen(v.A))
+				continue
 			case ParseTextI32:
 				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tcall %s@PLT\n\tmovslq %%eax, %%rax\n", cell(v.A), textLen(v.A), linuxRuntimeName(v.Op))
 			case PrintText, PrintTextCell:

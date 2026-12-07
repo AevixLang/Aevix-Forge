@@ -2,6 +2,16 @@ package forge
 
 func linuxRuntimeName(op Op) string {
 	switch op {
+	case FileOpen:
+		return "__aevix_file_open"
+	case FileStatus:
+		return "__aevix_file_status"
+	case FileClose:
+		return "__aevix_file_close"
+	case FileNext:
+		return "__aevix_file_next"
+	case StderrLine:
+		return "__aevix_stderr_line"
 	case ParseTextI32:
 		return "__aevix_parse_int"
 	default:

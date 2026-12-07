@@ -1,0 +1,15 @@
+let zero: i32 = 0;
+let cap: i32 = 8;
+let h: i32 = file_open(arg(zero));
+if (h == zero) {
+    stderr_line("cannot open");
+    exit(2);
+}
+let line: string = file_next(h, cap);
+let status: i32 = file_status(h);
+let closed: bool = file_close(h);
+if (status != zero || !closed) {
+    stderr_line("cannot read");
+    exit(2);
+}
+print len(line), line;

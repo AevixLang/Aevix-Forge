@@ -213,3 +213,20 @@ func TestLinuxParseTextLinkPlan(t *testing.T) {
 	}
 	checkStandalone(t, "linux_parse_text.aev", "0 -14\n")
 }
+
+func TestLinuxFileLineBridge(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	var plan linuxLinkPlan
+	if err := runTargetWithLinkPlan(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/linux_read_line.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil, &plan); err != nil {
+		t.Fatal(err)
+	}
+	if !plan.requireRuntime || !strings.Contains(out.String(), "call __aevix_file_next@PLT") {
+		t.Fatal("expected runtime-backed file reading")
+	}
+}
