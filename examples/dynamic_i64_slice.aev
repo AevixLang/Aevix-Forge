@@ -1,0 +1,11 @@
+func count(): i32 { return 3; }
+let n: i32 = count();
+let a = new i64[n];
+print len(a), a[0], a[2];
+let four: i64 = 4;
+let sum: i64 = 0;
+for (let i: i32 = 0; i < len(a); i += 1) {
+    a[i] = to_i64(i) * four;
+    sum = sum + a[i];
+}
+print a[0], a[1], a[2], sum;

@@ -36,7 +36,7 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	hasArrays := false
 	for i, f := range m.Functions {
 		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions)
-		hasArrays = hasArrays || len(f.Arrays) != 0
+		hasArrays = hasArrays || len(f.Arrays) != 0 || f.Slices != 0
 	}
 	if hasArrays {
 		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_array_oob:\n.asciz \"array index %d out of bounds (size %d)\\n\"\n")
@@ -112,7 +112,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -132,6 +132,8 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		arraySlots[i] = frameSlots
 		frameSlots += length
 	}
+	sliceBase := frameSlots
+	frameSlots += f.Slices * 2 // pointer, then element count
 	cellRegs, savedRegs := darwinCellRegisters(f)
 	literalCells := flowLiteralCells(f)
 	i32PositiveEntries := flowI32PositiveEntries(f, literalCells)
@@ -259,6 +261,46 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				continue
 			}
 			switch v.Op {
+			case AllocSlice:
+				base := sliceBase + 2*int(v.Imm)
+				read(9, v.A)
+				valid := fmt.Sprintf("Lforge_slice_%d_%d_%d_valid", index, i, j)
+				invalid := fmt.Sprintf("Lforge_slice_%d_%d_%d_invalid", index, i, j)
+				// Reject zero and any count that does not fit INT32_MAX bytes.
+				// An unsigned comparison also rejects negative signed lengths.
+				put("\tcbz x9, %s\n\tmov x10, #0xfffffff\n\tcmp x9, x10\n\tb.ls %s\n%s:\n", invalid, valid, invalid)
+				put("\tbl ___aevix_invalid_array_length\n\tbrk #0\n%s:\n", valid)
+				store(9, base+1)
+				put("\tlsl x0, x9, #3\n\tbl ___aevix_alloc\n")
+				store(0, base)
+				load(2, base+1)
+				put("\tlsl x2, x2, #3\n\tmov w1, #0\n\tbl _memset\n")
+				continue
+			case LenSlice:
+				load(9, sliceBase+2*int(v.Imm)+1)
+				write(9, b.Params+j)
+				continue
+			case CheckSliceIndex:
+				read(9, v.A)
+				load(10, sliceBase+2*int(v.Imm)+1)
+				label := fmt.Sprintf("Lforge_slice_%d_%d_%d_ok", index, i, j)
+				put("\tcmp w9, w10\n\tb.lo %s\n", label)
+				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tstr x10, [sp, #8]\n")
+				put("\tadrp x0, Lforge_array_oob@PAGE\n\tadd x0, x0, Lforge_array_oob@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
+				put("\tmov w0, #1\n\tbl _exit\n\tbrk #0\n%s:\n\tmov w9, w9\n", label)
+				write(9, b.Params+j)
+				continue
+			case LoadSliceElement, StoreSliceElement:
+				read(9, v.A)
+				load(10, sliceBase+2*int(v.Imm))
+				if v.Op == LoadSliceElement {
+					put("\tldr x11, [x10, x9, lsl #3]\n")
+					write(11, b.Params+j)
+				} else {
+					read(11, v.B)
+					put("\tstr x11, [x10, x9, lsl #3]\n")
+				}
+				continue
 			case CheckIndex:
 				length := f.Arrays[v.Imm]
 				if lit := literals[v.A]; lit.known && uint32(lit.value) < uint32(length) {

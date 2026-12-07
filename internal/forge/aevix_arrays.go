@@ -120,32 +120,41 @@ func (l *aevLower) assignArray(c *aevCursor, id int, raw json.RawMessage) error 
 	return nil
 }
 
-func (l *aevLower) arrayIndex(c *aevCursor, node *aevNode, depth int) (checked, id int, err error) {
+func (l *aevLower) arrayIndex(c *aevCursor, node *aevNode, depth int) (checked, id int, load, store Op, err error) {
 	if node.Object == nil || node.Object.Type != "Variable" || node.Index == nil || depth > 32 {
-		return 0, 0, fmt.Errorf("indexing requires a local fixed i64 array")
+		err = fmt.Errorf("indexing requires a local i64 array or slice")
+		return
 	}
 	var name string
 	if json.Unmarshal(node.Object.Value, &name) != nil {
-		return 0, 0, fmt.Errorf("invalid array binding")
+		err = fmt.Errorf("invalid array binding")
+		return
 	}
 	ref, ok := c.cells[name]
-	if !ok || !l.isArray(ref) {
-		return 0, 0, fmt.Errorf("indexing requires a local fixed i64 array")
+	if !ok || (!l.isArray(ref) && !l.isSlice(ref)) {
+		err = fmt.Errorf("indexing requires a local i64 array or slice")
+		return
 	}
-	id = l.arrayCells[ref.Index]
+	check := CheckIndex
+	load, store = LoadElement, StoreElement
+	if l.isSlice(ref) {
+		id, check, load, store = l.sliceCells[ref.Index], CheckSliceIndex, LoadSliceElement, StoreSliceElement
+	} else {
+		id = l.arrayCells[ref.Index]
+	}
 	var index int
 	if node.Index.Type == "Number" {
 		index, err = l.defaultIntegerLiteral(c, node.Index.Value)
 	} else if l.isI32Expr(c, node.Index, depth) {
 		index, err = l.exprI32(c, node.Index, depth)
 	} else {
-		return 0, 0, fmt.Errorf("fixed array index requires i32 or a default integer literal")
+		err = fmt.Errorf("array index requires i32 or a default integer literal")
 	}
 	if err != nil {
-		return 0, 0, err
+		return
 	}
-	checked, err = l.append(c, Inst{Op: CheckIndex, A: index, Imm: int64(id)})
-	return checked, id, err
+	checked, err = l.append(c, Inst{Op: check, A: index, Imm: int64(id)})
+	return
 }
 
 func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw json.RawMessage) error {
@@ -163,14 +172,14 @@ func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw jso
 	default:
 		return fmt.Errorf("unsupported fixed array element assignment %q", op)
 	}
-	checked, id, err := l.arrayIndex(c, node, 0)
+	checked, id, load, store, err := l.arrayIndex(c, node, 0)
 	if err != nil {
 		return err
 	}
 	// The bounds check and compound target read precede RHS effects.
 	var old int
 	if op != "=" {
-		old, err = l.append(c, Inst{Op: LoadElement, A: checked, Imm: int64(id)})
+		old, err = l.append(c, Inst{Op: load, A: checked, Imm: int64(id)})
 		if err != nil {
 			return err
 		}
@@ -189,6 +198,6 @@ func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw jso
 			return err
 		}
 	}
-	_, err = l.append(c, Inst{Op: StoreElement, A: checked, B: value, Imm: int64(id)})
+	_, err = l.append(c, Inst{Op: store, A: checked, B: value, Imm: int64(id)})
 	return err
 }

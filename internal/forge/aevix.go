@@ -25,6 +25,8 @@ type aevNode struct {
 	Fields                 []aevNode
 	FieldNames             []string `json:"field_names"`
 	Member                 string
+	Base                   string
+	Size                   *aevNode
 	Init, Step             *aevNode
 	Deferred               *aevNode `json:"call"`
 	Params, Body           []aevNode
@@ -146,6 +148,7 @@ type aevLower struct {
 	u32Cells      uint64
 	arrayCells    map[int]int // lexical cell ID to array ID; never used as scalar storage
 	arrayWords    int
+	sliceCells    map[int]int
 	structs       map[string]structLayout
 	structScratch []CellRef      // private per-function staging slots for replacement literals
 	structCells   map[int]string // lexical base cell ID to nominal structure name
@@ -642,6 +645,15 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				c = next
 				continue
 			}
+			if allocation, ok := i64SliceAllocation(s); ok {
+				if name == "" || shadow || cellShadow {
+					return nil, fmt.Errorf("unsupported slice local declaration")
+				}
+				if err := l.declareSlice(c, name, allocation, depth); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if n := fixedI64ArrayLength(s.VarType); n > 0 {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported array local declaration")
@@ -760,6 +772,9 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				}
 				c = next
 				continue
+			}
+			if addressable && l.isSlice(ref) {
+				return nil, fmt.Errorf("slice descriptor reassignment is not supported")
 			}
 			if addressable && l.isArray(ref) {
 				if s.Op != "=" {
@@ -1312,11 +1327,11 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		return l.memory(c, LoadCell, ref, 0)
 	}
 	if n.Type == "Index" {
-		index, id, err := l.arrayIndex(c, n, depth+1)
+		index, id, load, _, err := l.arrayIndex(c, n, depth+1)
 		if err != nil {
 			return 0, err
 		}
-		return l.append(c, Inst{Op: LoadElement, A: index, Imm: int64(id)})
+		return l.append(c, Inst{Op: load, A: index, Imm: int64(id)})
 	}
 	if n.Type == "Variable" {
 		var id string
@@ -1324,7 +1339,7 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 			return 0, fmt.Errorf("invalid variable")
 		}
 		if ref, ok := c.cells[id]; ok {
-			if l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isStruct(ref) {
+			if l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) {
 				return 0, fmt.Errorf("non-integer variable is not an i64 expression")
 			}
 			return l.memory(c, LoadCell, ref, 0)
@@ -1413,7 +1428,7 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 				return 0, fmt.Errorf("ref argument requires an addressable i64 variable")
 			}
 			ref, ok := c.cells[name]
-			if !ok || l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isStruct(ref) {
+			if !ok || l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) {
 				return 0, fmt.Errorf("ref argument is not an addressable i64")
 			}
 			if refs == nil {

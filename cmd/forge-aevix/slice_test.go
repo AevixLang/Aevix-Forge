@@ -1,0 +1,38 @@
+package main
+
+import (
+	"os"
+	"runtime"
+	"testing"
+)
+
+func TestDynamicSliceTraps(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("requires Darwin ARM64 and built Aevix reference")
+	}
+	for _, tt := range []struct{ name, width, length string }{
+		{"zero", "i32", "0"},
+		{"negative", "i32", "zero - one"},
+		{"over-byte-limit", "i32", "268435456"},
+		{"unsigned-no-truncation", "u32", "4294967295"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			prog := "func count(): " + tt.width + " { let zero: i32 = 0; let one: i32 = 1; return " + tt.length +
+				"; } let n: " + tt.width + " = count(); print \"before\"; let a = new i64[n]; print len(a);"
+			checkProgramTrap(t, root, prog, "___aevix_invalid_array_length", "before\n", "invalid array length or allocation too large\n")
+		})
+	}
+	for _, tt := range []struct{ name, index, line, actual string }{
+		{"negative-index", "zero - one", "print a[i];", "-1"},
+		{"upper-bound-before-rhs", "3", "a[i] = side();", "3"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			prog := `func count(): i32 { return 3; }
+func side(): i64 { let value: i64 = 10; print value; return value; }
+let n: i32 = count(); let a = new i64[n]; let zero: i32 = 0; let one: i32 = 1; let i: i32 = ` + tt.index +
+				`; print "before"; ` + tt.line
+			checkProgramTrap(t, root, prog, "_exit", "before\narray index "+tt.actual+" out of bounds (size 3)\n", "")
+		})
+	}
+}

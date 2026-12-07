@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("dynamic-i64-slice", func(t *testing.T) {
+		checkStandalone(t, "dynamic_i64_slice.aev", "3 0 0\n0 4 8 12\n")
+	})
 	t.Run("struct-bool-fields", func(t *testing.T) {
 		checkStandalone(t, "flat_struct_bool.aev", "true 3 false 7\nfalse 7 true 3\ntrue false 7 3\n")
 	})

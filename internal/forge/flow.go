@@ -36,10 +36,15 @@ const (
 	CheckU32
 	UDiv32
 	URem32
-	CheckIndex   // A: word index interpreted as i32; Imm: array ID
-	LoadElement  // A: checked index for the array in Imm
-	StoreElement // A: checked index, B: word value, Imm: array ID
-	CopyArray    // A: destination array ID, B: source array ID
+	CheckIndex        // A: word index interpreted as i32; Imm: array ID
+	LoadElement       // A: checked index for the array in Imm
+	StoreElement      // A: checked index, B: word value, Imm: array ID
+	CopyArray         // A: destination array ID, B: source array ID
+	AllocSlice        // A: full-width length word; Imm: private descriptor ID
+	LenSlice          // Imm: descriptor ID
+	CheckSliceIndex   // A: index word interpreted as i32; Imm: descriptor ID
+	LoadSliceElement  // A: checked slice index; Imm: descriptor ID
+	StoreSliceElement // A: checked slice index; B: word value; Imm: descriptor ID
 )
 
 type TermOp uint8
@@ -79,6 +84,7 @@ type Flow struct {
 	Blocks     []Block
 	Cells      int
 	Arrays     []int // lengths of separate, non-addressable i64 arrays
+	Slices     int   // separately stored, non-addressable i64 slice descriptors
 	RefMask    uint8
 }
 
@@ -102,6 +108,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if f.Cells < 0 || f.Cells > 64 {
 		return fmt.Errorf("invalid number of local cells")
 	}
+	if f.Slices < 0 || f.Slices > 8 || (f.Slices != 0 && f.Epochs != 0) {
+		return fmt.Errorf("slice descriptors require a root frame and at most eight slots")
+	}
+	var sliceReady [8]bool
+	validSlice := func(id int64) bool { return id >= 0 && id < int64(f.Slices) }
 	words := 0
 	if len(f.Arrays) > 64 {
 		return fmt.Errorf("too many local arrays")
@@ -149,7 +160,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		if b.Params+len(b.Values) > 256 || total > 256 {
 			return fmt.Errorf("block %d: value limit exceeded", i)
 		}
-		const word, condition, unavailable, checkedIndex = 0, 1, 2, 3
+		const word, condition, unavailable, checkedIndex, checkedSliceIndex = 0, 1, 2, 3, 4
 		var kinds [256]uint8
 		var arrayFor [256]int64
 		if i == 0 {
@@ -165,6 +176,29 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			here := b.Params + j
 			switch v.Op {
 			case Const:
+			case AllocSlice:
+				if i != 0 || !validSlice(v.Imm) || sliceReady[v.Imm] || !isWord(v.A, here) || v.B != 0 {
+					return fmt.Errorf("block %d value %d: slice requires one entry allocation and a prior length word", i, here)
+				}
+				sliceReady[v.Imm] = true
+				kinds[here] = unavailable
+			case LenSlice, CheckSliceIndex:
+				if !validSlice(v.Imm) || !sliceReady[v.Imm] || v.B != 0 ||
+					(v.Op == LenSlice && v.A != 0) || (v.Op == CheckSliceIndex && !isWord(v.A, here)) {
+					return fmt.Errorf("block %d value %d: slice operation needs an initialized descriptor", i, here)
+				}
+				if v.Op == CheckSliceIndex {
+					kinds[here], arrayFor[here] = checkedSliceIndex, v.Imm
+				}
+			case LoadSliceElement, StoreSliceElement:
+				if !validSlice(v.Imm) || !sliceReady[v.Imm] || v.A < 0 || v.A >= here ||
+					kinds[v.A] != checkedSliceIndex || arrayFor[v.A] != v.Imm ||
+					(v.Op == StoreSliceElement && !isWord(v.B, here)) || (v.Op == LoadSliceElement && v.B != 0) {
+					return fmt.Errorf("block %d value %d: access needs a prior checked index for the same slice", i, here)
+				}
+				if v.Op == StoreSliceElement {
+					kinds[here] = unavailable
+				}
 			case CheckIndex:
 				if v.Imm < 0 || v.Imm >= int64(len(f.Arrays)) || !isWord(v.A, here) || v.B != 0 {
 					return fmt.Errorf("block %d value %d: index check needs a prior word and valid array", i, here)
@@ -285,6 +319,13 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				}
 			default:
 				return fmt.Errorf("block %d value %d: unsupported instruction", i, here)
+			}
+		}
+		if i == 0 {
+			for _, ready := range sliceReady[:f.Slices] {
+				if !ready {
+					return fmt.Errorf("slice descriptor lacks an entry allocation")
+				}
 			}
 		}
 		if callCount != len(b.Calls) || memoryCount != len(b.Memory) {
