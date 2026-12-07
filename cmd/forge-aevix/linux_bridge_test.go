@@ -62,8 +62,8 @@ func TestLinuxNumericProgram(t *testing.T) {
 		}
 	}
 	out.Reset()
-	if err := runTargetProfile(fe, sema, "", "../../examples/dynamic_i64_slice.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
-		t.Fatal("unsupported Linux dynamic slices must not emit")
+	if err := runTargetProfile(fe, sema, "", "../../examples/narrow_slices.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
+		t.Fatal("unsupported narrow Linux slices must not emit")
 	}
 	checkStandalone(t, "linux_numeric_program.aev", "55 10\n")
 }
@@ -454,4 +454,23 @@ func TestLinuxFixedArrays(t *testing.T) {
 		}
 	}
 	checkStandalone(t, "linux_fixed_arrays.aev", "before\n106 6\n53 106\n12 12\n")
+}
+
+func TestLinuxOwnedI64Slices(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	var plan linuxLinkPlan
+	if err := runTargetWithLinkPlan(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/linux_local_i64_slices.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil, &plan); err != nil {
+		t.Fatal(err)
+	}
+	if !plan.requireRuntime || !strings.Contains(out.String(), "call memset@PLT") ||
+		!strings.Contains(out.String(), "call __aevix_invalid_array_length@PLT") {
+		t.Fatal("expected runtime-backed zero-initialized checked slices")
+	}
+	checkStandalone(t, "linux_local_i64_slices.aev", "before\n4 0 0\n4 7 11 0\n")
 }

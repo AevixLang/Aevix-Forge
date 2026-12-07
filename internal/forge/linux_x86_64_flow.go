@@ -73,7 +73,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 
 	if f.Void || f.RefMask|f.F32Args|f.F64Args != 0 || f.FloatResult != 0 ||
 		(!program && (f.I32Args|f.U32Args|f.U64Args != 0 || f.I32Result || f.U32Result || f.U64Result)) ||
-		f.F32Cells|f.F64Cells != 0 || f.Slices != 0 || (!program && (len(f.Arrays) != 0 || f.Epochs != 0)) || !textOK ||
+		f.F32Cells|f.F64Cells != 0 || f.SliceNarrow != 0 || (!program && (len(f.Arrays) != 0 || f.Epochs != 0 || f.Slices != 0)) || !textOK ||
 		(!program && len(f.TextParams) != 0) || len(f.SliceParams) != 0 {
 		return fmt.Errorf("Linux x86-64 flow currently only supports scalar words and local word cells")
 	}
@@ -85,7 +85,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program {
 					return fmt.Errorf("checked Linux integer operations require a standalone program")
 				}
-			case CheckIndex, LoadElement, StoreElement, CopyArray:
+			case CheckIndex, LoadElement, StoreElement, CopyArray, AllocSlice, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement:
 				if !program {
 					return fmt.Errorf("checked Linux arrays require a standalone program")
 				}
@@ -122,7 +122,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		scratch = max(scratch, b.Params)
 		hasCall = hasCall || len(b.Calls) != 0
 		for _, v := range b.Values {
-			hasCall = hasCall || v.Op == CheckIndex || v.Op == EqText || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
+			hasCall = hasCall || v.Op == CheckIndex || v.Op == CheckSliceIndex || v.Op == EqText || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
 		}
 	}
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
@@ -141,6 +141,10 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		arrayOffsets[i] = 8 * lastSlot
 		lastSlot += length
 	}
+	sliceStart := lastSlot
+	lastSlot += 2 * f.Slices
+	slicePtr := func(i int64) int { return 8 * (sliceStart + 2*int(i)) }
+	sliceLen := func(i int64) int { return slicePtr(i) + 8 }
 	frame := (8*lastSlot + 15) &^ 15
 	if hasCall {
 		// SysV enters with rsp == 8 (mod 16); align before making a call.
@@ -294,6 +298,28 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovslq %d(%%rsp), %%rax\n", slot(v.A))
 			case ZeroU32:
 				put("\tmovl %d(%%rsp), %%eax\n", slot(v.A))
+			case AllocSlice:
+				label := fmt.Sprintf(".Lforge_linux_slice_alloc_%d_%d_%d", index, i, j)
+				// Check the full word before narrowing the allocation size.
+				put("\tmovq %d(%%rsp), %%rax\n\ttestq %%rax, %%rax\n\tjz %s_bad\n\tcmpq $%d, %%rax\n\tjbe %s_ok\n", slot(v.A), label, maxSliceLength(8), label)
+				put("%s_bad:\n\tcall __aevix_invalid_array_length@PLT\n\tud2\n%s_ok:\n", label, label)
+				put("\tmovq %%rax, %d(%%rsp)\n\tleaq (,%%rax,8), %%rdi\n\tcall %s@PLT\n", sliceLen(v.Imm), linuxRuntimeName(v.Op))
+				put("\tmovq %%rax, %d(%%rsp)\n\tmovq %%rax, %%rdi\n\tmovq %d(%%rsp), %%rdx\n\tshlq $3, %%rdx\n\txorl %%esi, %%esi\n\tcall memset@PLT\n", slicePtr(v.Imm), sliceLen(v.Imm))
+				continue
+			case LenSlice:
+				put("\tmovq %d(%%rsp), %%rax\n", sliceLen(v.Imm))
+			case CheckSliceIndex:
+				label := fmt.Sprintf(".Lforge_linux_slice_index_%d_%d_%d", index, i, j)
+				put("\tmovl %d(%%rsp), %%eax\n\tmovl %d(%%rsp), %%edx\n\tcmpl %%edx, %%eax\n\tjb %s\n", slot(v.A), sliceLen(v.Imm), label)
+				put("\tmovl %%eax, %%esi\n\tleaq .Lforge_linux_array_oob(%%rip), %%rdi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n\tmovl $1, %%edi\n\tcall exit@PLT\n\tud2\n%s:\n", label)
+			case LoadSliceElement, StoreSliceElement:
+				put("\tmovq %d(%%rsp), %%rcx\n\tmovq %d(%%rsp), %%rdx\n", slot(v.A), slicePtr(v.Imm))
+				if v.Op == LoadSliceElement {
+					put("\tmovq (%%rdx,%%rcx,8), %%rax\n")
+				} else {
+					put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, (%%rdx,%%rcx,8)\n", slot(v.B))
+					continue
+				}
 			case CheckIndex:
 				length := f.Arrays[v.Imm]
 				label := fmt.Sprintf(".Lforge_linux_array_%d_%d_%d_ok", index, i, j)
@@ -336,6 +362,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovl %d(%%rsp), %%eax\n\tcmpl %d(%%rsp), %%eax\n\tjae %s_bad\n\tmovq %d(%%rsp), %%rdx\n\tmovzbl (%%rdx,%%rax), %%eax\n\tjmp %s_done\n%s_bad:\n\tmovq $-1, %%rax\n%s_done:\n", slot(v.B), textLen(v.A), label, cell(v.A), label, label, label)
 			case EpochBegin:
 				put("\tcall %s@PLT\n\tmovl %%eax, %d(%%rsp)\n", linuxRuntimeName(v.Op), epoch(int(v.Imm)))
+				for x := 0; x < f.Slices; x++ {
+					if f.SliceOwners[x] == int(v.Imm) {
+						put("\tmovq $0, %d(%%rsp)\n\tmovq $0, %d(%%rsp)\n", slicePtr(int64(x)), sliceLen(int64(x)))
+					}
+				}
 				for x := 0; x < f.Cells; x++ {
 					if f.TextOwners[x] == int(v.Imm) {
 						put("\tleaq .Lforge_linux_text_empty(%%rip), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq $0, %d(%%rsp)\n", cell(x), textLen(x))

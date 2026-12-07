@@ -1,0 +1,27 @@
+let mode: i32 = to_int(arg(0));
+let one: i32 = 1;
+let two: i32 = 2;
+let three: i32 = 3;
+let four: i32 = 4;
+let five: i32 = 5;
+let n: i64 = 4;
+let zeroLength: i64 = 0;
+let negativeLength: i64 = -1;
+let wide: i64 = 4294967299;
+if (mode == one) { n = zeroLength; }
+if (mode == two) { n = negativeLength; }
+if (mode == three) { n = wide; }
+print "before";
+let a = new i64[n];
+print len(a), a[0], a[3];
+if (mode == four) { print a[4]; }
+if (mode == five) { let neg: i32 = -1; print a[neg]; }
+let seven: i64 = 7;
+let eleven: i64 = 11;
+a[0] = seven;
+epoch {
+    let b = new i64[two];
+    b[1] = eleven;
+    a[1] = b[1];
+}
+print len(a), a[0], a[1], a[3];

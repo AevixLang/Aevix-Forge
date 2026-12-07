@@ -20,6 +20,8 @@ func linuxRuntimeName(op Op) string {
 		return "__aevix_substr"
 	case StdoutPut:
 		return "__aevix_stdout_put"
+	case AllocSlice:
+		return "__aevix_alloc"
 	case EpochBegin:
 		return "__aevix_epoch_begin"
 	case EpochEnd:
