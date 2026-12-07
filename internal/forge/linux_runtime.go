@@ -18,6 +18,8 @@ func linuxRuntimeName(op Op) string {
 		return "__aevix_epoch_end"
 	case ConcatText:
 		return "__aevix_alloc"
+	case FormatIntegerText:
+		return "__aevix_int_to_str"
 	case ParseTextI32:
 		return "__aevix_parse_int"
 	default:

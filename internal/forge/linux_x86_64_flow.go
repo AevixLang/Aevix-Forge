@@ -85,7 +85,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, ParseTextI32, FileOpen, FileStatus, FileClose, FileNext, StderrLine, EpochBegin, EpochEnd, ConcatText:
+			case PrintWord, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, ParseTextI32, FileOpen, FileStatus, FileClose, FileNext, StderrLine, EpochBegin, EpochEnd, ConcatText, FormatIntegerText:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -291,6 +291,17 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovq %%rdi, %d(%%rsp)\n\tcall %s@PLT\n\tmovq %%rax, %d(%%rsp)\n", textLen(dest), linuxRuntimeName(v.Op), cell(dest))
 				put("\tmovq %%rax, %%rdi\n\tmovq %d(%%rsp), %%rsi\n\tmovq %d(%%rsp), %%rdx\n\tcall memcpy@PLT\n", cell(left), textLen(left))
 				put("\tmovq %d(%%rsp), %%rdi\n\taddq %d(%%rsp), %%rdi\n\tmovq %d(%%rsp), %%rsi\n\tmovq %d(%%rsp), %%rdx\n\tcall memcpy@PLT\n", cell(dest), textLen(left), cell(right), textLen(right))
+				continue
+			case FormatIntegerText:
+				name := linuxRuntimeName(v.Op)
+				switch v.Imm {
+				case textSigned64:
+					name = "__aevix_i64_to_str"
+				case textUnsigned64:
+					name = "__aevix_u64_to_str"
+				}
+				put("\tmovq %d(%%rsp), %%rdi\n\tsubq $16, %%rsp\n\tmovq %%rsp, %%rsi\n\tleaq 8(%%rsp), %%rdx\n\tcall %s@PLT\n", slot(v.B), name)
+				put("\tmovq (%%rsp), %%rax\n\tmovl 8(%%rsp), %%ecx\n\taddq $16, %%rsp\n\tmovq %%rax, %d(%%rsp)\n\tmovq %%rcx, %d(%%rsp)\n", cell(v.A), textLen(v.A))
 				continue
 			case ParseTextI32:
 				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tcall %s@PLT\n\tmovslq %%eax, %%rax\n", cell(v.A), textLen(v.A), linuxRuntimeName(v.Op))

@@ -270,3 +270,22 @@ func TestLinuxConcatText(t *testing.T) {
 	}
 	checkStandalone(t, "linux_concat_text.aev", "pré雪 7\npré\npré\n")
 }
+
+func TestLinuxFormatIntegerText(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	source := "../../examples/format_integer_text.aev"
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", source, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"__aevix_int_to_str", "__aevix_i64_to_str", "__aevix_u64_to_str"} {
+		if !strings.Contains(out.String(), "call "+name+"@PLT") {
+			t.Fatalf("missing %s", name)
+		}
+	}
+}
