@@ -27,7 +27,7 @@ func readStructLayout(n aevNode) (structLayout, error) {
 	return out, nil
 }
 
-func (l *aevLower) localStructType(n aevNode) (string, bool) {
+func (l *aevLower) localStructType(c *aevCursor, n aevNode) (string, bool) {
 	if _, ok := l.structs[n.VarType]; ok {
 		return n.VarType, true
 	}
@@ -35,7 +35,14 @@ func (l *aevLower) localStructType(n aevNode) (string, bool) {
 		return "", false
 	}
 	var value aevNode
-	if json.Unmarshal(n.Value, &value) != nil || value.Type != "StructLiteral" {
+	if json.Unmarshal(n.Value, &value) != nil {
+		return "", false
+	}
+	if value.Type == "Variable" {
+		_, typ, ok := l.findStruct(c, &value)
+		return typ, ok
+	}
+	if value.Type != "StructLiteral" {
 		return "", false
 	}
 	name := value.name()
@@ -49,45 +56,14 @@ func (l *aevLower) isStruct(ref CellRef) bool {
 }
 
 func (l *aevLower) declareStruct(c *aevCursor, name, typ string, body json.RawMessage) error {
-	layout := l.structs[typ]
-	width := len(layout.order)
-	var literal aevNode
-	if json.Unmarshal(body, &literal) != nil || literal.Type != "StructLiteral" ||
-		literal.name() != typ || len(literal.Args) != width || len(literal.FieldNames) != width {
-		return fmt.Errorf("local structure requires a matching complete literal")
-	}
+	width := len(l.structs[typ].order)
 	if l.flow.Cells+width > 64 {
 		return fmt.Errorf("too many structure fields or local bindings")
 	}
-	var order [16]int
-	var seen [16]bool
-	named := literal.FieldNames[0] != ""
-	for i, field := range literal.FieldNames {
-		if (field != "") != named {
-			return fmt.Errorf("mixed named and positional fields")
-		}
-		dest := i
-		if named {
-			var ok bool
-			dest, ok = layout.offsets[field]
-			if !ok || seen[dest] {
-				return fmt.Errorf("unknown or duplicate structure field %q", field)
-			}
-		}
-		seen[dest], order[dest] = true, i
-	}
 	base := l.flow.Cells
 	l.flow.Cells += width
-	// Native Aevix evaluates expressions in declaration order even when
-	// named arguments appear in a different order in the source.
-	for i, arg := range order[:width] {
-		val, err := l.expr(c, &literal.Args[arg], 0)
-		if err != nil {
-			return err
-		}
-		if _, err := l.memory(c, StoreCell, CellRef{Index: base + i}, val); err != nil {
-			return err
-		}
+	if err := l.assignStruct(c, base, typ, body); err != nil {
+		return err
 	}
 	if c.cells == nil {
 		c.cells = make(map[string]CellRef)
@@ -100,19 +76,99 @@ func (l *aevLower) declareStruct(c *aevCursor, name, typ string, body json.RawMe
 	return nil
 }
 
-func (l *aevLower) structField(c *aevCursor, n *aevNode) (CellRef, error) {
-	if n.Object == nil || n.Object.Type != "Variable" {
-		return CellRef{}, fmt.Errorf("structure field access needs a local structure variable")
+func (l *aevLower) assignStruct(c *aevCursor, base int, typ string, body json.RawMessage) error {
+	layout := l.structs[typ]
+	width := len(layout.order)
+	var rhs aevNode
+	if json.Unmarshal(body, &rhs) != nil {
+		return fmt.Errorf("invalid structure value")
 	}
+	var values [16]int
+	if rhs.Type == "Variable" {
+		source, sourceType, ok := l.findStruct(c, &rhs)
+		if !ok || sourceType != typ {
+			return fmt.Errorf("structure copy needs a local value of the same type")
+		}
+		if source.Index == base {
+			return nil
+		}
+		for i := 0; i < width; i++ {
+			word, err := l.memory(c, LoadCell, CellRef{Index: source.Index + i}, 0)
+			if err != nil {
+				return err
+			}
+			values[i] = word
+		}
+	} else {
+		var err error
+		values, err = l.structLiteralValues(c, layout, typ, &rhs)
+		if err != nil {
+			return err
+		}
+	}
+	// Every value must be captured before the first destination write.
+	for i, word := range values[:width] {
+		if _, err := l.memory(c, StoreCell, CellRef{Index: base + i}, word); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (l *aevLower) structLiteralValues(c *aevCursor, layout structLayout, typ string, literal *aevNode) ([16]int, error) {
+	var values [16]int
+	width := len(layout.order)
+	if literal.Type != "StructLiteral" || literal.name() != typ || len(literal.Args) != width ||
+		len(literal.FieldNames) != width {
+		return values, fmt.Errorf("local structure requires a matching complete literal")
+	}
+	var order [16]int
+	var seen [16]bool
+	named := literal.FieldNames[0] != ""
+	for i, field := range literal.FieldNames {
+		if (field != "") != named {
+			return values, fmt.Errorf("mixed named and positional fields")
+		}
+		dest := i
+		if named {
+			var ok bool
+			dest, ok = layout.offsets[field]
+			if !ok || seen[dest] {
+				return values, fmt.Errorf("unknown or duplicate structure field %q", field)
+			}
+		}
+		seen[dest], order[dest] = true, i
+	}
+	// Native Aevix evaluates expressions in declaration order even when
+	// named arguments appear in a different order in the source.
+	for i, arg := range order[:width] {
+		word, err := l.expr(c, &literal.Args[arg], 0)
+		if err != nil {
+			return values, err
+		}
+		values[i] = word
+	}
+	return values, nil
+}
+
+func (l *aevLower) findStruct(c *aevCursor, node *aevNode) (CellRef, string, bool) {
 	var name string
-	if json.Unmarshal(n.Object.Value, &name) != nil {
-		return CellRef{}, fmt.Errorf("invalid structure binding")
+	if node == nil || node.Type != "Variable" || json.Unmarshal(node.Value, &name) != nil {
+		return CellRef{}, "", false
 	}
 	base, ok := c.cells[name]
 	if !ok || !l.isStruct(base) {
+		return CellRef{}, "", false
+	}
+	return base, l.structCells[base.Index], true
+}
+
+func (l *aevLower) structField(c *aevCursor, n *aevNode) (CellRef, error) {
+	base, typ, ok := l.findStruct(c, n.Object)
+	if !ok {
 		return CellRef{}, fmt.Errorf("structure field access needs a local structure variable")
 	}
-	offset, ok := l.structs[l.structCells[base.Index]].offsets[n.Member]
+	offset, ok := l.structs[typ].offsets[n.Member]
 	if !ok {
 		return CellRef{}, fmt.Errorf("unknown structure field %q", n.Member)
 	}

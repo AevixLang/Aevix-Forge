@@ -613,7 +613,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			name := s.name()
 			_, shadow := c.values[name]
 			_, cellShadow := c.cells[name]
-			if typ, isStruct := l.localStructType(s); isStruct {
+			if typ, isStruct := l.localStructType(c, s); isStruct {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported structure local declaration")
 				}
@@ -729,7 +729,13 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				return nil, fmt.Errorf("unsupported assignment to %q", name)
 			}
 			if addressable && l.isStruct(ref) {
-				return nil, fmt.Errorf("whole-structure assignment is not supported")
+				if s.Op != "=" {
+					return nil, fmt.Errorf("whole-structure assignment supports only =")
+				}
+				if err := l.assignStruct(c, ref.Index, l.structCells[ref.Index], s.Value); err != nil {
+					return nil, err
+				}
+				continue
 			}
 			if addressable && l.isArray(ref) {
 				if s.Op != "=" {

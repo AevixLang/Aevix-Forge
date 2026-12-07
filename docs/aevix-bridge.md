@@ -101,8 +101,10 @@ For a named local fixed array, `len(a)` is a compile-time signed i32 value.
 Top-level flat structures with up to 16 `i64` fields per declaration
 support local positional or named construction, field reads, and plain
 field assignment. Named arguments follow field declaration order, like
-the reference backend. Struct value assignments, parameters, references,
-nested layouts and aggregate printing remain unsupported.
+the reference backend. Assigning a whole struct copies fields by value,
+with no aliasing, and a replacement literal reads the old destination
+until all of its values are evaluated. Parameters, references, nested
+layouts and aggregate printing remain unsupported.
 
 ## Standalone scalar program
 

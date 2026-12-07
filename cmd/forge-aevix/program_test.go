@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("struct-copy", func(t *testing.T) {
+		checkStandalone(t, "flat_struct_copy.aev", "7 3\n3 7 7 7\n3 7\n")
+	})
 	t.Run("flat-i64-structs", func(t *testing.T) {
 		checkStandalone(t, "flat_i64_structs.aev", "10\n20\n10 3 5\n")
 	})

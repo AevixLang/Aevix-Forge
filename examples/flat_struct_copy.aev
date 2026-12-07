@@ -1,0 +1,12 @@
+struct Point { x: i64, y: i64 }
+let lo: i64 = 3;
+let hi: i64 = 7;
+let p: Point = Point { lo, hi };
+let q = p;
+p.x = hi;
+print p.x, q.x;
+q = p;
+p = Point { y: p.x, x: lo };
+print p.x, p.y, q.x, q.y;
+p = p;
+print p.x, p.y;
