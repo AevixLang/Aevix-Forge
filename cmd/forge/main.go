@@ -71,7 +71,7 @@ func compileTarget(in io.Reader, out io.Writer, optimize bool, target string) er
 				return err
 			}
 			if target == "linux-x86_64" {
-				return fmt.Errorf("linux-x86_64 currently supports Forge IR v0 only")
+				return forge.EmitLinuxX8664Flow(out, f)
 			}
 			return forge.EmitDarwinARM64Flow(out, f)
 		}

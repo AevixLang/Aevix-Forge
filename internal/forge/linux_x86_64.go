@@ -5,6 +5,8 @@ import (
 	"strconv"
 )
 
+var x8664ArgRegs = [...]string{"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"}
+
 // EmitLinuxX8664 emits a SysV ELF leaf function for verified scalar IR.
 // The private spill frame leaves the six register arguments untouched until
 // all uses have been lowered. The final two arguments use the caller's stack.
@@ -20,16 +22,15 @@ func EmitLinuxX8664(w io.Writer, p Program) error {
 	add(".text\n.p2align 4\n.globl aevix_forge_entry\n.type aevix_forge_entry,@function\naevix_forge_entry:\n\tsubq $")
 	num(frame)
 	add(", %rsp\n")
-	argRegs := [...]string{"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"}
 	for i, v := range p.Values {
 		switch v.Op {
 		case Arg:
 			arg := int(v.Imm)
 			add("\tmovq ")
-			if arg < len(argRegs) {
-				add(argRegs[arg])
+			if arg < len(x8664ArgRegs) {
+				add(x8664ArgRegs[arg])
 			} else {
-				stack(frame + 8 + 8*(arg-len(argRegs)))
+				stack(frame + 8 + 8*(arg-len(x8664ArgRegs)))
 			}
 			add(", %rax\n")
 		case Const:
