@@ -1,0 +1,11 @@
+let prefix: string = "данные:";
+let success: bool = false;
+epoch {
+    let count: i32 = 42;
+    let payload: string = prefix + to_str(count);
+    success = stdout_put(payload);
+    stdout_put("");
+    stdout_put(substr("é", 0, 1));
+}
+if (!success) { exit(2); }
+stdout_put("%end");

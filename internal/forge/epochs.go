@@ -92,7 +92,7 @@ func (f Flow) verifyEpochs() error {
 				}
 				live &^= epochSlices[ins.Imm]
 				stack = stack[:len(stack)-1]
-			case SetText, LenText, ByteAt, PrintTextCell, FileOpen, StderrLine, ParseTextI32:
+			case SetText, LenText, ByteAt, PrintTextCell, FileOpen, StderrLine, StdoutPut, ParseTextI32:
 				if depth(ins.A) < 0 {
 					return fmt.Errorf("block %d: text cell used outside its epoch", id)
 				}

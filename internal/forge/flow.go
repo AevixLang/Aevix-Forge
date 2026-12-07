@@ -89,6 +89,7 @@ const (
 	FormatIntegerText // A: destination string slot; B: word; Imm: text integer format
 	SubstrText        // A: destination, B: source, Imm: packed start and count value IDs
 	FileReplace       // A: live path string slot; B: live payload string slot
+	StdoutPut         // A: live payload string slot, without newline
 )
 
 func fpWidthOp(op Op) (Op, bool) {
@@ -449,11 +450,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("block %d value %d: atomic output requires path and payload strings", i, here)
 				}
 				kinds[here] = condition
-			case FileOpen, StderrLine:
+			case FileOpen, StderrLine, StdoutPut:
 				if !allowPrint || !textCell(v.A) || v.B != 0 || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: runtime text call requires one program text slot", i, here)
 				}
-				if v.Op == StderrLine {
+				if v.Op == StderrLine || v.Op == StdoutPut {
 					kinds[here] = condition
 				}
 			case FileStatus, FileClose:

@@ -16,7 +16,7 @@ func isRuntimeBool(n *aevNode) bool {
 	if n.Callee == "file_replace" {
 		return len(n.Args) == 2
 	}
-	return len(n.Args) == 1 && (n.Callee == "file_close" || n.Callee == "stderr_line")
+	return len(n.Args) == 1 && (n.Callee == "file_close" || n.Callee == "stderr_line" || n.Callee == "stdout_put")
 }
 
 func isFileNext(n *aevNode) bool {
@@ -73,12 +73,16 @@ func (l *aevLower) runtimeBool(c *aevCursor, n *aevNode) (int, error) {
 		}
 		return l.append(c, Inst{Op: FileReplace, A: path, B: payload})
 	}
-	if n.Callee == "stderr_line" {
+	if n.Callee == "stderr_line" || n.Callee == "stdout_put" {
 		text, err := l.textOperand(c, &n.Args[0])
 		if err != nil {
 			return 0, err
 		}
-		return l.append(c, Inst{Op: StderrLine, A: text})
+		op := StderrLine
+		if n.Callee == "stdout_put" {
+			op = StdoutPut
+		}
+		return l.append(c, Inst{Op: op, A: text})
 	}
 	handle, err := l.i32Operand(c, &n.Args[0], 0)
 	if err != nil {

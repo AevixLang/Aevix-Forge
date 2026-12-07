@@ -149,7 +149,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0 || b.End.Op == Exit
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == FormatIntegerText || v.Op == SubstrText || v.Op == FileNext || v.Op == FileOpen || v.Op == FileStatus || v.Op == FileClose || v.Op == FileReplace || v.Op == StderrLine || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == FormatIntegerText || v.Op == SubstrText || v.Op == FileNext || v.Op == FileOpen || v.Op == FileStatus || v.Op == FileClose || v.Op == FileReplace || v.Op == StderrLine || v.Op == StdoutPut || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -700,11 +700,15 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				put("\tbl ___aevix_file_replace\n\tcmp w0, #0\n\tcset x9, ne\n")
 				store(9, b.Params+j)
 				continue
-			case FileOpen, StderrLine:
+			case FileOpen, StderrLine, StdoutPut:
 				load(0, slots+v.A)
 				load(1, textLenBase+v.A)
-				if v.Op == StderrLine {
-					put("\tbl ___aevix_stderr_line\n\tcmp w0, #0\n\tcset x9, ne\n")
+				if v.Op == StderrLine || v.Op == StdoutPut {
+					fn := "___aevix_stderr_line"
+					if v.Op == StdoutPut {
+						fn = "___aevix_stdout_put"
+					}
+					put("\tbl %s\n\tcmp w0, #0\n\tcset x9, ne\n", fn)
 				} else {
 					put("\tbl ___aevix_file_open\n\tsxtw x9, w0\n")
 				}
