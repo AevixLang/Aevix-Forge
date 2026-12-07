@@ -1,0 +1,9 @@
+func mix(a: i64, b: i64, c: i64, d: i64, e: i64, text: string, last: i64) : i64 {
+    print text, len(text);
+    return a + b * c + d + e + last + to_i64(len(text));
+}
+func route(text: string) : i64 {
+    return mix(1, 2, 3, 4, 5, text, 7);
+}
+let payload: string = arg(0);
+print route(payload);

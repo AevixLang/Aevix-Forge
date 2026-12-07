@@ -74,7 +74,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 	if f.Void || f.RefMask|f.I32Args|f.U32Args|f.U64Args|f.F32Args|f.F64Args != 0 ||
 		f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0 ||
 		f.F32Cells|f.F64Cells != 0 || f.Slices != 0 || len(f.Arrays) != 0 || f.Epochs != 0 || !textOK ||
-		len(f.TextParams) != 0 || len(f.SliceParams) != 0 {
+		(!program && len(f.TextParams) != 0) || len(f.SliceParams) != 0 {
 		return fmt.Errorf("Linux x86-64 flow currently only supports scalar words and local word cells")
 	}
 	for _, b := range f.Blocks {
@@ -159,19 +159,30 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 	if captureArgv {
 		put("\tmovq %%rsi, .Lforge_linux_argv(%%rip)\n")
 	}
-	for i := 0; i < f.Blocks[0].Params; i++ {
-		if i < len(x8664ArgRegs) {
-			put("\tmovq %s, %d(%%rsp)\n", x8664ArgRegs[i], slot(i))
-		} else {
-			put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", frame+8+8*(i-len(x8664ArgRegs)), slot(i))
-		}
-	}
 	for i := 0; i < f.Cells; i++ {
 		if f.TextCells&(uint64(1)<<i) != 0 {
 			put("\tleaq .Lforge_linux_text_empty(%%rip), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq $0, %d(%%rsp)\n", cell(i), textLen(i))
 		} else {
 			put("\tmovq $0, %d(%%rsp)\n", cell(i))
 		}
+	}
+	incoming := func(lane, dest int) {
+		if lane < len(x8664ArgRegs) {
+			put("\tmovq %s, %d(%%rsp)\n", x8664ArgRegs[lane], dest)
+		} else {
+			put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", frame+8+8*(lane-len(x8664ArgRegs)), dest)
+		}
+	}
+	lane := 0
+	for i := 0; i < f.Blocks[0].Params; i++ {
+		if x, ok := f.TextParams[i]; ok {
+			incoming(lane, cell(x))
+			incoming(lane+1, textLen(x))
+			lane += 2
+			continue
+		}
+		incoming(lane, slot(i))
+		lane++
 	}
 	edge := func(e Edge) {
 		// First capture all incoming words. Updating the target slots may
@@ -260,11 +271,21 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				continue
 			case Call:
 				call := b.Calls[j]
-				for i, arg := range call.Args {
-					if i < len(x8664ArgRegs) {
-						put("\tmovq %d(%%rsp), %s\n", slot(arg), x8664ArgRegs[i])
+				lane := 0
+				outgoing := func(src int) {
+					if lane < len(x8664ArgRegs) {
+						put("\tmovq %d(%%rsp), %s\n", src, x8664ArgRegs[lane])
 					} else {
-						put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", slot(arg), 8*(i-len(x8664ArgRegs)))
+						put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", src, 8*(lane-len(x8664ArgRegs)))
+					}
+					lane++
+				}
+				for i, arg := range call.Args {
+					if x, ok := call.Texts[i]; ok {
+						outgoing(cell(x))
+						outgoing(textLen(x))
+					} else {
+						outgoing(slot(arg))
 					}
 				}
 				put("\tcall .Lforge_linux_func_%d\n", call.Callee)

@@ -172,3 +172,21 @@ func TestLinuxArgText(t *testing.T) {
 	}
 	checkStandalone(t, "linux_arg_text.aev", "0 0 0 0 0\n \n")
 }
+
+func TestLinuxBorrowedText(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	source := "../../examples/linux_borrowed_text.aev"
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", source, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "call .Lforge_linux_func_0") {
+		t.Fatal("missing private text call")
+	}
+	checkStandalone(t, "linux_borrowed_text.aev", " 0\n23\n")
+}
