@@ -75,20 +75,21 @@ type Block struct {
 	End    Term
 }
 type Flow struct {
-	I32Args    uint8 // private call boundary: arguments sign-extended from low 32 bits
-	I32Result  bool  // returned word is sign-extended from low 32 bits
-	U32Args    uint8 // private call boundary: arguments zero-extended from low 32 bits
-	U32Result  bool  // returned word is zero-extended from low 32 bits
-	Void       bool
-	Texts      []string // interned UTF-8 bytes; program entry only
-	TextCells  uint64
-	Epochs     int         // syntactic epoch sites, numbered from one
-	TextOwners map[int]int // cell to owner site; missing means root
-	Blocks     []Block
-	Cells      int
-	Arrays     []int // lengths of separate, non-addressable i64 arrays
-	Slices     int   // separately stored, non-addressable i64 slice descriptors
-	RefMask    uint8
+	I32Args     uint8 // private call boundary: arguments sign-extended from low 32 bits
+	I32Result   bool  // returned word is sign-extended from low 32 bits
+	U32Args     uint8 // private call boundary: arguments zero-extended from low 32 bits
+	U32Result   bool  // returned word is zero-extended from low 32 bits
+	Void        bool
+	Texts       []string // interned UTF-8 bytes; program entry only
+	TextCells   uint64
+	Epochs      int         // syntactic epoch sites, numbered from one
+	TextOwners  map[int]int // cell to owner site; missing means root
+	Blocks      []Block
+	Cells       int
+	Arrays      []int       // lengths of separate, non-addressable i64 arrays
+	Slices      int         // separately stored, non-addressable i64 slice descriptors
+	SliceOwners map[int]int // descriptor to local epoch site; missing means root
+	RefMask     uint8
 }
 
 // Verify uses block-local SSA namespaces. A reference can only see a block's
@@ -224,6 +225,13 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("block %d value %d: invalid epoch site", i, here)
 				}
 				kinds[here] = unavailable
+				if v.Op == EpochEnd && len(f.SliceOwners) != 0 {
+					for id := range kinds[:here] {
+						if kinds[id] == checkedSliceIndex && f.SliceOwners[int(arrayFor[id])] == int(v.Imm) {
+							kinds[id] = unavailable
+						}
+					}
+				}
 			case PrintText:
 				if !allowPrint || v.Imm < 0 || v.Imm >= int64(len(f.Texts)) {
 					return fmt.Errorf("block %d value %d: invalid text reference", i, here)

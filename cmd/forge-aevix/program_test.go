@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("slice-in-repeated-epoch", func(t *testing.T) {
+		checkStandalone(t, "slice_in_repeated_epoch.aev", "0 0\n42 42\n0 0\n42 42\n")
+	})
 	t.Run("root-slice-across-epochs", func(t *testing.T) {
 		checkStandalone(t, "slice_across_epochs.aev", "slice alive 42\n2 42 7 0\n")
 	})

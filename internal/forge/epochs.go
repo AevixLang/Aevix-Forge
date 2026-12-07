@@ -14,17 +14,26 @@ func (f Flow) verifyEpochs() error {
 			return fmt.Errorf("invalid text cell owner")
 		}
 	}
+	var epochSlices [17]uint8
+	for descriptor, owner := range f.SliceOwners {
+		if descriptor < 0 || descriptor >= f.Slices || owner < 1 || owner > f.Epochs {
+			return fmt.Errorf("invalid slice descriptor owner")
+		}
+		epochSlices[owner] |= 1 << descriptor
+	}
 	if f.Epochs == 0 {
 		return nil
 	}
 	queue := []int{0}
 	var seen [64]bool
 	var entry [64][]int
+	var initialized [64]uint8
 	seen[0] = true
 	for head := 0; head < len(queue); head++ {
 		id := queue[head]
 		b := f.Blocks[id]
 		stack := slices.Clone(entry[id])
+		live := initialized[id]
 		depth := func(slot int) int {
 			owner := f.TextOwners[slot]
 			if owner == 0 {
@@ -39,11 +48,25 @@ func (f Flow) verifyEpochs() error {
 		for _, ins := range b.Values {
 			switch ins.Op {
 			case AllocSlice:
-				// Slice descriptors are immutable and may be used in nested
-				// epochs, but their allocation must never be rolled back by
-				// ending a local epoch.
+				owner := f.SliceOwners[int(ins.Imm)]
+				active := 0
 				if len(stack) != 0 {
-					return fmt.Errorf("block %d: root slice allocated inside an epoch", id)
+					active = stack[len(stack)-1]
+				}
+				if owner != active {
+					return fmt.Errorf("block %d: slice allocation does not match the active owner", id)
+				}
+				if owner != 0 {
+					mask := uint8(1) << ins.Imm
+					if live&mask != 0 {
+						return fmt.Errorf("block %d: slice allocated twice in one epoch activation", id)
+					}
+					live |= mask
+				}
+			case LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement:
+				if owner := f.SliceOwners[int(ins.Imm)]; owner != 0 &&
+					(live&(1<<ins.Imm) == 0 || !slices.Contains(stack, owner)) {
+					return fmt.Errorf("block %d: slice used outside its initialized epoch activation", id)
 				}
 			case EpochBegin:
 				site := int(ins.Imm)
@@ -55,6 +78,7 @@ func (f Flow) verifyEpochs() error {
 				if len(stack) == 0 || stack[len(stack)-1] != int(ins.Imm) {
 					return fmt.Errorf("block %d: unbalanced epoch end", id)
 				}
+				live &^= epochSlices[ins.Imm]
 				stack = stack[:len(stack)-1]
 			case SetText, LenText, PrintTextCell:
 				if depth(ins.A) < 0 {
@@ -80,9 +104,13 @@ func (f Flow) verifyEpochs() error {
 				if !slices.Equal(entry[to], stack) {
 					return fmt.Errorf("block %d: inconsistent epoch stack at merge %d", id, to)
 				}
+				if initialized[to] != live {
+					return fmt.Errorf("block %d: inconsistent initialized epoch slices at merge %d", id, to)
+				}
 			} else {
 				seen[to] = true
 				entry[to] = slices.Clone(stack)
+				initialized[to] = live
 				queue = append(queue, to)
 			}
 			return nil

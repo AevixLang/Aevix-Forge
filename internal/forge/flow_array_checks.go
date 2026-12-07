@@ -41,6 +41,14 @@ func coalesceArrayChecks(b Block, addressed [64]bool) (Block, [256]bool) {
 			} else {
 				latestLoad[c.Index] = id + 1
 			}
+		case AllocSlice, EpochEnd:
+			// A site can allocate fresh backing storage on a later epoch
+			// activation. Never transfer an index proof across this boundary.
+			for k := range checks {
+				if k.check == CheckSliceIndex {
+					delete(checks, k)
+				}
+			}
 		case CheckIndex, CheckSliceIndex:
 			word := v.A
 			if first := equivalent[word]; first != 0 {

@@ -65,8 +65,12 @@ func i64SliceLiteralLength(size *aevNode) (int64, bool, error) {
 }
 
 func (l *aevLower) declareSlice(c *aevCursor, name string, size *aevNode, depth int) error {
-	if depth != 0 || l.flow.Slices >= 8 || l.flow.Cells >= 64 {
-		return fmt.Errorf("slice allocation requires the function's outer scope and an available descriptor")
+	owner := 0
+	if len(c.frames) > 0 {
+		owner = c.frames[len(c.frames)-1].epoch
+	}
+	if (depth != 0 && owner == 0) || l.flow.Slices >= 8 || l.flow.Cells >= 64 {
+		return fmt.Errorf("slice allocation requires root or a direct epoch scope and an available descriptor")
 	}
 	literal, constant, err := i64SliceLiteralLength(size)
 	if err != nil {
@@ -88,6 +92,12 @@ func (l *aevLower) declareSlice(c *aevCursor, name string, size *aevNode, depth 
 	}
 	id := l.flow.Slices
 	l.flow.Slices++
+	if owner != 0 {
+		if l.flow.SliceOwners == nil {
+			l.flow.SliceOwners = make(map[int]int)
+		}
+		l.flow.SliceOwners[id] = owner
+	}
 	if _, err := l.append(c, Inst{Op: AllocSlice, A: length, Imm: int64(id)}); err != nil {
 		return err
 	}

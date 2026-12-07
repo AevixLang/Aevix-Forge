@@ -6,7 +6,8 @@ import (
 )
 
 // Verify after edges, instruction encodings and reachability are checked.
-// A descriptor has a single allocation site; no path can revisit that site.
+// A descriptor has a single allocation site. No path can revisit a root site;
+// verifyEpochs checks per-activation initialization for epoch-owned sites.
 // Uses in other blocks must be unreachable when its allocation block is
 // removed. Uses in the same block must follow the allocation instruction.
 func (f Flow) verifySliceLifetimes() error {
@@ -52,6 +53,9 @@ func (f Flow) verifySliceLifetimes() error {
 		if alloc.block < 0 {
 			return fmt.Errorf("slice %d lacks an allocation site", id)
 		}
+		if f.SliceOwners[id] != 0 {
+			continue
+		}
 		if reachable(edges[alloc.block], -1)&(uint64(1)<<alloc.block) != 0 {
 			return fmt.Errorf("slice %d allocation cannot be revisited in a loop", id)
 		}
@@ -61,6 +65,9 @@ func (f Flow) verifySliceLifetimes() error {
 		for j, v := range b.Values {
 			switch v.Op {
 			case LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement:
+				if f.SliceOwners[int(v.Imm)] != 0 {
+					continue
+				}
 				alloc := sites[v.Imm]
 				before := id == alloc.block && j < alloc.inst
 				otherPath := id != alloc.block && bypass[v.Imm]&(uint64(1)<<id) != 0

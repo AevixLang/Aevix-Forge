@@ -1,0 +1,16 @@
+let i: i32 = 0;
+let one: i32 = 1;
+let two: i32 = 2;
+let value: i64 = 42;
+while (i < two) {
+    epoch {
+        let local = new i64[two];
+        print local[0], local[1];
+        local[0] = value;
+        epoch {
+            local[1] = local[0];
+        }
+        print local[0], local[1];
+    }
+    i += one;
+}

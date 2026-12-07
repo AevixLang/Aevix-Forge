@@ -99,3 +99,43 @@ func TestRootSliceAcrossEpoch(t *testing.T) {
 		t.Fatal("accepted a root slice whose allocation can be rolled back")
 	}
 }
+
+func TestEpochSliceActivation(t *testing.T) {
+	fixture := func() Flow {
+		return Flow{Slices: 1, Epochs: 1, SliceOwners: map[int]int{0: 1}, Blocks: []Block{{Params: 1, Values: []Inst{
+			{Op: EpochBegin, Imm: 1},
+			{Op: AllocSlice, A: 0},
+			{Op: CheckSliceIndex, A: 0},
+			{Op: LoadSliceElement, A: 3},
+			{Op: EpochEnd, Imm: 1},
+		}, End: Term{Op: Ret, Value: 4}}}}
+	}
+	if err := fixture().Verify(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		modify func(*Flow)
+	}{
+		{"use-after-end", func(f *Flow) {
+			f.Blocks[0].Values[3], f.Blocks[0].Values[4] = Inst{Op: EpochEnd, Imm: 1}, Inst{Op: LenSlice}
+			f.Blocks[0].End.Value = 5
+		}},
+		{"stale-index-after-end", func(f *Flow) {
+			f.Blocks[0].Values[3], f.Blocks[0].Values[4] = f.Blocks[0].Values[4], f.Blocks[0].Values[3]
+			f.Blocks[0].End.Value = 5
+		}},
+		{"wrong-owner", func(f *Flow) { f.SliceOwners[0] = 2 }},
+		{"allocate-before-owner", func(f *Flow) {
+			f.Blocks[0].Values[0], f.Blocks[0].Values[1] = f.Blocks[0].Values[1], f.Blocks[0].Values[0]
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := fixture()
+			tc.modify(&f)
+			if err := f.Verify(); err == nil {
+				t.Fatal("accepted invalid epoch slice")
+			}
+		})
+	}
+}
