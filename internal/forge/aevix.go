@@ -852,11 +852,12 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if s.VarType == "int" {
 				s.VarType = "i32"
 			} else if s.VarType == "" {
-				// Inherit only a known variable's signed width. Literal,
-				// expression, aggregate and reference inference is not
-				// generalized by this path.
+				// Inherit the signed width of a known variable or this
+				// checked runtime builtin. Other forms keep their own rules.
 				var src aevNode
-				if json.Unmarshal(s.Value, &src) == nil && src.Type == "Variable" && l.isI32Expr(c, &src, 0) {
+				if json.Unmarshal(s.Value, &src) == nil &&
+					(src.Type == "Variable" || src.Type == "Call" && src.Callee == "file_open_checked") &&
+					l.isI32Expr(c, &src, 0) {
 					s.VarType = "i32"
 				}
 			}

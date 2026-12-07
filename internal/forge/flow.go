@@ -90,6 +90,7 @@ const (
 	SubstrText        // A: destination, B: source, Imm: packed start and count value IDs
 	FileReplace       // A: live path string slot; B: live payload string slot
 	StdoutPut         // A: live payload string slot, without newline
+	FileOpenChecked   // A: live path slot; positive handle or negated status
 )
 
 func fpWidthOp(op Op) (Op, bool) {
@@ -450,7 +451,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("block %d value %d: atomic output requires path and payload strings", i, here)
 				}
 				kinds[here] = condition
-			case FileOpen, StderrLine, StdoutPut:
+			case FileOpen, FileOpenChecked, StderrLine, StdoutPut:
 				if !allowPrint || !textCell(v.A) || v.B != 0 || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: runtime text call requires one program text slot", i, here)
 				}

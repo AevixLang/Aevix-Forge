@@ -4,6 +4,8 @@ func linuxRuntimeName(op Op) string {
 	switch op {
 	case FileOpen:
 		return "__aevix_file_open"
+	case FileOpenChecked:
+		return "__aevix_file_open_checked"
 	case FileStatus:
 		return "__aevix_file_status"
 	case FileClose:

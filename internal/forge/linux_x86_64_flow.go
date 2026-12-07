@@ -93,7 +93,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, SubstrText, ParseTextI32, FileOpen, FileStatus, FileClose, FileNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace:
+			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, SubstrText, ParseTextI32, FileOpen, FileOpenChecked, FileStatus, FileClose, FileNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -419,9 +419,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case EpochEnd:
 				put("\tmovl %d(%%rsp), %%edi\n\tcall %s@PLT\n", epoch(int(v.Imm)), linuxRuntimeName(v.Op))
 				continue
-			case FileOpen, StderrLine, StdoutPut:
+			case FileOpen, FileOpenChecked, StderrLine, StdoutPut:
 				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tcall %s@PLT\n", cell(v.A), textLen(v.A), linuxRuntimeName(v.Op))
-				if v.Op == FileOpen {
+				if v.Op == FileOpen || v.Op == FileOpenChecked {
 					put("\tmovslq %%eax, %%rax\n")
 				} else {
 					put("\ttestl %%eax, %%eax\n\tsetne %%al\n\tmovzbq %%al, %%rax\n")

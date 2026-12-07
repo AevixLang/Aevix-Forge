@@ -6,7 +6,7 @@ import (
 )
 
 func isFileI32(n *aevNode) bool {
-	return len(n.Args) == 1 && len(n.RefArgs) == 0 && (n.Callee == "file_open" || n.Callee == "file_status")
+	return len(n.Args) == 1 && len(n.RefArgs) == 0 && (n.Callee == "file_open" || n.Callee == "file_open_checked" || n.Callee == "file_status")
 }
 
 func isRuntimeBool(n *aevNode) bool {
@@ -44,12 +44,16 @@ func (l *aevLower) fileI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if !l.allowPrint {
 		return 0, fmt.Errorf("file I/O requires an Aevix program")
 	}
-	if n.Callee == "file_open" {
+	if n.Callee == "file_open" || n.Callee == "file_open_checked" {
 		path, err := l.textOperand(c, &n.Args[0])
 		if err != nil {
 			return 0, err
 		}
-		return l.append(c, Inst{Op: FileOpen, A: path})
+		op := FileOpen
+		if n.Callee == "file_open_checked" {
+			op = FileOpenChecked
+		}
+		return l.append(c, Inst{Op: op, A: path})
 	}
 	handle, err := l.i32Operand(c, &n.Args[0], depth)
 	if err != nil {

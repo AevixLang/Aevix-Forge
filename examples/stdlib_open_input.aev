@@ -1,0 +1,10 @@
+import "std:io" as io;
+let result = io.open_input(arg(0));
+let code: int = result.code;
+let ok: int = 0;
+print code;
+if (code == ok) {
+    let source: int = result.handle;
+    print file_next(source, 128);
+    if (!file_close(source)) { exit(6); }
+}

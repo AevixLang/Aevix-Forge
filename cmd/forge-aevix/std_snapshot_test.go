@@ -70,3 +70,42 @@ func TestStandardModuleNamesAreBounded(t *testing.T) {
 		t.Fatal("rejected standard module name")
 	}
 }
+
+func TestStandardCheckedOpenInput(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	tools := filepath.Join(root, "backend", "build")
+	fe, sema := filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema")
+	source := "../../examples/stdlib_open_input.aev"
+	stdlib := filepath.Join(root, "stdlib")
+	var asm bytes.Buffer
+	if err := runTargetWithSources(fe, sema, "", source, "linux-x86_64", stdlib, &asm, forge.DarwinOptions{}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(asm.Bytes(), []byte("call __aevix_file_open_checked@PLT")) {
+		t.Fatal("missing checked runtime call")
+	}
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		return
+	}
+	work := t.TempDir()
+	exe := filepath.Join(work, "open-input")
+	if err := buildExecutableWithSources(fe, sema, source, exe, "darwin-arm64", stdlib, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "hello world.tsv"), []byte("snow\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ path, out string }{{"hello world.tsv", "0\nsnow\n"}, {"missing.tsv", "4\n"}, {"", "2\n"}} {
+		cmd := exec.Command(exe, test.path)
+		cmd.Dir = work
+		var diagnostics bytes.Buffer
+		cmd.Stderr = &diagnostics
+		actual, err := cmd.Output()
+		if err != nil || string(actual) != test.out || diagnostics.Len() != 0 {
+			t.Fatalf("%q: output %q, stderr %q, error %v", test.path, actual, diagnostics.Bytes(), err)
+		}
+	}
+}
