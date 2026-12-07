@@ -70,3 +70,13 @@ buffers. Each iteration writes one lane and reads it and its still-zero
 neighbor. The checksum is the arithmetic sum 1 through 250,000.
 Aevix uses arena rollback and C uses automatic stack storage; optimizers
 may remove some or all of these operations if they can prove the result.
+
+### Borrowed scratch slices across calls
+
+Use `--workload borrowed_epoch` for 600,000 fresh eight-element buffers
+passed through one helper to another. The callee writes through the borrowed
+slice and reads the value and a still-zero neighbor. The expected checksum is
+the arithmetic sum 1 through 600,000. C uses an automatic zeroed buffer and
+two noinline helpers with bounds checks; LLVM may inline the Aevix helper,
+and Forge uses an ordinary private call with pointer and length. Results
+test this call pattern only, not the general performance of the compilers.

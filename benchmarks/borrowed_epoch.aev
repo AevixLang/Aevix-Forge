@@ -1,0 +1,22 @@
+func write_read(buf: i32[], idx: i32, value: i32): i64 {
+    buf[idx] = value;
+    let neighbor: i32 = 1;
+    return to_i64(buf[idx]) + to_i64(buf[neighbor]);
+}
+func forward(buf: i32[], idx: i32, value: i32): i64 {
+    return write_read(buf, idx, value);
+}
+let n: i32 = 600000;
+let i: i32 = 0;
+let one: i32 = 1;
+let zero: i32 = 0;
+let sum: i64 = 0;
+while (i < n) {
+    i += one;
+    epoch {
+        let scratch = new i32[8];
+        let res: i64 = forward(scratch, zero, i);
+        sum += res;
+    }
+}
+print sum;
