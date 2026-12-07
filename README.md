@@ -100,6 +100,32 @@ python3 benchmarks/check_linux_aggregates.py --forge "$W/forge-aevix" --referenc
 на Apple Silicon с Linux x86-64 под эмуляцией подтверждают корректность,
 но не скорость на физическом x86-64.
 
+## Импорты стандартной библиотеки и локальных пакетов
+
+Экспериментальный драйвер может собрать реальный `std:math` из Aevix
+и брать локальные зависимости из `aevix.lock`, не скачивая их.
+Укажи абсолютный путь к `stdlib` той же сборки, откуда взяты фронтенд
+и семантический анализатор. Для пакетов укажи `-workspace`: локальные
+пути из lock-файла должны оставаться внутри этой папки. Без этих
+флагов по-прежнему разрешаются только импорты рядом с исходником.
+
+```sh
+"$W/forge-aevix" -program -target linux-x86_64 \
+  -frontend "$R/libexec/aevix/aevix-frontend" \
+  -sema "$R/libexec/aevix/aevix-sema" \
+  -stdlib "$R/libexec/aevix/stdlib" \
+  -o "$W/stdlib-math" examples/stdlib_math.aev
+"$W/stdlib-math" 54 24
+# 6
+```
+
+Проверенный пример локального пакета:
+`-workspace "$PWD/examples/locked_workspace"` с входом
+`examples/locked_workspace/app/main.aev`. Он вызывает две функции в
+соседнем пакете и печатает 42. Примеры Join, Report, Catalog и другие
+ещё не поддерживаются целиком: импорты не заменяют поддержку всех
+типов, форм структур и соглашений вызова.
+
 ## Самостоятельный IR Forge v0
 
 `go run ./cmd/forge examples/scale.fir` остаётся отдельной демонстрацией
