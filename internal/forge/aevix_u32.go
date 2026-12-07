@@ -68,12 +68,13 @@ func (l *aevLower) exprU32(c *aevCursor, n *aevNode, depth int) (int, error) {
 			if width := l.floatExprWidth(c, &n.Args[0], depth+1); width != 0 {
 				return l.floatToInt(c, &n.Args[0], depth+1, width, true)
 			}
+			v, source, err := l.integerCastInput(c, &n.Args[0], depth+1)
+			if err != nil || source == "u32" {
+				return v, err
+			}
+			return l.append(c, Inst{Op: CheckU32, A: v})
 		}
-		v, err := l.expr(c, &n.Args[0], depth+1)
-		if err != nil {
-			return 0, err
-		}
-		return l.append(c, Inst{Op: CheckU32, A: v})
+		return 0, fmt.Errorf("unsupported unsigned u32 call %q", n.Callee)
 	}
 	a, err := l.exprU32(c, n.Left, depth+1)
 	if err != nil {

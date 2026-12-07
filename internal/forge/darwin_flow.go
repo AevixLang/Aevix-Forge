@@ -148,7 +148,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0 || b.End.Op == Exit
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == FileNext || v.Op == FileOpen || v.Op == FileStatus || v.Op == FileClose || v.Op == StderrLine || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == FileNext || v.Op == FileOpen || v.Op == FileStatus || v.Op == FileClose || v.Op == StderrLine || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -862,6 +862,13 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				emitDarwinWord(out, dest, uint64(v.Imm))
 			} else {
 				switch v.Op {
+				case CheckNonnegative:
+					src := operand(9, v.A)
+					label := fmt.Sprintf("Lforge_nonnegative_%d_%d_%d", index, i, j)
+					put("\ttbz x%d, #63, %s\n\tbl ___aevix_invalid_numeric_conversion\n\tbrk #0\n%s:\n", src, label, label)
+					if dest != src {
+						put("\tmov x%d, x%d\n", dest, src)
+					}
 				case CheckI32, CheckU32:
 					src := operand(9, v.A)
 					label := fmt.Sprintf("Lforge_i32_%d_%d_%d", index, i, j)

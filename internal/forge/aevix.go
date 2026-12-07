@@ -1578,14 +1578,10 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 			}
 			return l.append(c, Inst{Op: LenText, A: slot})
 		}
-		// The narrow expression recognizer proves width before emitting any
-		// instructions; unknown shapes still fail rather than silently using i64.
-		if l.isI32Expr(c, lenCall, depth+1) {
-			return l.exprI32(c, lenCall, depth+1)
-		}
-		if l.isU32Expr(c, lenCall, depth+1) {
-			return l.exprU32(c, lenCall, depth+1)
-		}
+		// The legacy integer cast widens narrow types and preserves the
+		// machine bits on u64 to i64, unlike checked numeric casts.
+		v, _, err := l.integerCastInput(c, lenCall, depth+1)
+		return v, err
 	}
 	if n.Type == "Call" {
 		if l.floatCallWidth(n) != 0 {

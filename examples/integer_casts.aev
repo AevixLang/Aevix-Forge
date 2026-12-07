@@ -1,0 +1,15 @@
+let s: i32 = -2147483648;
+let p: i32 = 2147483647;
+let u: u32 = 4294967295;
+let hi: u64 = 18446744073709551615;
+let below: i64 = -9223372036854775807;
+let w: i64 = -below;
+let c: u64 = to_u64(w);
+let d: u64 = to_u64(u);
+let e: u64 = to_u64(p);
+let same: u64 = to_u64(hi);
+let n: u32 = to_u32(d);
+let m: i32 = to_i32(e);
+print to_i64(s), to_i64(c), n, m;
+print d, c, same, to_i64(same), to_i64(w);
+print to_i64(42), to_u64(17);

@@ -162,12 +162,20 @@ func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 			if width := l.floatExprWidth(c, &n.Args[0], depth+1); width != 0 {
 				return l.floatToInt(c, &n.Args[0], depth+1, width, false)
 			}
+			v, source, err := l.integerCastInput(c, &n.Args[0], depth+1)
+			if err != nil || source == "i32" {
+				return v, err
+			}
+			if source == "u64" {
+				// Reject high unsigned words before interpreting any sign.
+				v, err = l.append(c, Inst{Op: CheckU32, A: v})
+				if err != nil {
+					return 0, err
+				}
+			}
+			return l.append(c, Inst{Op: CheckI32, A: v})
 		}
-		value, err = l.expr(c, &n.Args[0], depth+1)
-		if err != nil {
-			return 0, err
-		}
-		return l.append(c, Inst{Op: CheckI32, A: value})
+		return 0, fmt.Errorf("unsupported signed i32 call %q", n.Callee)
 	} else {
 		left, e := l.exprI32(c, n.Left, depth+1)
 		if e != nil {

@@ -20,7 +20,7 @@ func (l *aevLower) isU64Expr(c *aevCursor, n *aevNode, depth int) bool {
 	}
 	switch n.Type {
 	case "Call":
-		return l.isU64Call(n)
+		return l.isU64Call(n) || isCastU64(n)
 	case "Variable":
 		var name string
 		if json.Unmarshal(n.Value, &name) != nil {
@@ -33,6 +33,10 @@ func (l *aevLower) isU64Expr(c *aevCursor, n *aevNode, depth int) bool {
 	default:
 		return false
 	}
+}
+
+func isCastU64(n *aevNode) bool {
+	return n.Type == "Call" && n.Callee == "to_u64" && len(n.Args) == 1 && len(n.RefArgs) == 0
 }
 
 func u64Arithmetic(op string) (Op, bool) {
@@ -53,6 +57,13 @@ func u64Arithmetic(op string) (Op, bool) {
 func (l *aevLower) exprU64(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if n == nil || depth > 32 {
 		return 0, fmt.Errorf("unsigned u64 expression exceeds bridge limits")
+	}
+	if isCastU64(n) {
+		v, source, err := l.integerCastInput(c, &n.Args[0], depth+1)
+		if err != nil || source == "u32" || source == "u64" {
+			return v, err
+		}
+		return l.append(c, Inst{Op: CheckNonnegative, A: v})
 	}
 	if n.Type == "Call" && l.isU64Call(n) {
 		return l.lowerCall(c, n, depth, true)

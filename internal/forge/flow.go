@@ -84,6 +84,7 @@ const (
 	UnsignedToF64
 	FloatToI32 // truncate toward zero, then range-check; Imm is source width
 	FloatToU32
+	CheckNonnegative // signed word must be in [0, MaxInt64]
 )
 
 func fpWidthOp(op Op) (Op, bool) {
@@ -521,9 +522,9 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					kinds[here] = floating64
 				}
 				callCount++
-			case SignI32, CheckI32, ZeroU32, CheckU32:
+			case SignI32, CheckI32, ZeroU32, CheckU32, CheckNonnegative:
 				if !isWord(v.A, here) || v.B != 0 || v.Imm != 0 {
-					return fmt.Errorf("block %d value %d: 32-bit conversion requires one prior word", i, here)
+					return fmt.Errorf("block %d value %d: integer conversion requires one prior word", i, here)
 				}
 			case Add, Sub, Mul, Eq, Ult, Slt, SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32, Slt32:
 				if !isWord(v.A, here) || !isWord(v.B, here) {
