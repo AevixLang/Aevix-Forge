@@ -95,3 +95,23 @@ func TestLinuxLocalWordCells(t *testing.T) {
 	}
 	checkStandalone(t, "linux_mutable_flag.aev", "15\n")
 }
+
+func TestLinuxLocalNarrowArithmetic(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	source := "../../examples/linux_narrow_arithmetic.aev"
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", source, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"movslq", "cmpl"} {
+		if !strings.Contains(out.String(), s) {
+			t.Fatalf("missing narrow operation %s", s)
+		}
+	}
+	checkStandalone(t, "linux_narrow_arithmetic.aev", "-2147483648 4294967295 0 1\n")
+}

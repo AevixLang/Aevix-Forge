@@ -1,0 +1,12 @@
+let s: i32 = 2147483647;
+let one: i32 = 1;
+let wrapped: i32 = s + one;
+let u: u32 = 4294967295;
+let step: u32 = 1;
+let overflow: u32 = u + step;
+let marker: i64 = 0;
+let yes: i64 = 1;
+if (wrapped < one) {
+    marker = yes;
+}
+print wrapped, to_i64(u), overflow, marker;

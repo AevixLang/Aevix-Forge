@@ -53,7 +53,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 	for _, b := range f.Blocks {
 		for _, v := range b.Values {
 			switch v.Op {
-			case Const, Add, Sub, Mul, Eq, Ult, Slt, Call, LoadCell, StoreCell:
+			case Const, Add, Sub, Mul, Eq, Ult, Slt, Slt32, SignI32, ZeroU32, Call, LoadCell, StoreCell:
 			case PrintWord, PrintSpace, PrintLine:
 				if !program {
 					return fmt.Errorf("Linux numeric output is only supported inside programs")
@@ -159,6 +159,12 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 					cond = "setl"
 				}
 				put("\tmovq %d(%%rsp), %%rax\n\tcmpq %d(%%rsp), %%rax\n\t%s %%al\n\tmovzbq %%al, %%rax\n", slot(v.A), slot(v.B), cond)
+			case Slt32:
+				put("\tmovl %d(%%rsp), %%eax\n\tcmpl %d(%%rsp), %%eax\n\tsetl %%al\n\tmovzbq %%al, %%rax\n", slot(v.A), slot(v.B))
+			case SignI32:
+				put("\tmovslq %d(%%rsp), %%rax\n", slot(v.A))
+			case ZeroU32:
+				put("\tmovl %d(%%rsp), %%eax\n", slot(v.A))
 			case LoadCell:
 				put("\tmovq %d(%%rsp), %%rax\n", cell(b.Memory[j].Index))
 			case StoreCell:
