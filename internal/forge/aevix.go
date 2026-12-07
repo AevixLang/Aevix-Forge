@@ -1144,6 +1144,11 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 			}
 			return l.append(c, Inst{Op: LenText, A: slot})
 		}
+		// The narrow expression recognizer proves width before emitting any
+		// instructions; unknown shapes still fail rather than silently using i64.
+		if aevIsI32Expr(lenCall, depth+1) {
+			return l.exprI32(c, lenCall, depth+1)
+		}
 	}
 	if n.Type == "Call" {
 		return l.lowerCall(c, n, depth, true)

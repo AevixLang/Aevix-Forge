@@ -58,6 +58,15 @@ Aevix `runtime.o` for arithmetic traps. Forge checks zero divisors and
 and exit codes. The differential test compares successful output and exact
 stderr/exit status on both invalid cases. The default Aevix backend is unchanged.
 
+Explicit expressions such as
+`to_i64(to_i32(a) + to_i32(b))` use the signed 32-bit lane in Forge.
+Each conversion from a supported i64 expression checks its signed range
+and traps on overflow, with the same diagnostic as Aevix. The resulting
+i32 add/subtract/multiply wraps at 32 bits and widening sign-extends;
+Forge must not perform these as unbounded i64 arithmetic. This is not
+general i32 support: i32 locals, parameters, comparisons and division
+are not yet accepted. Link the matching Aevix runtime for conversion traps.
+
 ## Standalone scalar program
 
 Run `forge-aevix -frontend /…/aevix-frontend -sema /…/aevix-sema -program examples/standalone_report.aev > report.s`,

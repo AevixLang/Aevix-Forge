@@ -1,0 +1,10 @@
+let zero: i64 = 0;
+let one: i64 = 1;
+let two: i64 = 2;
+let max: i64 = 2147483647;
+let above: i64 = max + one;
+let minimum: i64 = zero - above;
+
+print to_i64(to_i32(max)), to_i64(to_i32(minimum)), to_i64(to_i32(zero));
+print to_i64(to_i32(max) + to_i32(one)), to_i64(to_i32(minimum) - to_i32(one));
+print to_i64((to_i32(max) * to_i32(two)) + to_i32(one));

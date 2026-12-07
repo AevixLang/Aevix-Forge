@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("fixed-width-i32", func(t *testing.T) {
+		checkStandalone(t, "fixed_width_i32.aev", "2147483647 -2147483648 0\n-2147483648 2147483647\n-1\n")
+	})
 	t.Run("i64", func(t *testing.T) { checkStandalone(t, "standalone_report.aev", "20 210 -210\n0\n") })
 	t.Run("text-and-bool", func(t *testing.T) {
 		checkStandalone(t, "standalone_labels.aev", "report 100%: 20 ready true\nquote \"ok\"\tutf8: \u041f\u0440\u0438\u0432\u0435\u0442 \u4e8c false \nescape\nline false report 100%:\n")
