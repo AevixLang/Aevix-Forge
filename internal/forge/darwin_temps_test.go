@@ -5,6 +5,30 @@ import (
 	"testing"
 )
 
+func TestDarwinArrayBlockTemps(t *testing.T) {
+	b := Block{Params: 1, Values: []Inst{
+		{Op: CheckIndex, A: 0}, {Op: Const, Imm: 18},
+		{Op: StoreElement, A: 1, B: 2}, {Op: LoadElement, A: 1},
+	}, End: Term{Op: Ret, Value: 4}}
+	regs := darwinBlockTemps(b, false)
+	if regs[1] == 0 || regs[2] == 0 || regs[4] == 0 {
+		t.Fatalf("array temporaries remained on stack: %v", regs[:5])
+	}
+	var out strings.Builder
+	if err := EmitDarwinARM64Flow(&out, Flow{Arrays: []int{2}, Blocks: []Block{b}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"mov x13, x9", "mov x9, x13", "bl _exit", "str x11, [x10, x9, lsl #3]"} {
+		if !strings.Contains(out.String(), part) {
+			t.Fatalf("missing %q:\n%s", part, out.String())
+		}
+	}
+	b.Values = append(b.Values, Inst{Op: Call})
+	if got := darwinBlockTemps(b, false); got != ([256]int{}) {
+		t.Fatalf("allocated across returning call: %v", got[:6])
+	}
+}
+
 func TestDarwinBlockTempsPressureAndABI(t *testing.T) {
 	b := Block{Params: 1, Values: []Inst{
 		{Op: Const, Imm: 11}, {Op: Const, Imm: 12}, {Op: Const, Imm: 13}, {Op: Const, Imm: 14},

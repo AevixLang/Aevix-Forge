@@ -3,7 +3,7 @@ package forge
 // darwinBlockTemps gives a few block-local SSA results caller-saved homes.
 // ABI parameters and edge destinations remain stack slots. A whitelist
 // prevents values from straddling a call; checked div/rem only call on the
-// nonreturning trap path. x13-x15 are disjoint from instruction and edge
+// nonreturning trap path, as does checked indexing. x13-x15 are disjoint from instruction and edge
 // scratch registers. Until there is a cross-block allocator, overflow falls
 // back to the existing stack slot for the full lifetime.
 func darwinBlockTemps(b Block, void bool) (regs [256]int) {
@@ -12,9 +12,9 @@ func darwinBlockTemps(b Block, void bool) (regs [256]int) {
 		at := j + 1
 		switch v.Op {
 		case Const, LoadCell:
-		case StoreCell, SignI32, CheckI32, ZeroU32, CheckU32:
+		case StoreCell, SignI32, CheckI32, ZeroU32, CheckU32, CheckIndex, LoadElement:
 			last[v.A] = at
-		case Add, Sub, Mul, Eq, Ult, Slt, SDiv, SRem, SDiv32, SRem32, UDiv32, URem32, Slt32:
+		case StoreElement, Add, Sub, Mul, Eq, Ult, Slt, SDiv, SRem, SDiv32, SRem32, UDiv32, URem32, Slt32:
 			last[v.A], last[v.B] = at, at
 		default:
 			return regs
