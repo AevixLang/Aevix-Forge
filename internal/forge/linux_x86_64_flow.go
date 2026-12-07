@@ -73,7 +73,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 
 	if f.Void || f.RefMask|f.I32Args|f.U32Args|f.U64Args|f.F32Args|f.F64Args != 0 ||
 		f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0 ||
-		f.F32Cells|f.F64Cells != 0 || f.Slices != 0 || len(f.Arrays) != 0 || f.Epochs != 0 || !textOK ||
+		f.F32Cells|f.F64Cells != 0 || f.Slices != 0 || len(f.Arrays) != 0 || (!program && f.Epochs != 0) || !textOK ||
 		(!program && len(f.TextParams) != 0) || len(f.SliceParams) != 0 {
 		return fmt.Errorf("Linux x86-64 flow currently only supports scalar words and local word cells")
 	}
@@ -85,7 +85,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, ParseTextI32, FileOpen, FileStatus, FileClose, FileNext, StderrLine:
+			case PrintWord, PrintSpace, PrintLine, ArgCount, SetText, CopyText, LenText, ByteAt, PrintText, PrintTextCell, ParseTextI32, FileOpen, FileStatus, FileClose, FileNext, StderrLine, EpochBegin, EpochEnd:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -126,7 +126,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 	if f.TextCells != 0 {
 		textSlots = f.Cells
 	}
-	frame := (8*(argSlots+slots+scratch+f.Cells+textSlots) + 15) &^ 15
+	frame := (8*(argSlots+slots+scratch+f.Cells+textSlots+f.Epochs) + 15) &^ 15
 	if hasCall {
 		// SysV enters with rsp == 8 (mod 16); align before making a call.
 		frame += 8
@@ -134,6 +134,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 	slot := func(i int) int { return 8 * (argSlots + i) }
 	cell := func(i int) int { return slot(slots + scratch + i) }
 	textLen := func(i int) int { return cell(f.Cells + i) }
+	epoch := func(site int) int { return cell(f.Cells + textSlots + site - 1) }
 	scope := ""
 	if module {
 		scope = fmt.Sprintf("%d_", index)
@@ -251,6 +252,17 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case ByteAt:
 				label := fmt.Sprintf(".Lforge_linux_byte_%d_%d_%d", index, i, j)
 				put("\tmovl %d(%%rsp), %%eax\n\tcmpl %d(%%rsp), %%eax\n\tjae %s_bad\n\tmovq %d(%%rsp), %%rdx\n\tmovzbl (%%rdx,%%rax), %%eax\n\tjmp %s_done\n%s_bad:\n\tmovq $-1, %%rax\n%s_done:\n", slot(v.B), textLen(v.A), label, cell(v.A), label, label, label)
+			case EpochBegin:
+				put("\tcall %s@PLT\n\tmovl %%eax, %d(%%rsp)\n", linuxRuntimeName(v.Op), epoch(int(v.Imm)))
+				for x := 0; x < f.Cells; x++ {
+					if f.TextOwners[x] == int(v.Imm) {
+						put("\tleaq .Lforge_linux_text_empty(%%rip), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq $0, %d(%%rsp)\n", cell(x), textLen(x))
+					}
+				}
+				continue
+			case EpochEnd:
+				put("\tmovl %d(%%rsp), %%edi\n\tcall %s@PLT\n", epoch(int(v.Imm)), linuxRuntimeName(v.Op))
+				continue
 			case FileOpen, StderrLine:
 				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tcall %s@PLT\n", cell(v.A), textLen(v.A), linuxRuntimeName(v.Op))
 				if v.Op == FileOpen {

@@ -12,6 +12,10 @@ func linuxRuntimeName(op Op) string {
 		return "__aevix_file_next"
 	case StderrLine:
 		return "__aevix_stderr_line"
+	case EpochBegin:
+		return "__aevix_epoch_begin"
+	case EpochEnd:
+		return "__aevix_epoch_end"
 	case ParseTextI32:
 		return "__aevix_parse_int"
 	default:

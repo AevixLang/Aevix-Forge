@@ -230,3 +230,25 @@ func TestLinuxFileLineBridge(t *testing.T) {
 		t.Fatal("expected runtime-backed file reading")
 	}
 }
+
+func TestLinuxModularTSVEpochBridge(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	var plan linuxLinkPlan
+	if err := runTargetWithLinkPlan(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/tsv_modules/main.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil, &plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"__aevix_epoch_begin@PLT", "__aevix_epoch_end@PLT", "__aevix_file_next@PLT", "call .Lforge_linux_func_0"} {
+		if !strings.Contains(out.String(), op) {
+			t.Fatalf("missing %s", op)
+		}
+	}
+	if !plan.requireRuntime {
+		t.Fatal("streaming epoch requires runtime")
+	}
+}
