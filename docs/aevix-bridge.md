@@ -63,9 +63,12 @@ Explicit expressions such as
 Each conversion from a supported i64 expression checks its signed range
 and traps on overflow, with the same diagnostic as Aevix. The resulting
 i32 add/subtract/multiply wraps at 32 bits and widening sign-extends;
-Forge must not perform these as unbounded i64 arithmetic. This is not
-general i32 support: i32 locals, parameters, comparisons and division
-are not yet accepted. Link the matching Aevix runtime for conversion traps.
+Forge must not perform these as unbounded i64 arithmetic. Typed `i32` locals also support scoped storage, direct small nonnegative
+literals, assignments, `+=`, `-=`, `*=`, signed same-type comparisons,
+loop conditions and printing. Use `to_i64(local)` to widen. This is not
+general i32 support: mixed-width arithmetic, division/remainder and the
+i32 parameter/return/ref ABI are not yet accepted. Link the matching Aevix
+runtime for conversion traps.
 
 ## Standalone scalar program
 

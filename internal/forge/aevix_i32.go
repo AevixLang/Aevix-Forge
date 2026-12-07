@@ -1,19 +1,29 @@
 package forge
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // The checked AST does not annotate every node with its resolved type.
-// Do not guess widths for variables or calls. Only an explicitly signed
-// i32 leaf, or arithmetic built entirely from such leaves, enters this path.
-func aevIsI32Expr(n *aevNode, depth int) bool {
+// Do not guess widths: only a typed i32 local, an explicit conversion,
+// or arithmetic built entirely from such leaves enters this path.
+func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 	if n == nil || depth > 32 {
 		return false
 	}
 	switch n.Type {
+	case "Variable":
+		var name string
+		if json.Unmarshal(n.Value, &name) != nil {
+			return false
+		}
+		ref, ok := c.cells[name]
+		return ok && l.isI32(ref)
 	case "Call":
 		return n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0
 	case "Add", "Sub", "Mul":
-		return aevIsI32Expr(n.Left, depth+1) && aevIsI32Expr(n.Right, depth+1)
+		return l.isI32Expr(c, n.Left, depth+1) && l.isI32Expr(c, n.Right, depth+1)
 	}
 	return false
 }
@@ -24,6 +34,17 @@ func aevIsI32Expr(n *aevNode, depth int) bool {
 func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if n == nil || depth > 32 {
 		return 0, fmt.Errorf("signed i32 expression exceeds bridge limits")
+	}
+	if n.Type == "Variable" {
+		var name string
+		if json.Unmarshal(n.Value, &name) != nil {
+			return 0, fmt.Errorf("invalid signed i32 variable")
+		}
+		ref, ok := c.cells[name]
+		if !ok || !l.isI32(ref) {
+			return 0, fmt.Errorf("expected a signed i32 cell")
+		}
+		return l.memory(c, LoadCell, ref, 0)
 	}
 	var value int
 	var err error
@@ -54,4 +75,59 @@ func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 		return 0, err
 	}
 	return l.append(c, Inst{Op: SignI32, A: value})
+}
+
+func (l *aevLower) isI32(ref CellRef) bool {
+	return !ref.Incoming && l.i32Cells&(uint64(1)<<ref.Index) != 0
+}
+
+func (l *aevLower) assignedI32(c *aevCursor, data json.RawMessage) (int, error) {
+	var n aevNode
+	if err := json.Unmarshal(data, &n); err != nil {
+		return 0, fmt.Errorf("expected an i32 expression")
+	}
+	if n.Type == "Number" {
+		return l.assignedValue(c, data)
+	}
+	if !l.isI32Expr(c, &n, 0) {
+		return 0, fmt.Errorf("unsupported signed i32 expression")
+	}
+	return l.exprI32(c, &n, 0)
+}
+
+func (l *aevLower) storeI32(c *aevCursor, ref CellRef, op string, data json.RawMessage) error {
+	var old int
+	var err error
+	if op != "=" {
+		old, err = l.memory(c, LoadCell, ref, 0)
+		if err != nil {
+			return err
+		}
+	}
+	v, err := l.assignedI32(c, data)
+	if err != nil {
+		return err
+	}
+	if op != "=" {
+		arithmetic := Add
+		switch op {
+		case "+=":
+		case "-=":
+			arithmetic = Sub
+		case "*=":
+			arithmetic = Mul
+		default:
+			return fmt.Errorf("unsupported signed i32 assignment %q", op)
+		}
+		v, err = l.append(c, Inst{Op: arithmetic, A: old, B: v})
+		if err != nil {
+			return err
+		}
+		v, err = l.append(c, Inst{Op: SignI32, A: v})
+		if err != nil {
+			return err
+		}
+	}
+	_, err = l.memory(c, StoreCell, ref, v)
+	return err
 }

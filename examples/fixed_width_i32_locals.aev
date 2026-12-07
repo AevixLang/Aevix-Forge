@@ -1,0 +1,18 @@
+let zero: i32 = 0;
+let one: i32 = 1;
+let step: i32 = 2;
+let high: i32 = 2147483647;
+let a: i32 = high;
+a += one;
+print a, a < zero;
+a -= one;
+print a;
+a *= step;
+print a;
+let n: i32 = 4;
+while (n > zero) {
+    let extra: i32 = n + one;
+    a += extra;
+    n -= one;
+}
+print to_i64(a), n;

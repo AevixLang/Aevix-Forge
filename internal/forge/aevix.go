@@ -122,6 +122,7 @@ type cleanupFrame struct {
 }
 
 type aevLower struct {
+	i32Cells   uint64
 	flow       Flow
 	symbols    map[string]int
 	decls      []aevNode
@@ -357,11 +358,15 @@ func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
 		v, err := l.append(c, Inst{Op: EqText, A: a, B: b})
 		return v, n.Op == "!=", err
 	}
-	a, err := l.expr(c, n.Left, 0)
+	integerExpr := l.expr
+	if l.isI32Expr(c, n.Left, 0) && l.isI32Expr(c, n.Right, 0) {
+		integerExpr = l.exprI32
+	}
+	a, err := integerExpr(c, n.Left, 0)
 	if err != nil {
 		return 0, false, err
 	}
-	b, err := l.expr(c, n.Right, 0)
+	b, err := integerExpr(c, n.Right, 0)
 	if err != nil {
 		return 0, false, err
 	}
@@ -562,6 +567,22 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				c.cells[name] = CellRef{Index: slot}
 				continue
 			}
+			if s.VarType == "i32" {
+				if name == "" || shadow || cellShadow || l.flow.Cells >= 64 {
+					return nil, fmt.Errorf("unsupported i32 local declaration")
+				}
+				ref := CellRef{Index: l.flow.Cells}
+				l.flow.Cells++
+				l.i32Cells |= uint64(1) << ref.Index
+				if err := l.storeI32(c, ref, "=", s.Value); err != nil {
+					return nil, err
+				}
+				if c.cells == nil {
+					c.cells = make(map[string]CellRef)
+				}
+				c.cells[name] = ref
+				continue
+			}
 			if s.VarType == "bool" {
 				if name == "" || shadow || cellShadow || l.flow.Cells >= 64 {
 					return nil, fmt.Errorf("unsupported bool local declaration")
@@ -611,6 +632,12 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					return nil, fmt.Errorf("unsupported string assignment operator")
 				}
 				if err := l.assignText(c, ref.Index, s.Value); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			if addressable && l.isI32(ref) {
+				if err := l.storeI32(c, ref, s.Op, s.Value); err != nil {
 					return nil, err
 				}
 				continue
@@ -1081,7 +1108,11 @@ func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
 		return c, err
 	}
 	if !isBool {
-		v, err := l.expr(c, n, 0)
+		integerExpr := l.expr
+		if l.isI32Expr(c, n, 0) {
+			integerExpr = l.exprI32
+		}
+		v, err := integerExpr(c, n, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -1125,7 +1156,7 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 			return 0, fmt.Errorf("invalid variable")
 		}
 		if ref, ok := c.cells[id]; ok {
-			if l.isBool(ref) || l.isText(ref) {
+			if l.isBool(ref) || l.isText(ref) || l.isI32(ref) {
 				return 0, fmt.Errorf("non-integer variable is not an i64 expression")
 			}
 			return l.memory(c, LoadCell, ref, 0)
@@ -1146,7 +1177,7 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 		}
 		// The narrow expression recognizer proves width before emitting any
 		// instructions; unknown shapes still fail rather than silently using i64.
-		if aevIsI32Expr(lenCall, depth+1) {
+		if l.isI32Expr(c, lenCall, depth+1) {
 			return l.exprI32(c, lenCall, depth+1)
 		}
 	}
@@ -1208,7 +1239,7 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 				return 0, fmt.Errorf("ref argument requires an addressable i64 variable")
 			}
 			ref, ok := c.cells[name]
-			if !ok || l.isBool(ref) || l.isText(ref) {
+			if !ok || l.isBool(ref) || l.isText(ref) || l.isI32(ref) {
 				return 0, fmt.Errorf("ref argument is not an addressable i64")
 			}
 			if refs == nil {
