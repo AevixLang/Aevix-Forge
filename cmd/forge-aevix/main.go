@@ -22,7 +22,7 @@ func main() {
 	program := flag.Bool("program", false, "emit a standalone program entry instead of an exported function")
 	disable := flag.String("no-opt", "", "experiment only: comma-separated cell-regs,word-temps")
 	out := flag.String("o", "", "link executable to this path (requires -program)")
-	target := flag.String("target", "darwin-arm64", "target: darwin-arm64 or single scalar linux-x86_64 function")
+	target := flag.String("target", "darwin-arm64", "target: darwin-arm64 or scalar linux-x86_64 function module")
 	profile := flag.Bool("timings", false, "report compiler phase wall times as JSON on stderr")
 	flag.Parse()
 	if flag.NArg() != 1 || !filepath.IsAbs(*fe) || !filepath.IsAbs(*sema) || (*program == (*fn != "")) || (*out != "" && !*program) {
@@ -110,7 +110,7 @@ func runTargetProfile(fe, sema, fn, source, target string, out io.Writer, opts f
 		return fmt.Errorf("unknown target %q", target)
 	}
 	if target == "linux-x86_64" && (fn == "" || opts != (forge.DarwinOptions{})) {
-		return fmt.Errorf("linux-x86_64 requires one scalar function without Darwin optimization switches")
+		return fmt.Errorf("linux-x86_64 requires a scalar entry function without Darwin optimization switches")
 	}
 
 	dir, err := os.MkdirTemp("", "forge-aevix-")
@@ -166,10 +166,7 @@ func runTargetProfile(fe, sema, fn, source, target string, out io.Writer, opts f
 	done = timings.track("emit_assembly")
 	defer done()
 	if target == "linux-x86_64" {
-		if len(flow.Functions) != 1 || flow.Program {
-			return fmt.Errorf("linux-x86_64 currently supports a single scalar function without private calls")
-		}
-		return forge.EmitLinuxX8664Flow(out, flow.Functions[flow.Entry])
+		return forge.EmitLinuxX8664Module(out, flow)
 	}
 	return forge.EmitDarwinARM64ModuleWithOptions(out, flow, opts)
 }

@@ -31,3 +31,19 @@ func TestLinuxScalarSourceBridge(t *testing.T) {
 		t.Fatal("unsupported Linux whole programmer entry must not emit")
 	}
 }
+
+func TestLinuxPrivateSourceCalls(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	tools := filepath.Join(root, "backend", "build")
+	fe, sema := filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema")
+	var out bytes.Buffer
+	if err := runTargetProfile(fe, sema, "route", "../../examples/linux_private_calls.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out.String(), "call .Lforge_linux_func_0"); n != 2 {
+		t.Fatalf("want two private calls; got %d", n)
+	}
+}

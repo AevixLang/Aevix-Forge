@@ -6,22 +6,52 @@ import (
 	"strings"
 )
 
-// EmitLinuxX8664Flow implements scalar verified control flow on System V.
-// Runtime operations and typed aggregate storage remain unsupported.
+// EmitLinuxX8664Flow implements standalone scalar verified control flow.
 func EmitLinuxX8664Flow(w io.Writer, f Flow) error {
 	if err := f.Verify(); err != nil {
 		return err
 	}
-	if f.Cells != 0 || f.Slices != 0 || len(f.Arrays) != 0 || f.Epochs != 0 || len(f.Texts) != 0 {
-		return fmt.Errorf("Linux x86-64 flow currently only supports scalar SSA")
+	return EmitLinuxX8664Module(w, Module{Functions: []Flow{f}})
+}
+
+// EmitLinuxX8664Module emits checked scalar System V functions. It does not
+// yet implement Aevix process entry, runtime calls or typed aggregate storage.
+func EmitLinuxX8664Module(w io.Writer, m Module) error {
+	if err := m.Verify(); err != nil {
+		return err
 	}
-	slots, scratch := 0, 0
+	if m.Program {
+		return fmt.Errorf("Linux x86-64 does not yet support standalone Aevix programs")
+	}
+	for i, f := range m.Functions {
+		if err := checkLinuxScalarFlow(f); err != nil {
+			return fmt.Errorf("function %d: %w", i, err)
+		}
+	}
+	var out strings.Builder
+	out.WriteString(".text\n")
+	for i, f := range m.Functions {
+		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1)
+	}
+	out.WriteString(".section .note.GNU-stack,\"\",@progbits\n")
+	n, err := io.WriteString(w, out.String())
+	if err == nil && n != out.Len() {
+		return io.ErrShortWrite
+	}
+	return err
+}
+
+func checkLinuxScalarFlow(f Flow) error {
+	if f.Void || f.RefMask|f.I32Args|f.U32Args|f.U64Args|f.F32Args|f.F64Args != 0 ||
+		f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0 ||
+		f.Cells != 0 || f.Slices != 0 || len(f.Arrays) != 0 || f.Epochs != 0 || len(f.Texts) != 0 ||
+		len(f.TextParams) != 0 || len(f.SliceParams) != 0 {
+		return fmt.Errorf("Linux x86-64 flow currently only supports scalar SSA words")
+	}
 	for _, b := range f.Blocks {
-		slots = max(slots, b.Params+len(b.Values))
-		scratch = max(scratch, b.Params)
 		for _, v := range b.Values {
 			switch v.Op {
-			case Const, Add, Sub, Mul, Eq, Ult, Slt:
+			case Const, Add, Sub, Mul, Eq, Ult, Slt, Call:
 			default:
 				return fmt.Errorf("unsupported Linux x86-64 flow opcode %d", v.Op)
 			}
@@ -32,30 +62,63 @@ func EmitLinuxX8664Flow(w io.Writer, f Flow) error {
 			return fmt.Errorf("unsupported Linux x86-64 terminator %d", b.End.Op)
 		}
 	}
-	var out strings.Builder
-	put := func(format string, args ...any) { fmt.Fprintf(&out, format, args...) }
-	frame := (8*(slots+scratch) + 15) &^ 15
-	put(".text\n.p2align 4\n.globl aevix_forge_entry\n.type aevix_forge_entry,@function\naevix_forge_entry:\n\tsubq $%d, %%rsp\n", frame)
+	return nil
+}
+
+func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module bool) {
+	slots, scratch := 0, 0
+	hasCall := false
+	for _, b := range f.Blocks {
+		slots = max(slots, b.Params+len(b.Values))
+		scratch = max(scratch, b.Params)
+		hasCall = hasCall || len(b.Calls) != 0
+	}
+	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
+	argSlots := 0
+	if hasCall {
+		argSlots = 2 // most arguments in registers; at most two on the stack
+	}
+	frame := (8*(argSlots+slots+scratch) + 15) &^ 15
+	if hasCall {
+		// SysV enters with rsp == 8 (mod 16); align before making a call.
+		frame += 8
+	}
+	slot := func(i int) int { return 8 * (argSlots + i) }
+	scope := ""
+	if module {
+		scope = fmt.Sprintf("%d_", index)
+	}
+	fn := fmt.Sprintf(".Lforge_linux_func_%d", index)
+	symbol := fn
+	if index == entry {
+		symbol = "aevix_forge_entry"
+		put(".globl %s\n", symbol)
+	}
+	put(".p2align 4\n.type %s,@function\n", symbol)
+	if index == entry {
+		put("%s:\n", symbol)
+	}
+	put("%s:\n\tsubq $%d, %%rsp\n", fn, frame)
 	for i := 0; i < f.Blocks[0].Params; i++ {
 		if i < len(x8664ArgRegs) {
-			put("\tmovq %s, %d(%%rsp)\n", x8664ArgRegs[i], 8*i)
+			put("\tmovq %s, %d(%%rsp)\n", x8664ArgRegs[i], slot(i))
 		} else {
-			put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", frame+8+8*(i-len(x8664ArgRegs)), 8*i)
+			put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", frame+8+8*(i-len(x8664ArgRegs)), slot(i))
 		}
 	}
 	edge := func(e Edge) {
 		// First capture all incoming words. Updating the target slots may
 		// otherwise overwrite an unread source during swaps or back edges.
 		for i, arg := range e.Args {
-			put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", 8*arg, 8*(slots+i))
+			put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", slot(arg), slot(slots+i))
 		}
 		for i := range e.Args {
-			put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", 8*(slots+i), 8*i)
+			put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", slot(slots+i), slot(i))
 		}
-		put("\tjmp .Lforge_linux_block_%d\n", e.To)
+		put("\tjmp .Lforge_linux_block_%s%d\n", scope, e.To)
 	}
 	for i, b := range f.Blocks {
-		put(".Lforge_linux_block_%d:\n", i)
+		put(".Lforge_linux_block_%s%d:\n", scope, i)
 		for j, v := range b.Values {
 			switch v.Op {
 			case Const:
@@ -67,7 +130,7 @@ func EmitLinuxX8664Flow(w io.Writer, f Flow) error {
 				} else if v.Op == Mul {
 					mnemonic = "imulq"
 				}
-				put("\tmovq %d(%%rsp), %%rax\n\t%s %d(%%rsp), %%rax\n", 8*v.A, mnemonic, 8*v.B)
+				put("\tmovq %d(%%rsp), %%rax\n\t%s %d(%%rsp), %%rax\n", slot(v.A), mnemonic, slot(v.B))
 			case Eq, Ult, Slt:
 				cond := "sete"
 				if v.Op == Ult {
@@ -75,26 +138,31 @@ func EmitLinuxX8664Flow(w io.Writer, f Flow) error {
 				} else if v.Op == Slt {
 					cond = "setl"
 				}
-				put("\tmovq %d(%%rsp), %%rax\n\tcmpq %d(%%rsp), %%rax\n\t%s %%al\n\tmovzbq %%al, %%rax\n", 8*v.A, 8*v.B, cond)
+				put("\tmovq %d(%%rsp), %%rax\n\tcmpq %d(%%rsp), %%rax\n\t%s %%al\n\tmovzbq %%al, %%rax\n", slot(v.A), slot(v.B), cond)
+			case Call:
+				call := b.Calls[j]
+				for i, arg := range call.Args {
+					if i < len(x8664ArgRegs) {
+						put("\tmovq %d(%%rsp), %s\n", slot(arg), x8664ArgRegs[i])
+					} else {
+						put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", slot(arg), 8*(i-len(x8664ArgRegs)))
+					}
+				}
+				put("\tcall .Lforge_linux_func_%d\n", call.Callee)
 			}
-			put("\tmovq %%rax, %d(%%rsp)\n", 8*(b.Params+j))
+			put("\tmovq %%rax, %d(%%rsp)\n", slot(b.Params+j))
 		}
 		switch b.End.Op {
 		case Ret:
-			put("\tmovq %d(%%rsp), %%rax\n\taddq $%d, %%rsp\n\tret\n", 8*b.End.Value, frame)
+			put("\tmovq %d(%%rsp), %%rax\n\taddq $%d, %%rsp\n\tret\n", slot(b.End.Value), frame)
 		case Jump:
 			edge(b.End.Yes)
 		case Branch:
-			put("\tcmpq $0, %d(%%rsp)\n\tje .Lforge_linux_else_%d\n", 8*b.End.Value, i)
+			put("\tcmpq $0, %d(%%rsp)\n\tje .Lforge_linux_else_%s%d\n", slot(b.End.Value), scope, i)
 			edge(b.End.Yes)
-			put(".Lforge_linux_else_%d:\n", i)
+			put(".Lforge_linux_else_%s%d:\n", scope, i)
 			edge(b.End.No)
 		}
 	}
-	put(".size aevix_forge_entry, .-aevix_forge_entry\n.section .note.GNU-stack,\"\",@progbits\n")
-	n, err := io.WriteString(w, out.String())
-	if err == nil && n != out.Len() {
-		return io.ErrShortWrite
-	}
-	return err
+	put(".size %s, .-%s\n", symbol, symbol)
 }
