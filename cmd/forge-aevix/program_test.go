@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("fixed-array-compound", func(t *testing.T) {
+		checkStandalone(t, "fixed_array_compound.aev", "8 7\n12 7\n")
+	})
 	t.Run("fixed-array-copy", func(t *testing.T) {
 		checkStandalone(t, "fixed_array_copy.aev", "99 3\n8 99\n8 5\n99 8 5\n")
 	})

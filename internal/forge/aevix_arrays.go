@@ -132,14 +132,32 @@ func (l *aevLower) arrayIndex(c *aevCursor, node *aevNode, depth int) (checked, 
 }
 
 func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw json.RawMessage) error {
-	if op != "=" {
-		return fmt.Errorf("fixed array element assignment supports only =")
+	var arithmetic Op
+	switch op {
+	case "=":
+	case "+=":
+		arithmetic = Add
+	case "-=":
+		arithmetic = Sub
+	case "*=":
+		arithmetic = Mul
+	case "/=":
+		arithmetic = SDiv
+	default:
+		return fmt.Errorf("unsupported fixed array element assignment %q", op)
 	}
 	checked, id, err := l.arrayIndex(c, node, 0)
 	if err != nil {
 		return err
 	}
-	// The bounds error must precede any effects from evaluating the RHS.
+	// The bounds check and compound target read precede RHS effects.
+	var old int
+	if op != "=" {
+		old, err = l.append(c, Inst{Op: LoadElement, A: checked, Imm: int64(id)})
+		if err != nil {
+			return err
+		}
+	}
 	var rhs aevNode
 	if json.Unmarshal(raw, &rhs) != nil {
 		return fmt.Errorf("invalid array element value")
@@ -147,6 +165,12 @@ func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw jso
 	value, err := l.expr(c, &rhs, 0)
 	if err != nil {
 		return err
+	}
+	if op != "=" {
+		value, err = l.append(c, Inst{Op: arithmetic, A: old, B: value})
+		if err != nil {
+			return err
+		}
 	}
 	_, err = l.append(c, Inst{Op: StoreElement, A: checked, B: value, Imm: int64(id)})
 	return err

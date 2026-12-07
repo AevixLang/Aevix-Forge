@@ -15,6 +15,7 @@ func TestFixedArrayBounds(t *testing.T) {
 		{"negative-load", "zero-one", "print a[i];"},
 		{"upper-load", "3", "print a[i];"},
 		{"upper-store-before-effects", "3", "a[i] = side();"},
+		{"upper-compound-before-effects", "3", "a[i] /= side();"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			program := `func side(): i64 { let value: i64 = 10; print value; return value; }

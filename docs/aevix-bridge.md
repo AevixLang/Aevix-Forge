@@ -88,7 +88,8 @@ u32 parameters and results use zero-extended word boundaries. Exported
 u32 signatures and `ref u32` are not supported.
 
 Explicit fixed `i64[N]` local arrays support full literals, signed i32
-or default integer indexes, element reads and plain element assignment.
+or default integer indexes, element reads and assignments `=`, `+=`,
+`-=`, `*=`, and checked `/=`.
 Each function can reserve up to 64 array elements. Index checks run before
 the right-hand side of indexed assignment and preserve Aevix's bounds
 diagnostic and exit status. Whole-array initialization and assignment

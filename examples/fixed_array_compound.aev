@@ -1,0 +1,14 @@
+func delta(): i64 {
+    let v: i64 = 3;
+    return v;
+}
+let a: i64[2] = [5, 7];
+let idx: i32 = 0;
+let two: i64 = 2;
+a[idx] += delta();
+print a[idx], a[1];
+a[idx] -= two;
+a[idx] *= delta();
+a[idx] /= delta();
+a[idx] *= two;
+print a[idx], a[1];
