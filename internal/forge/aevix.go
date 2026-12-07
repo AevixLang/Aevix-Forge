@@ -90,9 +90,6 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 		return Module{}, err
 	}
 	for _, fn := range typedBody {
-		if program && fn.Type == "FuncDecl" && !live[fn.name()] {
-			continue
-		}
 		if fn.Type == "EnumDecl" {
 			if err := addEnum(enums, fn); err != nil {
 				return Module{}, err
@@ -109,6 +106,14 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 				return Module{}, fmt.Errorf("duplicate structure or structure limit exceeded")
 			}
 			structs[name] = layout
+			continue
+		}
+	}
+	for _, fn := range typedBody {
+		if fn.Type == "EnumDecl" || fn.Type == "StructDecl" {
+			continue
+		}
+		if program && fn.Type == "FuncDecl" && !live[fn.name()] {
 			continue
 		}
 		if program && fn.Type != "FuncDecl" {
@@ -129,8 +134,13 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 		decls = append(decls, fn)
 		id := fn.name()
 		_, duplicate := symbols[id]
-		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && fn.ReturnType != "i32" && fn.ReturnType != "u32" && fn.ReturnType != "u64" && aevFloatWidth(fn.ReturnType) == 0 && !fn.isVoid()) || len(fn.Params) > 8 || len(fn.Body) == 0 {
-			return Module{}, fmt.Errorf("unsupported Aevix function shape: expected a body and supported scalar ABI")
+		layout, record := structs[fn.ReturnType]
+		record = program && record && len(layout.order) <= maxPrivateRecordWords
+		if record {
+			cellMode = true
+		}
+		if duplicate || fn.Type != "FuncDecl" || id == "" || (fn.ReturnType != "i64" && fn.ReturnType != "i32" && fn.ReturnType != "u32" && fn.ReturnType != "u64" && aevFloatWidth(fn.ReturnType) == 0 && !fn.isVoid() && !record) || len(fn.Params) > 8 || len(fn.Body) == 0 {
+			return Module{}, fmt.Errorf("unsupported Aevix function shape: %q returns %q with %d parameters", id, fn.ReturnType, len(fn.Params))
 		}
 		symbols[id] = i
 		for _, p := range fn.Params {
@@ -195,6 +205,9 @@ type aevLower struct {
 	structs       map[string]structLayout
 	enums         map[string][]string
 	enumCells     map[int]string
+	recordResult  string
+	recordBase    int
+	recordArgs    int
 	structScratch []CellRef      // private per-function staging slots for replacement literals
 	structCells   map[int]string // lexical base cell ID to nominal structure name
 	i32Cells      uint64
@@ -259,11 +272,28 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		}
 		names = append(names, id)
 	}
+	layout := structs[fn.ReturnType]
+	resultWords := len(layout.order)
+	if resultWords > 0 {
+		if program || !allowPrint || resultWords > maxPrivateRecordWords {
+			return Flow{}, fmt.Errorf("record result requires a supported private program function")
+		}
+		for i := 0; i < resultWords; i++ {
+			names = append(names, fmt.Sprintf("#return%d", i))
+		}
+		lanes += resultWords
+		cellMode = true
+	}
 	if lanes > 8 {
 		return Flow{}, fmt.Errorf("private ABI permits at most eight argument lanes")
 	}
 	l := aevLower{symbols: symbols, decls: decls, structs: structs, enums: enums, cellMode: cellMode, program: program, allowPrint: allowPrint}
-	l.flow.Void = !program && fn.isVoid()
+	l.flow.Void = !program && (fn.isVoid() || resultWords != 0)
+	if resultWords != 0 {
+		l.recordResult = fn.ReturnType
+		l.recordArgs = len(fn.Params)
+		l.flow.RefMask = uint8(((1 << resultWords) - 1) << l.recordArgs)
+	}
 	l.flow.I32Result = fn.ReturnType == "i32"
 	l.flow.U32Result = fn.ReturnType == "u32"
 	l.flow.U64Result = fn.ReturnType == "u64"
@@ -276,7 +306,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		return Flow{}, err
 	}
 	if cellMode {
-		for i, name := range names {
+		for i, name := range names[:len(fn.Params)] {
 			if fn.Params[i].IsRef {
 				l.flow.RefMask |= 1 << i
 				entry.cells[name] = CellRef{Index: i, Incoming: true}
@@ -327,11 +357,21 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		entry.names = nil
 		clear(entry.values)
 	}
+	if resultWords > 0 {
+		if l.flow.Cells+resultWords > 64 {
+			return Flow{}, fmt.Errorf("no slots for record result staging")
+		}
+		l.recordBase = l.flow.Cells
+		l.flow.Cells += resultWords
+	}
 	end, err := l.lexical(entry, fn.Body, nil, 0, 0)
 	if err != nil {
 		return Flow{}, err
 	}
 	if end != nil {
+		if l.recordResult != "" {
+			return Flow{}, fmt.Errorf("private record function has a path without a result")
+		}
 		if l.flow.Void {
 			l.flow.Blocks[end.block].End = Term{Op: Ret, Value: -1}
 			return l.flow, nil
@@ -740,6 +780,13 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 		case "Return":
 			if l.program {
 				return nil, fmt.Errorf("explicit program return is not supported")
+			}
+			if l.recordResult != "" {
+				if err := l.returnRecord(c, s.Value); err != nil {
+					return nil, err
+				}
+				c = nil
+				continue
 			}
 			v := -1
 			if l.flow.Void {
@@ -1752,10 +1799,19 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 }
 
 func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue bool) (int, error) {
+	return l.lowerCallWithRecord(c, n, depth, requireValue, "", 0)
+}
+
+func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requireValue bool, outType string, outBase int) (int, error) {
 
 	callee, ok := l.symbols[n.Callee]
 	if !ok || (requireValue && l.decls[callee].isVoid()) || len(n.Args) != len(l.decls[callee].Params) {
 		return 0, fmt.Errorf("unsupported Aevix call to %q", n.Callee)
+	}
+	recordType := l.decls[callee].ReturnType
+	words := len(l.structs[recordType].order)
+	if (outType == "" && words != 0) || (outType != "" && (words == 0 || outType != recordType)) {
+		return 0, fmt.Errorf("call to %q requires a matching private record destination", n.Callee)
 	}
 	params := l.decls[callee].Params
 	for _, pos := range n.RefArgs {
@@ -1763,7 +1819,7 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 			return 0, fmt.Errorf("invalid explicit ref argument")
 		}
 	}
-	argv := make([]int, len(n.Args))
+	argv := make([]int, len(n.Args)+words)
 	var refs map[int]CellRef
 	var borrowed, texts map[int]int
 	for i := range n.Args {
@@ -1842,6 +1898,16 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 				return 0, err
 			}
 			argv[i] = v
+		}
+	}
+	if words > 0 {
+		if refs == nil {
+			refs = make(map[int]CellRef, words)
+		}
+		for i := 0; i < words; i++ {
+			pos := len(n.Args) + i
+			argv[pos] = -1
+			refs[pos] = CellRef{Index: outBase + i}
 		}
 	}
 	b := &l.flow.Blocks[c.block]

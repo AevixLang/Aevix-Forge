@@ -50,6 +50,15 @@ func (l *aevLower) localStructType(c *aevCursor, n aevNode) (string, bool) {
 		_, typ, ok := l.findStruct(c, &value)
 		return typ, ok
 	}
+	if value.Type == "Call" {
+		if callee, found := l.symbols[value.Callee]; found {
+			name := l.decls[callee].ReturnType
+			if _, ok := l.structs[name]; ok {
+				return name, true
+			}
+		}
+		return "", false
+	}
 	if value.Type != "StructLiteral" {
 		return "", false
 	}
@@ -91,6 +100,9 @@ func (l *aevLower) assignStruct(c *aevCursor, base int, typ string, body json.Ra
 	var rhs aevNode
 	if json.Unmarshal(body, &rhs) != nil {
 		return nil, fmt.Errorf("invalid structure value")
+	}
+	if rhs.Type == "Call" {
+		return l.assignRecordCall(c, base, typ, &rhs, fresh)
 	}
 	var values [16]int
 	if rhs.Type == "Variable" {

@@ -634,3 +634,20 @@ func TestLinuxPersistentReferences(t *testing.T) {
 	}
 	checkStandalone(t, "linux_persistent_refs.aev", "64 12 52\n")
 }
+
+func TestPrivateFlatRecordReturns(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/private_record_returns.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "leaq ") || !strings.Contains(out.String(), "movq %rax, 8(%rsp)") {
+		t.Fatal("expected caller-owned result cells, including a stack argument")
+	}
+	checkStandalone(t, "private_record_returns.aev", "7\ntrue -7 35\n2\ntrue -7 10\n3 0\n")
+}

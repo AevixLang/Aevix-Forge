@@ -1,0 +1,28 @@
+struct Reading { ok: bool, code: int, total: i64 }
+struct Pair { length: int, status: i32 }
+func note(n: i64) {
+    print n;
+}
+func build(a: i64, b: i64, c: i64, d: i64, e: i64): Reading {
+    defer note(a);
+    epoch {
+        let code: int = -7;
+        let result = Reading { true, code, a + b + c + d + e };
+        return result;
+    }
+}
+func forward(n: i64): Reading {
+    return build(n, n, n, n, n);
+}
+func describe(value: string): Pair {
+    let count: int = len(value);
+    return Pair { count, 0 };
+}
+let seven: i64 = 7;
+let two: i64 = 2;
+let result = forward(seven);
+print result.ok, result.code, result.total;
+result = build(two, two, two, two, two);
+print result.ok, result.code, result.total;
+let description: Pair = describe("雪");
+print description.length, description.status;
