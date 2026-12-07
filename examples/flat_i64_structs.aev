@@ -1,0 +1,9 @@
+struct Point { x: i64, y: i64 }
+func xValue(): i64 { let v: i64 = 10; print v; return v; }
+func yValue(): i64 { let v: i64 = 20; print v; return v; }
+let p = Point { y: yValue(), x: xValue() };
+let x: i64 = 3;
+let y: i64 = 5;
+let q: Point = Point { x, y };
+p.y = q.x;
+print p.x, p.y, q.y;

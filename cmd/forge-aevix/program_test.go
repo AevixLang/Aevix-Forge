@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("flat-i64-structs", func(t *testing.T) {
+		checkStandalone(t, "flat_i64_structs.aev", "10\n20\n10 3 5\n")
+	})
 	t.Run("fixed-array-length", func(t *testing.T) {
 		checkStandalone(t, "fixed_array_len.aev", "3 3 2 3\n10\n")
 	})

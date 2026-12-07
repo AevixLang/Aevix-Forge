@@ -22,6 +22,9 @@ type aevNode struct {
 	Left, Right, Condition *aevNode
 	Object, Index          *aevNode
 	Elements               []aevNode
+	Fields                 []aevNode
+	FieldNames             []string `json:"field_names"`
+	Member                 string
 	Init, Step             *aevNode
 	Deferred               *aevNode `json:"call"`
 	Params, Body           []aevNode
@@ -30,7 +33,7 @@ type aevNode struct {
 }
 
 // LowerCheckedAevix decodes the schema-7 output after the native checker
-// has accepted the exact source snapshot. It recognizes only scalar modules.
+// has accepted the exact source snapshot. It recognizes a bounded subset.
 func LowerCheckedAevix(data []byte, name string) (Module, error) {
 	return lowerCheckedAevix(data, name, false)
 }
@@ -61,7 +64,20 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	cellMode := false
 	symbols := make(map[string]int, len(ast.Body))
 	var decls, body []aevNode
+	structs := make(map[string]structLayout)
 	for _, fn := range ast.Body {
+		if fn.Type == "StructDecl" {
+			layout, err := readStructLayout(fn)
+			if err != nil {
+				return Module{}, err
+			}
+			name := fn.name()
+			if _, duplicate := structs[name]; duplicate || len(structs) >= 16 {
+				return Module{}, fmt.Errorf("duplicate structure or structure limit exceeded")
+			}
+			structs[name] = layout
+			continue
+		}
 		if program && fn.Type != "FuncDecl" {
 			body = append(body, fn)
 			continue
@@ -98,7 +114,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	}
 	m := Module{Entry: entry, Functions: make([]Flow, len(decls)), Program: program}
 	for i, fn := range decls {
-		flow, err := lowerAevixFunction(fn, symbols, decls, cellMode, program && i == entry, program)
+		flow, err := lowerAevixFunction(fn, symbols, decls, structs, cellMode, program && i == entry, program)
 		if err != nil {
 			return Module{}, fmt.Errorf("%s: %w", fn.name(), err)
 		}
@@ -127,17 +143,19 @@ type cleanupFrame struct {
 }
 
 type aevLower struct {
-	u32Cells   uint64
-	arrayCells map[int]int // lexical cell ID to array ID; never used as scalar storage
-	arrayWords int
-	i32Cells   uint64
-	flow       Flow
-	symbols    map[string]int
-	decls      []aevNode
-	cellMode   bool
-	boolCells  uint64
-	program    bool
-	allowPrint bool
+	u32Cells    uint64
+	arrayCells  map[int]int // lexical cell ID to array ID; never used as scalar storage
+	arrayWords  int
+	structs     map[string]structLayout
+	structCells map[int]string // lexical base cell ID to nominal structure name
+	i32Cells    uint64
+	flow        Flow
+	symbols     map[string]int
+	decls       []aevNode
+	cellMode    bool
+	boolCells   uint64
+	program     bool
+	allowPrint  bool
 }
 type aevCursor struct {
 	block  int
@@ -173,7 +191,7 @@ func (l *aevLower) continueLoop(c *aevCursor, loop *aevLoop) error {
 	return nil
 }
 
-func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cellMode, program, allowPrint bool) (Flow, error) {
+func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, structs map[string]structLayout, cellMode, program, allowPrint bool) (Flow, error) {
 	names := make([]string, 0, len(fn.Params))
 	seen := make(map[string]bool, len(fn.Params))
 	for _, p := range fn.Params {
@@ -185,7 +203,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, cel
 		cellMode = cellMode || p.VarType == "i32" || p.VarType == "u32"
 		names = append(names, id)
 	}
-	l := aevLower{symbols: symbols, decls: decls, cellMode: cellMode, program: program, allowPrint: allowPrint}
+	l := aevLower{symbols: symbols, decls: decls, structs: structs, cellMode: cellMode, program: program, allowPrint: allowPrint}
 	l.flow.Void = !program && fn.isVoid()
 	l.flow.I32Result = fn.ReturnType == "i32"
 	l.flow.U32Result = fn.ReturnType == "u32"
@@ -595,6 +613,15 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			name := s.name()
 			_, shadow := c.values[name]
 			_, cellShadow := c.cells[name]
+			if typ, isStruct := l.localStructType(s); isStruct {
+				if name == "" || shadow || cellShadow {
+					return nil, fmt.Errorf("unsupported structure local declaration")
+				}
+				if err := l.declareStruct(c, name, typ, s.Value); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if n := fixedI64ArrayLength(s.VarType); n > 0 {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported array local declaration")
@@ -681,6 +708,12 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if err := json.Unmarshal(s.Name, &dst); err != nil {
 				return nil, fmt.Errorf("unsupported assignment target")
 			}
+			if dst.Type == "MemberAccess" {
+				if err := l.assignField(c, &dst, s.Op, s.Value); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if dst.Type == "Index" {
 				if err := l.assignElement(c, &dst, s.Op, s.Value); err != nil {
 					return nil, err
@@ -694,6 +727,9 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			ref, addressable := c.cells[name]
 			if !ok && !addressable {
 				return nil, fmt.Errorf("unsupported assignment to %q", name)
+			}
+			if addressable && l.isStruct(ref) {
+				return nil, fmt.Errorf("whole-structure assignment is not supported")
 			}
 			if addressable && l.isArray(ref) {
 				if s.Op != "=" {
@@ -1229,6 +1265,13 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if n == nil || depth > 32 || len(b.Values)+b.Params >= 256 {
 		return 0, fmt.Errorf("missing expression or bridge limit reached")
 	}
+	if n.Type == "MemberAccess" {
+		ref, err := l.structField(c, n)
+		if err != nil {
+			return 0, err
+		}
+		return l.memory(c, LoadCell, ref, 0)
+	}
 	if n.Type == "Index" {
 		index, id, err := l.arrayIndex(c, n, depth+1)
 		if err != nil {
@@ -1242,7 +1285,7 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 			return 0, fmt.Errorf("invalid variable")
 		}
 		if ref, ok := c.cells[id]; ok {
-			if l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) {
+			if l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isStruct(ref) {
 				return 0, fmt.Errorf("non-integer variable is not an i64 expression")
 			}
 			return l.memory(c, LoadCell, ref, 0)
@@ -1331,7 +1374,7 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 				return 0, fmt.Errorf("ref argument requires an addressable i64 variable")
 			}
 			ref, ok := c.cells[name]
-			if !ok || l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) {
+			if !ok || l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isStruct(ref) {
 				return 0, fmt.Errorf("ref argument is not an addressable i64")
 			}
 			if refs == nil {
