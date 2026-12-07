@@ -23,6 +23,7 @@ const (
 	FileNext
 	FileStatus
 	FileClose
+	StderrLine
 	PrintText
 	PrintTextCell
 	SetText
@@ -109,6 +110,7 @@ const (
 	Ret TermOp = iota + 1
 	Jump
 	Branch
+	Exit
 )
 
 type Edge struct {
@@ -412,9 +414,12 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if v.Op == PrintTextCell {
 					kinds[here] = unavailable
 				}
-			case FileOpen:
+			case FileOpen, StderrLine:
 				if !allowPrint || !textCell(v.A) || v.B != 0 || v.Imm != 0 {
-					return fmt.Errorf("block %d value %d: file open requires one program text slot", i, here)
+					return fmt.Errorf("block %d value %d: runtime text call requires one program text slot", i, here)
+				}
+				if v.Op == StderrLine {
+					kinds[here] = condition
 				}
 			case FileStatus, FileClose:
 				if !allowPrint || !isWord(v.A, here) || v.B != 0 || v.Imm != 0 {
@@ -568,6 +573,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				}
 			} else if !value(t.Value, false) {
 				return fmt.Errorf("block %d: ret requires a word", i)
+			}
+		case Exit:
+			if !allowPrint || !value(t.Value, false) || t.Yes.To != 0 || t.No.To != 0 ||
+				len(t.Yes.Args) != 0 || len(t.No.Args) != 0 {
+				return fmt.Errorf("block %d: exit requires a program and a word status", i)
 			}
 		case Jump:
 			if err := check(t.Yes); err != nil {

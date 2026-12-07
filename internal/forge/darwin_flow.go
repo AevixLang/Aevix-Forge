@@ -133,9 +133,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	slots := 0
 	for _, b := range f.Blocks {
 		slots = max(slots, b.Params+len(b.Values))
-		nonLeaf = nonLeaf || len(b.Calls) > 0
+		nonLeaf = nonLeaf || len(b.Calls) > 0 || b.End.Op == Exit
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == FileNext || v.Op == FileOpen || v.Op == FileStatus || v.Op == FileClose || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == FileNext || v.Op == FileOpen || v.Op == FileStatus || v.Op == FileClose || v.Op == StderrLine || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -660,10 +660,14 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				load(0, epochBase+int(v.Imm)-1)
 				put("\tbl ___aevix_epoch_end\n")
 				continue
-			case FileOpen:
+			case FileOpen, StderrLine:
 				load(0, slots+v.A)
 				load(1, textLenBase+v.A)
-				put("\tbl ___aevix_file_open\n\tsxtw x9, w0\n")
+				if v.Op == StderrLine {
+					put("\tbl ___aevix_stderr_line\n\tcmp w0, #0\n\tcset x9, ne\n")
+				} else {
+					put("\tbl ___aevix_file_open\n\tsxtw x9, w0\n")
+				}
 				store(9, b.Params+j)
 				continue
 			case FileStatus, FileClose:
@@ -944,6 +948,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			write(dest, b.Params+j)
 		}
 		switch b.End.Op {
+		case Exit:
+			load(0, b.End.Value)
+			put("\tbl _exit\n\tbrk #0\n")
 		case Ret:
 			if !f.Void {
 				read(0, b.End.Value)

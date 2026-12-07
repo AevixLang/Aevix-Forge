@@ -586,10 +586,10 @@ func (l *aevLower) branchCondition(c *aevCursor, cond *aevNode, yes, no *aevCurs
 		v, err = l.append(c, Inst{Op: Eq, A: value, B: zero})
 		yes, no = no, yes
 	case "Call":
-		if !isFileClose(cond) {
+		if !isRuntimeBool(cond) {
 			return fmt.Errorf("unsupported boolean call %q", cond.Callee)
 		}
-		v, err = l.closeFile(c, cond)
+		v, err = l.runtimeBool(c, cond)
 	case "Bool":
 		// Keep both syntactic edges for the verifier. Native execution selects
 		// only the expected one; a later CFG optimizer can fold the comparison.
@@ -705,8 +705,21 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			l.flow.Blocks[c.block].End = Term{Op: Ret, Value: v}
 			c = nil
 		case "Call":
-			if isFileClose(&s) {
-				if _, err := l.closeFile(c, &s); err != nil {
+			if s.Callee == "exit" && len(s.Args) == 1 && len(s.RefArgs) == 0 {
+				if !l.allowPrint {
+					return nil, fmt.Errorf("exit requires an Aevix program")
+				}
+				value, err := l.i32Operand(c, &s.Args[0], 0)
+				if err != nil {
+					return nil, err
+				}
+				// Process exit does not return through lexical cleanup.
+				l.flow.Blocks[c.block].End = Term{Op: Exit, Value: value}
+				c = nil
+				continue
+			}
+			if isRuntimeBool(&s) {
+				if _, err := l.runtimeBool(c, &s); err != nil {
 					return nil, err
 				}
 				continue
@@ -1449,7 +1462,7 @@ func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
 	case "Bool", "CmpOp", "And", "Or", "Not":
 		isBool = true
 	case "Call":
-		isBool = isFileClose(n)
+		isBool = isRuntimeBool(n)
 	case "MemberAccess":
 		_, typ, err := l.structField(c, n)
 		if err != nil {

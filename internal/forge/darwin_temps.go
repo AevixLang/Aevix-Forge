@@ -21,7 +21,7 @@ func darwinBlockTemps(b Block, void bool) (regs [256]int) {
 		}
 	}
 	end := len(b.Values) + 1
-	if b.End.Op == Branch || (b.End.Op == Ret && !void) {
+	if b.End.Op == Branch || b.End.Op == Exit || (b.End.Op == Ret && !void) {
 		last[b.End.Value] = end
 	}
 	if b.End.Op == Jump || b.End.Op == Branch {
