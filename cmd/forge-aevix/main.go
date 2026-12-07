@@ -179,7 +179,7 @@ func runTargetWithWorkspace(fe, sema, fn, source, target, stdlib, workspace stri
 		return fmt.Errorf("native sema: %w", err)
 	}
 	done = timings.track("lower_ir")
-	checked, err := readBounded(ast, 256<<10)
+	checked, err := readBounded(ast, forge.MaxCheckedAevixBytes)
 	if err != nil {
 		done()
 		return err

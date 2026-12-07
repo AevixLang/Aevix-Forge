@@ -49,9 +49,14 @@ func LowerCheckedAevixProgram(data []byte) (Module, error) {
 	return lowerCheckedAevix(data, "", true)
 }
 
+// MaxCheckedAevixBytes bounds the merged native AST, not the original
+// source snapshot or the function/instruction budgets. Node metadata and
+// imported declarations are substantially larger than their source bytes.
+const MaxCheckedAevixBytes = 1 << 20
+
 func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
-	if len(data) > 256<<10 {
-		return Module{}, fmt.Errorf("AST exceeds bridge limit")
+	if len(data) > MaxCheckedAevixBytes {
+		return Module{}, fmt.Errorf("checked AST exceeds %d bytes", MaxCheckedAevixBytes)
 	}
 	if !utf8.Valid(data) {
 		return Module{}, fmt.Errorf("checked AST is not valid UTF-8")
