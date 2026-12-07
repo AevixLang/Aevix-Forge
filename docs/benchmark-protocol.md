@@ -43,3 +43,11 @@ divisors instead of primarily constant division. Both languages compute
 and print the same sum of Euclidean GCDs; the intermediate expressions
 fit i32. There is no input I/O in this kernel. Report across workloads
 rather than generalizing from the scalar recurrence.
+
+### Mutable fixed-array ring
+
+Use `--workload array_ring` to compare 1.6 million dependent updates
+to a 16-element `i64` array. The index varies at runtime and each update
+reads, changes, and writes one element. The harness independently
+computes the expected checksum using an arithmetic series. This small
+hot-array kernel does not exercise streaming I/O or large working sets.

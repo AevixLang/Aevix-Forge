@@ -14,7 +14,10 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKLOADS = ("scalar_recurrence", "gcd_batch")
+WORKLOADS = ("scalar_recurrence", "gcd_batch", "array_ring")
+# 16 lanes updated 100,000 times apiece. Sum initial values plus
+# the arithmetic series of increments, independently of the programs.
+ARRAY_RING_ORACLE = 100_000 * sum(range(16)) + 16 * 3 * (100_000 * 100_001 // 2)
 
 def invoke(argv, cwd):
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -55,6 +58,8 @@ def measure(args, d):
             expected = out
         if not out or out!=expected:
             raise RuntimeError(f"output mismatch before benchmark: {name} has {out!r}, expected {expected!r}")
+    if args.workload == "array_ring" and expected != f"{ARRAY_RING_ORACLE}\n".encode():
+        raise RuntimeError(f"array checksum does not match the independent oracle: {expected!r}")
     samples = {name:[] for name in names}
     rng = random.Random(6081)
     for _ in range(args.repeats):

@@ -1,0 +1,20 @@
+let ring: i64[16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+let zero: i32 = 0;
+let one: i32 = 1;
+let width: i32 = 16;
+let count: i32 = 1600000;
+let index: i32 = 0;
+let i: i32 = 0;
+let step: i64 = 3;
+let acc: i64 = 0;
+while (i < count) {
+    let next: i64 = ring[index] + step;
+    ring[index] = next;
+    acc = acc + next;
+    index += one;
+    if (index == width) {
+        index = zero;
+    }
+    i += one;
+}
+print acc;
