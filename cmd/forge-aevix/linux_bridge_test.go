@@ -26,10 +26,6 @@ func TestLinuxScalarSourceBridge(t *testing.T) {
 		!strings.Contains(out.String(), "jmp .Lforge_linux_block_") {
 		t.Fatal("expected ELF scalar control flow")
 	}
-	out.Reset()
-	if err := runTargetProfile(fe, sema, "", source, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
-		t.Fatal("unsupported Linux whole programmer entry must not emit")
-	}
 }
 
 func TestLinuxPrivateSourceCalls(t *testing.T) {
@@ -46,4 +42,28 @@ func TestLinuxPrivateSourceCalls(t *testing.T) {
 	if n := strings.Count(out.String(), "call .Lforge_linux_func_0"); n != 2 {
 		t.Fatalf("want two private calls; got %d", n)
 	}
+}
+
+func TestLinuxNumericProgram(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	tools := filepath.Join(root, "backend", "build")
+	fe, sema := filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema")
+	source := "../../examples/linux_numeric_program.aev"
+	var out bytes.Buffer
+	if err := runTargetProfile(fe, sema, "", source, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"main:", "call printf@PLT", "call putchar@PLT", "call .Lforge_linux_func_0"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing program assembly %q", want)
+		}
+	}
+	out.Reset()
+	if err := runTargetProfile(fe, sema, "", "../../examples/atomic_report_output.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
+		t.Fatal("unsupported Linux file runtime must not emit")
+	}
+	checkStandalone(t, "linux_numeric_program.aev", "55 10\n")
 }

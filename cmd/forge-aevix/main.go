@@ -33,8 +33,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "forge-aevix: unknown target %q\n", *target)
 		os.Exit(2)
 	}
-	if *target == "linux-x86_64" && (*program || *disable != "") {
-		fmt.Fprintln(os.Stderr, "forge-aevix: linux-x86_64 supports -function only, without Darwin optimization switches")
+	if *target == "linux-x86_64" && (*out != "" || *disable != "") {
+		fmt.Fprintln(os.Stderr, "forge-aevix: linux-x86_64 emits assembly only, without Darwin optimization switches")
 		os.Exit(2)
 	}
 	opts, err := parseDisabledOptimizations(*disable)
@@ -109,8 +109,8 @@ func runTargetProfile(fe, sema, fn, source, target string, out io.Writer, opts f
 	if target != "darwin-arm64" && target != "linux-x86_64" {
 		return fmt.Errorf("unknown target %q", target)
 	}
-	if target == "linux-x86_64" && (fn == "" || opts != (forge.DarwinOptions{})) {
-		return fmt.Errorf("linux-x86_64 requires a scalar entry function without Darwin optimization switches")
+	if target == "linux-x86_64" && opts != (forge.DarwinOptions{}) {
+		return fmt.Errorf("linux-x86_64 does not use Darwin optimization switches")
 	}
 
 	dir, err := os.MkdirTemp("", "forge-aevix-")

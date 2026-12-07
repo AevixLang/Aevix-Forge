@@ -1,0 +1,14 @@
+func triangle(limit: i64) : i64 {
+    let zero: i64 = 0;
+    let one: i64 = 1;
+    let n: i64 = one;
+    let total: i64 = zero;
+    while (n <= limit) {
+        total += n;
+        n += one;
+    }
+    return total;
+}
+let count: i64 = 10;
+let total: i64 = triangle(count);
+print total, count;

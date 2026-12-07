@@ -14,24 +14,24 @@ func EmitLinuxX8664Flow(w io.Writer, f Flow) error {
 	return EmitLinuxX8664Module(w, Module{Functions: []Flow{f}})
 }
 
-// EmitLinuxX8664Module emits checked scalar System V functions. It does not
-// yet implement Aevix process entry, runtime calls or typed aggregate storage.
+// EmitLinuxX8664Module emits checked scalar System V functions or numeric
+// programs. It does not yet implement Aevix runtime calls or aggregate storage.
 func EmitLinuxX8664Module(w io.Writer, m Module) error {
 	if err := m.Verify(); err != nil {
 		return err
 	}
-	if m.Program {
-		return fmt.Errorf("Linux x86-64 does not yet support standalone Aevix programs")
-	}
 	for i, f := range m.Functions {
-		if err := checkLinuxScalarFlow(f); err != nil {
+		if err := checkLinuxScalarFlow(f, m.Program, i == m.Entry); err != nil {
 			return fmt.Errorf("function %d: %w", i, err)
 		}
 	}
 	var out strings.Builder
 	out.WriteString(".text\n")
 	for i, f := range m.Functions {
-		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1)
+		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1, m.Program)
+	}
+	if m.Program {
+		out.WriteString(".section .rodata\n.Lforge_linux_print_i64:\n.asciz \"%lld\"\n")
 	}
 	out.WriteString(".section .note.GNU-stack,\"\",@progbits\n")
 	n, err := io.WriteString(w, out.String())
@@ -41,10 +41,12 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 	return err
 }
 
-func checkLinuxScalarFlow(f Flow) error {
+func checkLinuxScalarFlow(f Flow, program, entry bool) error {
+	emptyTextOnly := len(f.Texts) == 0 || (program && len(f.Texts) == 1 && f.Texts[0] == "")
+
 	if f.Void || f.RefMask|f.I32Args|f.U32Args|f.U64Args|f.F32Args|f.F64Args != 0 ||
 		f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0 ||
-		f.Cells != 0 || f.Slices != 0 || len(f.Arrays) != 0 || f.Epochs != 0 || len(f.Texts) != 0 ||
+		f.Cells != 0 || f.Slices != 0 || len(f.Arrays) != 0 || f.Epochs != 0 || !emptyTextOnly ||
 		len(f.TextParams) != 0 || len(f.SliceParams) != 0 {
 		return fmt.Errorf("Linux x86-64 flow currently only supports scalar SSA words")
 	}
@@ -52,12 +54,20 @@ func checkLinuxScalarFlow(f Flow) error {
 		for _, v := range b.Values {
 			switch v.Op {
 			case Const, Add, Sub, Mul, Eq, Ult, Slt, Call:
+			case PrintWord, PrintSpace, PrintLine:
+				if !program {
+					return fmt.Errorf("Linux numeric output is only supported inside programs")
+				}
 			default:
 				return fmt.Errorf("unsupported Linux x86-64 flow opcode %d", v.Op)
 			}
 		}
 		switch b.End.Op {
 		case Ret, Jump, Branch:
+		case Exit:
+			if !program || !entry {
+				return fmt.Errorf("Linux exit currently requires program entry")
+			}
 		default:
 			return fmt.Errorf("unsupported Linux x86-64 terminator %d", b.End.Op)
 		}
@@ -65,13 +75,16 @@ func checkLinuxScalarFlow(f Flow) error {
 	return nil
 }
 
-func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module bool) {
+func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module, program bool) {
 	slots, scratch := 0, 0
 	hasCall := false
 	for _, b := range f.Blocks {
 		slots = max(slots, b.Params+len(b.Values))
 		scratch = max(scratch, b.Params)
 		hasCall = hasCall || len(b.Calls) != 0
+		for _, v := range b.Values {
+			hasCall = hasCall || v.Op == PrintWord || v.Op == PrintSpace || v.Op == PrintLine
+		}
 	}
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
 	argSlots := 0
@@ -92,6 +105,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module 
 	symbol := fn
 	if index == entry {
 		symbol = "aevix_forge_entry"
+		if program {
+			symbol = "main"
+		}
 		put(".globl %s\n", symbol)
 	}
 	put(".p2align 4\n.type %s,@function\n", symbol)
@@ -139,6 +155,16 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module 
 					cond = "setl"
 				}
 				put("\tmovq %d(%%rsp), %%rax\n\tcmpq %d(%%rsp), %%rax\n\t%s %%al\n\tmovzbq %%al, %%rax\n", slot(v.A), slot(v.B), cond)
+			case PrintWord:
+				put("\tleaq .Lforge_linux_print_i64(%%rip), %%rdi\n\tmovq %d(%%rsp), %%rsi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n", slot(v.A))
+				continue
+			case PrintSpace, PrintLine:
+				ch := 32
+				if v.Op == PrintLine {
+					ch = 10
+				}
+				put("\tmovl $%d, %%edi\n\tcall putchar@PLT\n", ch)
+				continue
 			case Call:
 				call := b.Calls[j]
 				for i, arg := range call.Args {
@@ -155,6 +181,8 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module 
 		switch b.End.Op {
 		case Ret:
 			put("\tmovq %d(%%rsp), %%rax\n\taddq $%d, %%rsp\n\tret\n", slot(b.End.Value), frame)
+		case Exit:
+			put("\tmovl %d(%%rsp), %%eax\n\taddq $%d, %%rsp\n\tret\n", slot(b.End.Value), frame)
 		case Jump:
 			edge(b.End.Yes)
 		case Branch:
