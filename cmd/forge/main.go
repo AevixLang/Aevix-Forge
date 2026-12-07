@@ -3,37 +3,49 @@ package main
 import (
 	"aevixforge/internal/forge"
 	"bytes"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 )
 
 func main() {
-	args := os.Args[1:]
-	optimize := len(args) == 2 && args[0] == "--opt"
-	if optimize {
-		args = args[1:]
-	}
-	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: forge [--opt] input.fir")
+	flags := flag.NewFlagSet("forge", flag.ContinueOnError)
+	optimize := flags.Bool("opt", false, "optimize Forge IR v0")
+	target := flags.String("target", "darwin-arm64", "target: darwin-arm64 or linux-x86_64")
+	if err := flags.Parse(os.Args[1:]); err != nil {
+		if err == flag.ErrHelp {
+			return
+		}
 		os.Exit(2)
 	}
-	if err := run(args[0], optimize); err != nil {
+	if flags.NArg() != 1 {
+		fmt.Fprintln(os.Stderr, "usage: forge [--opt] [--target target] input.fir")
+		os.Exit(2)
+	}
+	if err := run(flags.Arg(0), *optimize, *target); err != nil {
 		fmt.Fprintf(os.Stderr, "forge: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func run(path string, optimize bool) error {
+func run(path string, optimize bool, target string) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
-	return compile(file, os.Stdout, optimize)
+	return compileTarget(file, os.Stdout, optimize, target)
 }
 
 func compile(in io.Reader, out io.Writer, optimize bool) error {
+	return compileTarget(in, out, optimize, "darwin-arm64")
+}
+
+func compileTarget(in io.Reader, out io.Writer, optimize bool, target string) error {
+	if target != "darwin-arm64" && target != "linux-x86_64" {
+		return fmt.Errorf("unknown target %q", target)
+	}
 	const limit = 64 << 10
 	src, err := io.ReadAll(io.LimitReader(in, limit+1))
 	if err != nil {
@@ -58,6 +70,9 @@ func compile(in io.Reader, out io.Writer, optimize bool) error {
 			if err != nil {
 				return err
 			}
+			if target == "linux-x86_64" {
+				return fmt.Errorf("linux-x86_64 currently supports Forge IR v0 only")
+			}
 			return forge.EmitDarwinARM64Flow(out, f)
 		}
 		break
@@ -71,6 +86,9 @@ func compile(in io.Reader, out io.Writer, optimize bool) error {
 		if err != nil {
 			return err
 		}
+	}
+	if target == "linux-x86_64" {
+		return forge.EmitLinuxX8664(out, p)
 	}
 	return forge.EmitDarwinARM64(out, p)
 }
