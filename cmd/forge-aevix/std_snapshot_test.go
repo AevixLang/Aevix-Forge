@@ -109,3 +109,30 @@ func TestStandardCheckedOpenInput(t *testing.T) {
 		}
 	}
 }
+
+func TestStandardJSONStatusRecords(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	tools := filepath.Join(root, "backend", "build")
+	fe, sema := filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema")
+	source := "../../examples/stdlib_json_status.aev"
+	stdlib := filepath.Join(root, "stdlib")
+	var asm bytes.Buffer
+	if err := runTargetWithSources(fe, sema, "", source, "linux-x86_64", stdlib, &asm, forge.DarwinOptions{}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		return
+	}
+	work := t.TempDir()
+	exe := filepath.Join(work, "json-status")
+	if err := buildExecutableWithSources(fe, sema, source, exe, "darwin-arm64", stdlib, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := exec.Command(exe).CombinedOutput()
+	if err != nil || string(got) != "true 12 0\nfalse 7 3\n" {
+		t.Fatalf("status records %q (%v)", got, err)
+	}
+}

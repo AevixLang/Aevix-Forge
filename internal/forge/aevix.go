@@ -85,7 +85,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 		}
 		typedBody[i] = fn
 	}
-	live, err := reachableAevixFunctions(ast.Body, typedBody, program)
+	live, err := reachableAevixDeclarations(ast.Body, typedBody, program)
 	if err != nil {
 		return Module{}, err
 	}
@@ -97,6 +97,9 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 			continue
 		}
 		if fn.Type == "StructDecl" {
+			if program && !live["structure:"+fn.name()] {
+				continue
+			}
 			layout, err := readStructLayout(fn)
 			if err != nil {
 				return Module{}, err
@@ -113,7 +116,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 		if fn.Type == "EnumDecl" || fn.Type == "StructDecl" {
 			continue
 		}
-		if program && fn.Type == "FuncDecl" && !live[fn.name()] {
+		if program && fn.Type == "FuncDecl" && !live["function:"+fn.name()] {
 			continue
 		}
 		if program && fn.Type != "FuncDecl" {

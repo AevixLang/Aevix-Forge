@@ -15,15 +15,15 @@ func TestCheckedReachabilityPreservesTransitiveAndDeferredCalls(t *testing.T) {
 	if err := json.Unmarshal(b, &nodes); err != nil {
 		t.Fatal(err)
 	}
-	live, err := reachableAevixFunctions(raw, nodes, true)
+	live, err := reachableAevixDeclarations(raw, nodes, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(live) != 3 || !live["start"] || !live["next"] || !live["cleanup"] || live["unused"] {
+	if len(live) != 3 || !live["function:start"] || !live["function:next"] || !live["function:cleanup"] || live["function:unused"] {
 		t.Fatalf("unexpected reachability: %v", live)
 	}
 	nodes[3].Name = json.RawMessage("\"next\"")
-	if _, err := reachableAevixFunctions(raw, nodes, true); err == nil {
+	if _, err := reachableAevixDeclarations(raw, nodes, true); err == nil {
 		t.Fatal("duplicate declaration must not get pruned")
 	}
 }

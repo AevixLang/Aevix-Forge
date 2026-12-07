@@ -1,0 +1,5 @@
+import "std:json" as json;
+let valid = json.json_valid_at(12);
+let invalid = json.json_invalid_at(7, 3);
+print valid.ok, valid.offset, valid.error;
+print invalid.ok, invalid.offset, invalid.error;
