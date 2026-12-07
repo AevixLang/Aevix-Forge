@@ -1,0 +1,69 @@
+let zero: i32 = 0;
+let one: i32 = 1;
+let tab: i32 = 9;
+let ten: i32 = 10;
+let ascii_zero: i32 = 48;
+let ascii_nine: i32 = 57;
+let maximum: i32 = 1000000;
+let line_limit: i32 = 64;
+let rows: i32 = 0;
+let total: i64 = 0;
+
+if (argc() != one) {
+    stderr_line("usage: tsv-summary INPUT.tsv");
+    exit(2);
+}
+let handle: i32 = file_open(arg(zero));
+if (handle == zero) {
+    stderr_line("tsv-summary: cannot open input");
+    exit(2);
+}
+let status: i32 = zero;
+while (true) {
+    let bad: bool = false;
+    epoch {
+        let line: string = file_next(handle, line_limit);
+        status = file_status(handle);
+        if (status == zero) {
+            let at: i32 = zero;
+            let col: i32 = zero;
+            let digits: i32 = zero;
+            let value: i32 = zero;
+            let amount: i32 = zero;
+            let size: i32 = len(line);
+            while (at < size && !bad) {
+                let b: i32 = byte_at(line, at);
+                if (b == tab && col == zero && digits != zero) {
+                    amount = value;
+                    value = zero;
+                    digits = zero;
+                    col = one;
+                } else if (b >= ascii_zero && b <= ascii_nine) {
+                    value = value * ten + (b - ascii_zero);
+                    digits += one;
+                    if (value > maximum) { bad = true; }
+                } else {
+                    bad = true;
+                }
+                at += one;
+            }
+            if (col != one || digits == zero || rows == maximum) { bad = true; }
+            if (!bad) {
+                total += to_i64(amount) * to_i64(value);
+                rows += one;
+            }
+        }
+    }
+    if (bad) {
+        file_close(handle);
+        stderr_line("tsv-summary: invalid row or row limit exceeded");
+        exit(2);
+    }
+    if (status != zero) { break; }
+}
+let closed: bool = file_close(handle);
+if (!closed || status != one) {
+    stderr_line("tsv-summary: cannot read input");
+    exit(2);
+}
+print rows, total;
