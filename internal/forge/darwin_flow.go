@@ -159,13 +159,18 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			put("\tadd x%d, sp, #%d\n", reg, 8*(slots+ref.Index))
 		}
 	}
-	edge := func(e Edge, read func(int, int)) {
-		// Read every input before writing any destination, including self-edges.
+	edge := func(e Edge, read func(int, int), temps *[256]int) {
+		// Parameters already in their target stack slots need no move.
+		// Other inputs still move in parallel, including cyclic swaps.
 		for i, v := range e.Args {
-			read(i, v)
+			if v != i || temps[v] != 0 {
+				read(i, v)
+			}
 		}
-		for i := range e.Args {
-			store(i, i)
+		for i, v := range e.Args {
+			if v != i || temps[v] != 0 {
+				store(i, i)
+			}
 		}
 		put("\tb Lforge_block_%d_%d\n", index, e.To)
 	}
@@ -564,13 +569,13 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			}
 			put("\tret\n")
 		case Jump:
-			edge(b.End.Yes, read)
+			edge(b.End.Yes, read, &temps)
 		case Branch:
 			read(9, b.End.Value)
 			put("\tcbz x9, Lforge_else_%d_%d\n", index, i)
-			edge(b.End.Yes, read)
+			edge(b.End.Yes, read, &temps)
 			put("Lforge_else_%d_%d:\n", index, i)
-			edge(b.End.No, read)
+			edge(b.End.No, read, &temps)
 		}
 	}
 }
