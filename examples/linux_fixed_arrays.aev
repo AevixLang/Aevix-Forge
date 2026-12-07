@@ -1,0 +1,30 @@
+func side(): i64 {
+    print "unexpected side effect";
+    let ten: i64 = 10;
+    return ten;
+}
+let mode: i32 = to_int(arg(0));
+let one: i32 = 1;
+let two: i32 = 2;
+let three: i32 = 3;
+let four: i32 = 4;
+let n: i32 = 12;
+let neg: i32 = -1;
+let unsigned_neg: u32 = 4294967295;
+let array: i64[12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+print "before";
+if (mode == one) { print array[neg]; }
+if (mode == two) { array[n] = side(); }
+if (mode == three) { print array[unsigned_neg]; }
+if (mode == four) { array[n] /= side(); }
+let copied: i64[12] = array;
+let i: i32 = 5;
+let plus: i64 = 100;
+let divisor: i64 = 2;
+array[i] += plus;
+print array[i], copied[i];
+copied = array;
+array[i] /= divisor;
+print array[i], copied[i];
+copied = copied;
+print len(copied), copied[11];

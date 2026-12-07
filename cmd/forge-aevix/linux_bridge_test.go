@@ -62,8 +62,8 @@ func TestLinuxNumericProgram(t *testing.T) {
 		}
 	}
 	out.Reset()
-	if err := runTargetProfile(fe, sema, "", "../../examples/fixed_i64_arrays.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
-		t.Fatal("unsupported Linux fixed arrays must not emit")
+	if err := runTargetProfile(fe, sema, "", "../../examples/dynamic_i64_slice.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
+		t.Fatal("unsupported Linux dynamic slices must not emit")
 	}
 	checkStandalone(t, "linux_numeric_program.aev", "55 10\n")
 }
@@ -435,4 +435,23 @@ func TestLinuxByteExactStdout(t *testing.T) {
 	if !plan.requireRuntime || !strings.Contains(out.String(), "call __aevix_stdout_put@PLT") {
 		t.Fatal("expected runtime-backed exact stdout bytes")
 	}
+}
+
+func TestLinuxFixedArrays(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/linux_fixed_arrays.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, instruction := range []string{"rep movsq", ".Lforge_linux_array_oob", "call exit@PLT"} {
+		if !strings.Contains(out.String(), instruction) {
+			t.Fatalf("missing %q", instruction)
+		}
+	}
+	checkStandalone(t, "linux_fixed_arrays.aev", "before\n106 6\n53 106\n12 12\n")
 }

@@ -43,7 +43,7 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1, m.Program, hasArgCount && i == m.Entry, hasArgv && i == m.Entry)
 	}
 	if m.Program {
-		out.WriteString(".section .rodata\n.Lforge_linux_print_i64:\n.asciz \"%lld\"\n.Lforge_linux_print_u64:\n.asciz \"%llu\"\n.Lforge_linux_print_span:\n.asciz \"%.*s\"\n.Lforge_linux_text_empty:\n.byte 0\n")
+		out.WriteString(".section .rodata\n.Lforge_linux_print_i64:\n.asciz \"%lld\"\n.Lforge_linux_print_u64:\n.asciz \"%llu\"\n.Lforge_linux_print_span:\n.asciz \"%.*s\"\n.Lforge_linux_text_empty:\n.byte 0\n.Lforge_linux_array_oob:\n.asciz \"array index %d out of bounds (size %d)\\n\"\n")
 		for index, f := range m.Functions {
 			for i, t := range f.Texts {
 				fmt.Fprintf(&out, ".Lforge_linux_text_%d_%d:\n", index, i)
@@ -73,7 +73,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 
 	if f.Void || f.RefMask|f.F32Args|f.F64Args != 0 || f.FloatResult != 0 ||
 		(!program && (f.I32Args|f.U32Args|f.U64Args != 0 || f.I32Result || f.U32Result || f.U64Result)) ||
-		f.F32Cells|f.F64Cells != 0 || f.Slices != 0 || len(f.Arrays) != 0 || (!program && f.Epochs != 0) || !textOK ||
+		f.F32Cells|f.F64Cells != 0 || f.Slices != 0 || (!program && (len(f.Arrays) != 0 || f.Epochs != 0)) || !textOK ||
 		(!program && len(f.TextParams) != 0) || len(f.SliceParams) != 0 {
 		return fmt.Errorf("Linux x86-64 flow currently only supports scalar words and local word cells")
 	}
@@ -84,6 +84,10 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 			case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32, CheckI32, CheckU32, CheckNonnegative:
 				if !program {
 					return fmt.Errorf("checked Linux integer operations require a standalone program")
+				}
+			case CheckIndex, LoadElement, StoreElement, CopyArray:
+				if !program {
+					return fmt.Errorf("checked Linux arrays require a standalone program")
 				}
 			case ArgText:
 				if !program || !entry {
@@ -118,7 +122,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		scratch = max(scratch, b.Params)
 		hasCall = hasCall || len(b.Calls) != 0
 		for _, v := range b.Values {
-			hasCall = hasCall || v.Op == EqText || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
+			hasCall = hasCall || v.Op == CheckIndex || v.Op == EqText || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
 		}
 	}
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
@@ -130,7 +134,14 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 	if f.TextCells != 0 {
 		textSlots = f.Cells
 	}
-	frame := (8*(argSlots+slots+scratch+f.Cells+textSlots+f.Epochs) + 15) &^ 15
+	arrayStart := argSlots + slots + scratch + f.Cells + textSlots + f.Epochs
+	lastSlot := arrayStart
+	var arrayOffsets [64]int
+	for i, length := range f.Arrays {
+		arrayOffsets[i] = 8 * lastSlot
+		lastSlot += length
+	}
+	frame := (8*lastSlot + 15) &^ 15
 	if hasCall {
 		// SysV enters with rsp == 8 (mod 16); align before making a call.
 		frame += 8
@@ -170,6 +181,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		} else {
 			put("\tmovq $0, %d(%%rsp)\n", cell(i))
 		}
+	}
+	for i := arrayStart; i < lastSlot; i++ {
+		put("\tmovq $0, %d(%%rsp)\n", 8*i)
 	}
 	// Private by-value integer lanes use the same physical registers and
 	// stack slots. Canonicalize low 32 bits independently of the caller.
@@ -280,6 +294,25 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovslq %d(%%rsp), %%rax\n", slot(v.A))
 			case ZeroU32:
 				put("\tmovl %d(%%rsp), %%eax\n", slot(v.A))
+			case CheckIndex:
+				length := f.Arrays[v.Imm]
+				label := fmt.Sprintf(".Lforge_linux_array_%d_%d_%d_ok", index, i, j)
+				// The i32-width comparison also rejects negative indices.
+				put("\tmovl %d(%%rsp), %%eax\n\tcmpl $%d, %%eax\n\tjb %s\n", slot(v.A), length, label)
+				put("\tmovl %%eax, %%esi\n\tmovl $%d, %%edx\n\tleaq .Lforge_linux_array_oob(%%rip), %%rdi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n", length)
+				put("\tmovl $1, %%edi\n\tcall exit@PLT\n\tud2\n%s:\n", label)
+			case LoadElement:
+				put("\tmovq %d(%%rsp), %%rcx\n\tmovq %d(%%rsp,%%rcx,8), %%rax\n", slot(v.A), arrayOffsets[v.Imm])
+			case StoreElement:
+				put("\tmovq %d(%%rsp), %%rcx\n\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp,%%rcx,8)\n", slot(v.A), slot(v.B), arrayOffsets[v.Imm])
+				continue
+			case CopyArray:
+				if v.A != v.B {
+					// Distinct verified arrays never overlap; the SysV ABI
+					// guarantees the direction flag is clear.
+					put("\tleaq %d(%%rsp), %%rsi\n\tleaq %d(%%rsp), %%rdi\n\tmovl $%d, %%ecx\n\trep movsq\n", arrayOffsets[v.B], arrayOffsets[v.A], f.Arrays[v.A])
+				}
+				continue
 			case LoadCell:
 				put("\tmovq %d(%%rsp), %%rax\n", cell(b.Memory[j].Index))
 			case StoreCell:
