@@ -1,0 +1,12 @@
+let path: string = arg(0);
+let count: i64 = 2147483648;
+let ok: bool = false;
+epoch {
+    let report: string = "строк=" + to_str(count) + "\n";
+    ok = file_replace(path, report);
+}
+if (!ok) {
+    stderr_line("cannot replace report");
+    exit(2);
+}
+print "saved";

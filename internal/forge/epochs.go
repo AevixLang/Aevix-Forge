@@ -96,6 +96,10 @@ func (f Flow) verifyEpochs() error {
 				if depth(ins.A) < 0 {
 					return fmt.Errorf("block %d: text cell used outside its epoch", id)
 				}
+			case FileReplace:
+				if depth(ins.A) < 0 || depth(ins.B) < 0 {
+					return fmt.Errorf("block %d: atomic output uses a string outside its epoch", id)
+				}
 			case CopyText:
 				dest, src := depth(ins.A), depth(ins.B)
 				if dest < 0 || src < 0 || src > dest {

@@ -10,7 +10,13 @@ func isFileI32(n *aevNode) bool {
 }
 
 func isRuntimeBool(n *aevNode) bool {
-	return len(n.Args) == 1 && len(n.RefArgs) == 0 && (n.Callee == "file_close" || n.Callee == "stderr_line")
+	if len(n.RefArgs) != 0 {
+		return false
+	}
+	if n.Callee == "file_replace" {
+		return len(n.Args) == 2
+	}
+	return len(n.Args) == 1 && (n.Callee == "file_close" || n.Callee == "stderr_line")
 }
 
 func isFileNext(n *aevNode) bool {
@@ -55,6 +61,17 @@ func (l *aevLower) fileI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 func (l *aevLower) runtimeBool(c *aevCursor, n *aevNode) (int, error) {
 	if !l.allowPrint {
 		return 0, fmt.Errorf("file I/O requires an Aevix program")
+	}
+	if n.Callee == "file_replace" {
+		path, err := l.textOperand(c, &n.Args[0])
+		if err != nil {
+			return 0, err
+		}
+		payload, err := l.textOperand(c, &n.Args[1])
+		if err != nil {
+			return 0, err
+		}
+		return l.append(c, Inst{Op: FileReplace, A: path, B: payload})
 	}
 	if n.Callee == "stderr_line" {
 		text, err := l.textOperand(c, &n.Args[0])

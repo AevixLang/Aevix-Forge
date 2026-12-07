@@ -88,6 +88,7 @@ const (
 	ParseTextI32      // A: live string slot containing a decimal prefix
 	FormatIntegerText // A: destination string slot; B: word; Imm: text integer format
 	SubstrText        // A: destination, B: source, Imm: packed start and count value IDs
+	FileReplace       // A: live path string slot; B: live payload string slot
 )
 
 func fpWidthOp(op Op) (Op, bool) {
@@ -443,6 +444,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if v.Op == PrintTextCell {
 					kinds[here] = unavailable
 				}
+			case FileReplace:
+				if !allowPrint || !textCell(v.A) || !textCell(v.B) || v.Imm != 0 {
+					return fmt.Errorf("block %d value %d: atomic output requires path and payload strings", i, here)
+				}
+				kinds[here] = condition
 			case FileOpen, StderrLine:
 				if !allowPrint || !textCell(v.A) || v.B != 0 || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: runtime text call requires one program text slot", i, here)
