@@ -1,0 +1,3 @@
+func rowSize(n: int, width: int): int {
+    return n * width;
+}

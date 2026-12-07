@@ -1,0 +1,4 @@
+import "table_format:parse" as table;
+let a: int = 6;
+let b: i32 = 7;
+print table.rows(a, b);

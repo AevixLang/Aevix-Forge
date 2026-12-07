@@ -96,16 +96,30 @@ func snapshotLocalSources(dir, fe, source string, call func(string, ...string) e
 }
 
 func snapshotSources(dir, fe, source, stdlib string, call func(string, ...string) error) (string, error) {
+	return snapshotWorkspace(dir, fe, source, stdlib, "", call)
+}
+
+func snapshotWorkspace(dir, fe, source, stdlib, workspace string, call func(string, ...string) error) (string, error) {
 	abs, err := filepath.Abs(source)
 	if err != nil {
 		return "", err
 	}
-	root, err := os.OpenRoot(filepath.Dir(abs))
+	rootPath, entry := filepath.Dir(abs), filepath.Base(abs)
+	if workspace != "" {
+		if !filepath.IsAbs(workspace) {
+			return "", fmt.Errorf("package workspace source path must be absolute")
+		}
+		rootPath = filepath.Clean(workspace)
+		entry, err = filepath.Rel(rootPath, abs)
+		if err != nil || !filepath.IsLocal(entry) || entry == "." {
+			return "", fmt.Errorf("entry source must be inside the package workspace")
+		}
+	}
+	root, err := os.OpenRoot(rootPath)
 	if err != nil {
 		return "", err
 	}
 	defer root.Close()
-	entry := filepath.Base(abs)
 	if filepath.Ext(entry) != ".aev" {
 		return "", fmt.Errorf("expected a .aev source file")
 	}
@@ -129,6 +143,7 @@ func snapshotSources(dir, fe, source, stdlib string, call func(string, ...string
 	}
 	sourceTree := filepath.Join(dir, "source")
 	stdTree := filepath.Join(dir, "stdlib")
+	packages := packageSnapshots{root: root, tree: sourceTree}
 	preflight := filepath.Join(dir, "imports.json")
 	type sourceKey struct {
 		rel string
@@ -210,6 +225,8 @@ func snapshotSources(dir, fe, source, stdlib string, call func(string, ...string
 				}
 				next.std = true
 				next.rel, err = localTarget(stdRoot, "root.aev", module)
+			} else if _, qualified := strings.CutPrefix(spec, "std:"); !qualified && workspace != "" && !key.std && strings.Contains(spec, ":") {
+				next.rel, err = packages.resolve(rel, spec)
 			} else {
 				next.rel, err = localTarget(input, rel, spec)
 			}
@@ -224,6 +241,9 @@ func snapshotSources(dir, fe, source, stdlib string, call func(string, ...string
 		return nil
 	}
 	if err := visit(sourceKey{rel: entry}, 0); err != nil {
+		return "", err
+	}
+	if err := packages.flush(); err != nil {
 		return "", err
 	}
 	return filepath.Join(sourceTree, entry), nil
