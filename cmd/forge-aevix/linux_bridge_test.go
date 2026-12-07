@@ -589,3 +589,34 @@ func TestInferredI32CopiesOnBothTargets(t *testing.T) {
 	}
 	checkStandalone(t, "inferred_i32_gcd.aev", "0\n")
 }
+
+func TestReachablePrivateProgram(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	input := "../../examples/reachable_private.aev"
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", input, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(out.String(), ".type ") != 3 {
+		t.Fatal("expected only main and two reachable private bodies")
+	}
+	source, err := os.ReadFile(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(t.TempDir(), "main.aev")
+	if err := os.WriteFile(bad, append(source, []byte("\nprint unused(\"needed\");\n")...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", bad, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
+		t.Fatal("reachable unsupported result must be rejected before assembly")
+	}
+	checkStandalone(t, "reachable_private.aev", "40\n42\n")
+}

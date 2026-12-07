@@ -1,0 +1,13 @@
+func unused(v: string): string {
+    return v;
+}
+func note(v: i64) {
+    print v;
+}
+func step(v: i64): i64 {
+    defer note(v);
+    let two: i64 = 2;
+    return v + two;
+}
+let value: i64 = 40;
+print step(value);

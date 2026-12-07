@@ -59,7 +59,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	var ast struct {
 		Type          string
 		SchemaVersion int
-		Body          []aevNode
+		Body          []json.RawMessage
 	}
 	if err := json.Unmarshal(data, &ast); err != nil {
 		return Module{}, fmt.Errorf("read checked AST: %w", err)
@@ -72,7 +72,22 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	var decls, body []aevNode
 	structs := make(map[string]structLayout)
 	enums := make(map[string][]string)
-	for _, fn := range ast.Body {
+	typedBody := make([]aevNode, len(ast.Body))
+	for i, raw := range ast.Body {
+		var fn aevNode
+		if err := json.Unmarshal(raw, &fn); err != nil {
+			return Module{}, fmt.Errorf("read checked declaration: %w", err)
+		}
+		typedBody[i] = fn
+	}
+	live, err := reachableAevixFunctions(ast.Body, typedBody, program)
+	if err != nil {
+		return Module{}, err
+	}
+	for _, fn := range typedBody {
+		if program && fn.Type == "FuncDecl" && !live[fn.name()] {
+			continue
+		}
 		if fn.Type == "EnumDecl" {
 			if err := addEnum(enums, fn); err != nil {
 				return Module{}, err

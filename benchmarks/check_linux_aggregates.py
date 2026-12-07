@@ -49,6 +49,7 @@ CASES = {
         ok(b"0\n", "0", "0"),
         ok(b"1\n", "2147483647", "2147483646"),
     ],
+    "reachable_private": [ok(b"40\n42\n")],
     "narrow_slices": [ok(b"2 2 -1 4294967295\n-2 0 -2\n")],
     "linux_local_narrow_slices": [
         ok(b"before\n2 0 0\n-2147483648 4294967295 7 -2\n", "0"),
