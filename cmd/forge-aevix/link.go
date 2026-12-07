@@ -21,6 +21,10 @@ func buildExecutable(fe, sema, src, output string) error {
 }
 
 func buildExecutableWithOptions(fe, sema, src, output string, opts forge.DarwinOptions) error {
+	return buildExecutableProfile(fe, sema, src, output, opts, nil)
+}
+
+func buildExecutableProfile(fe, sema, src, output string, opts forge.DarwinOptions, timings compileTimings) error {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		return fmt.Errorf("executable output currently requires macOS ARM64")
 	}
@@ -66,7 +70,7 @@ func buildExecutableWithOptions(fe, sema, src, output string, opts forge.DarwinO
 	if err != nil {
 		return err
 	}
-	genErr := runWithOptions(fe, sema, "", src, asm, opts)
+	genErr := runProfile(fe, sema, "", src, asm, opts, timings)
 	closeErr := asm.Close()
 	if genErr != nil {
 		return genErr
@@ -80,12 +84,17 @@ func buildExecutableWithOptions(fe, sema, src, output string, opts forge.DarwinO
 	cmd := exec.CommandContext(ctx, "/usr/bin/xcrun", "clang", "-arch", "arm64", "-Wl,-dead_strip", asm.Name(), runtimeObject, "-lm", "-o", candidate)
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	done := timings.track("assemble_link")
+	err = cmd.Run()
+	done()
+	if err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("native link: %w", ctx.Err())
 		}
 		return fmt.Errorf("native link: %w", err)
 	}
+	done = timings.track("verify_publish")
+	defer done()
 	if err := verifyExecutable(candidate); err != nil {
 		return err
 	}

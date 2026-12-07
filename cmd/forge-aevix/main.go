@@ -22,6 +22,7 @@ func main() {
 	program := flag.Bool("program", false, "emit a standalone program entry instead of an exported function")
 	disable := flag.String("no-opt", "", "experiment only: comma-separated cell-regs,word-temps")
 	out := flag.String("o", "", "link executable to this path (requires -program)")
+	profile := flag.Bool("timings", false, "report compiler phase wall times as JSON on stderr")
 	flag.Parse()
 	if flag.NArg() != 1 || !filepath.IsAbs(*fe) || !filepath.IsAbs(*sema) || (*program == (*fn != "")) || (*out != "" && !*program) {
 		fmt.Fprintln(os.Stderr, "usage: forge-aevix -frontend /path -sema /path (-function name | -program [-o executable]) input.aev")
@@ -32,10 +33,19 @@ func main() {
 		fmt.Fprintln(os.Stderr, "forge-aevix:", err)
 		os.Exit(2)
 	}
+	var timings compileTimings
+	if *profile {
+		timings = make(compileTimings)
+	}
+	done := timings.track("total")
 	if *out != "" {
-		err = buildExecutableWithOptions(*fe, *sema, flag.Arg(0), *out, opts)
+		err = buildExecutableProfile(*fe, *sema, flag.Arg(0), *out, opts, timings)
 	} else {
-		err = runWithOptions(*fe, *sema, *fn, flag.Arg(0), os.Stdout, opts)
+		err = runProfile(*fe, *sema, *fn, flag.Arg(0), os.Stdout, opts, timings)
+	}
+	done()
+	if timings != nil {
+		timings.write(os.Stderr)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "forge-aevix:", err)
@@ -79,6 +89,10 @@ func run(fe, sema, fn, source string, out io.Writer) error {
 }
 
 func runWithOptions(fe, sema, fn, source string, out io.Writer, opts forge.DarwinOptions) error {
+	return runProfile(fe, sema, fn, source, out, opts, nil)
+}
+
+func runProfile(fe, sema, fn, source string, out io.Writer, opts forge.DarwinOptions, timings compileTimings) error {
 	dir, err := os.MkdirTemp("", "forge-aevix-")
 	if err != nil {
 		return err
@@ -95,18 +109,28 @@ func runWithOptions(fe, sema, fn, source string, out io.Writer, opts forge.Darwi
 		cmd.Stderr = os.Stderr
 		return cmd.Run()
 	}
+	done := timings.track("snapshot")
 	snapshot, err := snapshotLocalSources(dir, fe, source, call)
+	done()
 	if err != nil {
 		return err
 	}
-	if err := call(fe, snapshot, "-o", ast); err != nil {
+	done = timings.track("frontend")
+	err = call(fe, snapshot, "-o", ast)
+	done()
+	if err != nil {
 		return fmt.Errorf("native frontend: %w", err)
 	}
-	if err := call(sema, ast, snapshot); err != nil {
+	done = timings.track("semantic_check")
+	err = call(sema, ast, snapshot)
+	done()
+	if err != nil {
 		return fmt.Errorf("native sema: %w", err)
 	}
+	done = timings.track("lower_ir")
 	checked, err := readBounded(ast, 256<<10)
 	if err != nil {
+		done()
 		return err
 	}
 	var flow forge.Module
@@ -115,8 +139,11 @@ func runWithOptions(fe, sema, fn, source string, out io.Writer, opts forge.Darwi
 	} else {
 		flow, err = forge.LowerCheckedAevix(checked, fn)
 	}
+	done()
 	if err != nil {
 		return err
 	}
+	done = timings.track("emit_assembly")
+	defer done()
 	return forge.EmitDarwinARM64ModuleWithOptions(out, flow, opts)
 }
