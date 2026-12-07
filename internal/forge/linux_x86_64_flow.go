@@ -73,7 +73,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 
 	if f.Void || f.RefMask|f.F32Args|f.F64Args != 0 || f.FloatResult != 0 ||
 		(!program && (f.I32Args|f.U32Args|f.U64Args != 0 || f.I32Result || f.U32Result || f.U64Result)) ||
-		f.F32Cells|f.F64Cells != 0 || f.SliceNarrow != 0 || (!program && (len(f.Arrays) != 0 || f.Epochs != 0 || f.Slices != 0)) || !textOK ||
+		f.F32Cells|f.F64Cells != 0 || (!program && (len(f.Arrays) != 0 || f.Epochs != 0 || f.Slices != 0)) || !textOK ||
 		(!program && len(f.TextParams) != 0) || len(f.SliceParams) != 0 {
 		return fmt.Errorf("Linux x86-64 flow currently only supports scalar words and local word cells")
 	}
@@ -300,11 +300,16 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovl %d(%%rsp), %%eax\n", slot(v.A))
 			case AllocSlice:
 				label := fmt.Sprintf(".Lforge_linux_slice_alloc_%d_%d_%d", index, i, j)
+				width := f.sliceElementBytes(int(v.Imm))
+				shift := 2
+				if width == 8 {
+					shift = 3
+				}
 				// Check the full word before narrowing the allocation size.
-				put("\tmovq %d(%%rsp), %%rax\n\ttestq %%rax, %%rax\n\tjz %s_bad\n\tcmpq $%d, %%rax\n\tjbe %s_ok\n", slot(v.A), label, maxSliceLength(8), label)
+				put("\tmovq %d(%%rsp), %%rax\n\ttestq %%rax, %%rax\n\tjz %s_bad\n\tcmpq $%d, %%rax\n\tjbe %s_ok\n", slot(v.A), label, maxSliceLength(width), label)
 				put("%s_bad:\n\tcall __aevix_invalid_array_length@PLT\n\tud2\n%s_ok:\n", label, label)
-				put("\tmovq %%rax, %d(%%rsp)\n\tleaq (,%%rax,8), %%rdi\n\tcall %s@PLT\n", sliceLen(v.Imm), linuxRuntimeName(v.Op))
-				put("\tmovq %%rax, %d(%%rsp)\n\tmovq %%rax, %%rdi\n\tmovq %d(%%rsp), %%rdx\n\tshlq $3, %%rdx\n\txorl %%esi, %%esi\n\tcall memset@PLT\n", slicePtr(v.Imm), sliceLen(v.Imm))
+				put("\tmovq %%rax, %d(%%rsp)\n\tleaq (,%%rax,%d), %%rdi\n\tcall %s@PLT\n", sliceLen(v.Imm), width, linuxRuntimeName(v.Op))
+				put("\tmovq %%rax, %d(%%rsp)\n\tmovq %%rax, %%rdi\n\tmovq %d(%%rsp), %%rdx\n\tshlq $%d, %%rdx\n\txorl %%esi, %%esi\n\tcall memset@PLT\n", slicePtr(v.Imm), sliceLen(v.Imm), shift)
 				continue
 			case LenSlice:
 				put("\tmovq %d(%%rsp), %%rax\n", sliceLen(v.Imm))
@@ -314,10 +319,22 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovl %%eax, %%esi\n\tleaq .Lforge_linux_array_oob(%%rip), %%rdi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n\tmovl $1, %%edi\n\tcall exit@PLT\n\tud2\n%s:\n", label)
 			case LoadSliceElement, StoreSliceElement:
 				put("\tmovq %d(%%rsp), %%rcx\n\tmovq %d(%%rsp), %%rdx\n", slot(v.A), slicePtr(v.Imm))
+				width := f.sliceElementBytes(int(v.Imm))
 				if v.Op == LoadSliceElement {
-					put("\tmovq (%%rdx,%%rcx,8), %%rax\n")
+					switch {
+					case width == 8:
+						put("\tmovq (%%rdx,%%rcx,8), %%rax\n")
+					case f.SliceUnsigned&(1<<v.Imm) != 0:
+						put("\tmovl (%%rdx,%%rcx,4), %%eax\n")
+					default:
+						put("\tmovslq (%%rdx,%%rcx,4), %%rax\n")
+					}
 				} else {
-					put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, (%%rdx,%%rcx,8)\n", slot(v.B))
+					if width == 8 {
+						put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, (%%rdx,%%rcx,8)\n", slot(v.B))
+					} else {
+						put("\tmovl %d(%%rsp), %%eax\n\tmovl %%eax, (%%rdx,%%rcx,4)\n", slot(v.B))
+					}
 					continue
 				}
 			case CheckIndex:

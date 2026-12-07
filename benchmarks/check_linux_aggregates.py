@@ -29,6 +29,14 @@ CASES = {
     "flat_struct_bool": [ok(b"true 3 false 7\nfalse 7 true 3\ntrue false 7 3\n")],
     "flat_struct_copy": [ok(b"7 3\n3 7 7 7\n3 7\n")],
     "flat_struct_narrow": [ok(b"-1 4294967295 20\n-2 0 -2\n")],
+    "narrow_slices": [ok(b"2 2 -1 4294967295\n-2 0 -2\n")],
+    "linux_local_narrow_slices": [
+        ok(b"before\n2 0 0\n-2147483648 4294967295 7 -2\n", "0"),
+        (("1",), (1, EARLY, ALLOCATION_ERROR)),
+        (("2",), (1, EARLY, ALLOCATION_ERROR)),
+        out_of_bounds(b"before\n2 0 0\n", 2, 2, "3"),
+        out_of_bounds(b"before\n2 0 0\n", -1, 2, "4"),
+    ],
     "linux_local_i64_slices": [
         ok(SLICE, "0"),
         *[((mode,), (1, EARLY, ALLOCATION_ERROR)) for mode in ("1", "2", "3")],

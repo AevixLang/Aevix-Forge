@@ -62,8 +62,8 @@ func TestLinuxNumericProgram(t *testing.T) {
 		}
 	}
 	out.Reset()
-	if err := runTargetProfile(fe, sema, "", "../../examples/narrow_slices.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
-		t.Fatal("unsupported narrow Linux slices must not emit")
+	if err := runTargetProfile(fe, sema, "", "../../examples/import_slice_borrow/main.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
+		t.Fatal("unsupported borrowed Linux slices must not emit")
 	}
 	checkStandalone(t, "linux_numeric_program.aev", "55 10\n")
 }
@@ -473,4 +473,22 @@ func TestLinuxOwnedI64Slices(t *testing.T) {
 		t.Fatal("expected runtime-backed zero-initialized checked slices")
 	}
 	checkStandalone(t, "linux_local_i64_slices.aev", "before\n4 0 0\n4 7 11 0\n")
+}
+
+func TestLinuxOwnedNarrowSlices(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/linux_local_narrow_slices.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, instruction := range []string{"movslq (%rdx,%rcx,4), %rax", "movl (%rdx,%rcx,4), %eax", "movl %eax, (%rdx,%rcx,4)", "cmpq $536870911"} {
+		if !strings.Contains(out.String(), instruction) {
+			t.Fatalf("missing %q", instruction)
+		}
+	}
 }
