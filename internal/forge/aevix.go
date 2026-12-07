@@ -419,8 +419,8 @@ func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
 	if n == nil || n.Type != "CmpOp" {
 		return 0, false, fmt.Errorf("unsupported Aevix condition: expected a signed i64 comparison")
 	}
-	if l.isF64Expr(c, n.Left, 0) || l.isF64Expr(c, n.Right, 0) {
-		id, err := l.compareF64(c, n)
+	if width := l.floatExprWidth(c, n.Left, 0); width != 0 || l.floatExprWidth(c, n.Right, 0) != 0 {
+		id, err := l.compareFloat(c, n, width)
 		return id, false, err
 	}
 	left, right := l.enumOperand(c, n.Left), l.enumOperand(c, n.Right)
@@ -691,11 +691,15 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				c = next
 				continue
 			}
-			if s.VarType == "f64" || s.VarType == "float" {
+			if s.VarType == "f64" || s.VarType == "float" || s.VarType == "f32" {
 				if name == "" || shadow || cellShadow || l.flow.Cells >= 64 {
 					return nil, fmt.Errorf("unsupported f64 local declaration")
 				}
-				if err := l.bindF64(c, name, s.Value); err != nil {
+				width := 64
+				if s.VarType == "f32" {
+					width = 32
+				}
+				if err := l.bindFloat(c, name, s.Value, width); err != nil {
 					return nil, err
 				}
 				continue
@@ -846,8 +850,8 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if !ok && !addressable {
 				return nil, fmt.Errorf("unsupported assignment to %q", name)
 			}
-			if addressable && l.isF64Cell(ref) {
-				if err := l.assignF64(c, ref, s.Op, s.Value); err != nil {
+			if width := l.floatCellWidth(ref); addressable && width != 0 {
+				if err := l.assignFloat(c, ref, s.Op, s.Value, width); err != nil {
 					return nil, err
 				}
 				continue
@@ -1340,12 +1344,12 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 }
 
 func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
-	if l.isF64Expr(c, n, 0) {
-		val, err := l.exprF64(c, n, 0)
+	if width := l.floatExprWidth(c, n, 0); width != 0 {
+		val, err := l.exprFloat(c, n, 0, width)
 		if err != nil {
 			return nil, err
 		}
-		_, err = l.append(c, Inst{Op: PrintF64, A: val})
+		_, err = l.append(c, Inst{Op: floatingOp(PrintF64, width), A: val})
 		return c, err
 	}
 	if val := l.enumOperand(c, n); val.typ != "" {
@@ -1454,7 +1458,7 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 			return 0, fmt.Errorf("invalid variable")
 		}
 		if ref, ok := c.cells[id]; ok {
-			if l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) || l.enumType(ref) != "" || l.isF64Cell(ref) {
+			if l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) || l.enumType(ref) != "" || l.floatCellWidth(ref) != 0 {
 				return 0, fmt.Errorf("non-integer variable is not an i64 expression")
 			}
 			return l.memory(c, LoadCell, ref, 0)
@@ -1543,7 +1547,7 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 				return 0, fmt.Errorf("ref argument requires an addressable i64 variable")
 			}
 			ref, ok := c.cells[name]
-			if !ok || l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) || l.enumType(ref) != "" || l.isF64Cell(ref) {
+			if !ok || l.isBool(ref) || l.isText(ref) || l.isI32(ref) || l.isU32(ref) || l.isArray(ref) || l.isSlice(ref) || l.isStruct(ref) || l.enumType(ref) != "" || l.floatCellWidth(ref) != 0 {
 				return 0, fmt.Errorf("ref argument is not an addressable i64")
 			}
 			if refs == nil {

@@ -13,6 +13,9 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("local-f32", func(t *testing.T) {
+		checkStandalone(t, "local_f32.aev", "16777216.000000 16777216.000000 true false inf\n0.000000\n")
+	})
 	t.Run("local-f64", func(t *testing.T) {
 		checkStandalone(t, "local_f64.aev", "4.000000 0.333333 -0.000000\ninf -inf nan\nfalse false false false false false true\n3.000000 true true true true\n")
 	})

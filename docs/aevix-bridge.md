@@ -144,8 +144,11 @@ arithmetic `+`, `-`, `*`, `/`, unary negation and compound assignments
 with matching operand types. All six comparisons are ordered, including
 `!=`: comparing NaN with any value is false. Program-level printing uses
 `%f`, preserving signed zero and the platform's NaN/infinity spelling.
-No f32, floating calls/returns, mixed integer/float operators, casts,
-or floating remainder yet.
+Explicit `f32` locals support the same binary arithmetic, comparisons and
+compound assignments at binary32 precision, widening only for printing.
+A plain float literal can initialize a binary32 local, but float operands
+in arithmetic and comparisons must have matching widths. No f32 unary
+negation, floating calls/returns, casts or remainder yet.
 
 ## Standalone scalar program
 

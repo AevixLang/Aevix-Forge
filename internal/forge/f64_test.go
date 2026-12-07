@@ -5,6 +5,27 @@ import (
 	"testing"
 )
 
+func TestFloatingWidthsDoNotMix(t *testing.T) {
+	f := Flow{Cells: 2, F32Cells: 1, F64Cells: 2, Blocks: []Block{{Values: []Inst{
+		{Op: F32Const, Imm: 0x3f800000}, {Op: StoreF32, A: 0, B: 0},
+		{Op: F64Const, Imm: 0x3ff0000000000000}, {Op: StoreF64, A: 1, B: 2},
+		{Op: LoadF32, A: 0}, {Op: LoadF64, A: 1},
+		{Op: AddF32, A: 0, B: 4}, {Op: Const},
+	}, End: Term{Op: Ret, Value: 7}}}}
+	if err := f.Verify(); err != nil {
+		t.Fatal(err)
+	}
+	out := &f.Blocks[0].Values[6]
+	*out = Inst{Op: CmpF64, A: 4, B: 5}
+	if err := f.Verify(); err == nil || !strings.Contains(err.Error(), "floating binary operation") {
+		t.Fatalf("mixed-width comparison accepted: %v", err)
+	}
+	*out = Inst{Op: StoreF64, A: 0, B: 5}
+	if err := f.Verify(); err == nil || !strings.Contains(err.Error(), "floating cell access") {
+		t.Fatalf("f64 write to f32 cell accepted: %v", err)
+	}
+}
+
 func TestF64FlowKeepsValuesAndCellsSeparate(t *testing.T) {
 	fixture := func() Flow {
 		return Flow{Cells: 1, F64Cells: 1, Blocks: []Block{{Values: []Inst{
@@ -19,7 +40,7 @@ func TestF64FlowKeepsValuesAndCellsSeparate(t *testing.T) {
 		name, diagnostic string
 		mutate           func(*Flow)
 	}{
-		{"word into FP store", "f64 cell access", func(f *Flow) { f.Blocks[0].Values[0].Op = Const }},
+		{"word into FP store", "floating cell access", func(f *Flow) { f.Blocks[0].Values[0].Op = Const }},
 		{"FP returned as word", "ret requires a word", func(f *Flow) { f.Blocks[0].End.Value = 3 }},
 		{"word reads FP cell", "invalid cell", func(f *Flow) {
 			f.Blocks[0].Memory = map[int]CellRef{2: {Index: 0}}

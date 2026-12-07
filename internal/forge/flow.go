@@ -55,7 +55,25 @@ const (
 	NegF64
 	CmpF64 // Imm: ordered comparison predicate
 	PrintF64
+	// Keep the binary32 instruction family in the same order as binary64.
+	F32Const
+	LoadF32
+	StoreF32
+	AddF32
+	SubF32
+	MulF32
+	DivF32
+	NegF32
+	CmpF32
+	PrintF32
 )
+
+func fpWidthOp(op Op) (Op, bool) {
+	if op >= F32Const && op <= PrintF32 {
+		return op - (F32Const - F64Const), true
+	}
+	return op, false
+}
 
 const (
 	fpEQ int64 = iota
@@ -101,7 +119,8 @@ type Flow struct {
 	Void          bool
 	Texts         []string // interned UTF-8 bytes; program entry only
 	TextCells     uint64
-	F64Cells      uint64      // floating cells have no word or reference access
+	F64Cells      uint64 // floating cells have no word or reference access
+	F32Cells      uint64
 	Epochs        int         // syntactic epoch sites, numbered from one
 	TextOwners    map[int]int // cell to owner site; missing means root
 	Blocks        []Block
@@ -178,7 +197,10 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if f.F64Cells>>f.Cells != 0 || f.F64Cells&f.TextCells != 0 {
 		return fmt.Errorf("invalid f64 cells")
 	}
-	fpCell := func(i int) bool { return i >= 0 && i < f.Cells && f.F64Cells&(1<<i) != 0 }
+	if f.F32Cells>>f.Cells != 0 || f.F32Cells&(f.F64Cells|f.TextCells) != 0 {
+		return fmt.Errorf("invalid f32 cells")
+	}
+	fpCells := f.F64Cells | f.F32Cells
 	unique := make(map[string]bool, len(f.Texts))
 	textBytes := 0
 	for _, str := range f.Texts {
@@ -199,7 +221,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		if ref.Incoming {
 			return ref.Index >= 0 && ref.Index < 8 && f.RefMask&(1<<ref.Index) != 0
 		}
-		return ref.Index >= 0 && ref.Index < f.Cells && !textCell(ref.Index) && !fpCell(ref.Index)
+		return ref.Index >= 0 && ref.Index < f.Cells && !textCell(ref.Index) && fpCells&(1<<ref.Index) == 0
 	}
 	total := 0
 	for i, b := range f.Blocks {
@@ -210,7 +232,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		if b.Params+len(b.Values) > 256 || total > 256 {
 			return fmt.Errorf("block %d: value limit exceeded", i)
 		}
-		const word, condition, unavailable, checkedIndex, checkedSliceIndex, floating = 0, 1, 2, 3, 4, 5
+		const word, condition, unavailable, checkedIndex, checkedSliceIndex, floating64, floating32 = 0, 1, 2, 3, 4, 5, 6
 		var kinds [256]uint8
 		var arrayFor [256]int64
 		if i == 0 {
@@ -222,40 +244,45 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		}
 		callCount, memoryCount := 0, 0
 		isWord := func(v, before int) bool { return v >= 0 && v < before && kinds[v] == word }
-		isFP := func(v, before int) bool { return v >= 0 && v < before && kinds[v] == floating }
+		isFP := func(v, before int, kind uint8) bool { return v >= 0 && v < before && kinds[v] == kind }
 		for j, v := range b.Values {
 			here := b.Params + j
-			switch v.Op {
+			op, narrow := fpWidthOp(v.Op)
+			fpKind, fpMask := uint8(floating64), f.F64Cells
+			if narrow {
+				fpKind, fpMask = floating32, f.F32Cells
+			}
+			switch op {
 			case Const:
 			case F64Const:
-				if v.A != 0 || v.B != 0 {
-					return fmt.Errorf("invalid f64 constant")
+				if v.A != 0 || v.B != 0 || (narrow && uint64(v.Imm)>>32 != 0) {
+					return fmt.Errorf("invalid floating constant")
 				}
-				kinds[here] = floating
+				kinds[here] = fpKind
 			case LoadF64, StoreF64:
-				if !fpCell(v.A) || v.Imm != 0 || (v.Op == LoadF64 && v.B != 0) ||
-					(v.Op == StoreF64 && !isFP(v.B, here)) {
-					return fmt.Errorf("invalid f64 cell access")
+				if v.A < 0 || v.A >= f.Cells || fpMask&(1<<v.A) == 0 || v.Imm != 0 ||
+					(op == LoadF64 && v.B != 0) || (op == StoreF64 && !isFP(v.B, here, fpKind)) {
+					return fmt.Errorf("invalid floating cell access")
 				}
-				kinds[here] = floating
-				if v.Op == StoreF64 {
+				kinds[here] = fpKind
+				if op == StoreF64 {
 					kinds[here] = unavailable
 				}
 			case AddF64, SubF64, MulF64, DivF64, CmpF64:
-				if !isFP(v.A, here) || !isFP(v.B, here) ||
-					(v.Op != CmpF64 && v.Imm != 0) || (v.Op == CmpF64 && (v.Imm < fpEQ || v.Imm > fpGE)) {
-					return fmt.Errorf("invalid f64 binary operation")
+				if !isFP(v.A, here, fpKind) || !isFP(v.B, here, fpKind) ||
+					(op != CmpF64 && v.Imm != 0) || (op == CmpF64 && (v.Imm < fpEQ || v.Imm > fpGE)) {
+					return fmt.Errorf("invalid floating binary operation")
 				}
-				kinds[here] = floating
-				if v.Op == CmpF64 {
+				kinds[here] = fpKind
+				if op == CmpF64 {
 					kinds[here] = condition
 				}
 			case NegF64, PrintF64:
-				if !isFP(v.A, here) || v.B != 0 || v.Imm != 0 || (v.Op == PrintF64 && !allowPrint) {
-					return fmt.Errorf("invalid f64 unary operation")
+				if !isFP(v.A, here, fpKind) || v.B != 0 || v.Imm != 0 || (op == PrintF64 && !allowPrint) {
+					return fmt.Errorf("invalid floating unary operation")
 				}
-				kinds[here] = floating
-				if v.Op == PrintF64 {
+				kinds[here] = fpKind
+				if op == PrintF64 {
 					kinds[here] = unavailable
 				}
 			case AllocSlice:
