@@ -61,9 +61,19 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 		_, sliceLength := l.sliceLengthOperand(c, n)
 		return arrayLength || sliceLength || l.isI32Call(n) || l.isTextLen(c, n) || isByteAt(n) || l.isParseTextI32(c, n) || isArgCount(n) || isFileI32(n) || (n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0)
 	case "Add", "Sub", "Mul", "Div", "Mod":
-		return l.isI32Expr(c, n.Left, depth+1) && l.isI32Expr(c, n.Right, depth+1)
+		left := l.isI32Expr(c, n.Left, depth+1)
+		right := l.isI32Expr(c, n.Right, depth+1)
+		return left && (right || fitsI32Literal(n.Right)) || right && fitsI32Literal(n.Left)
 	}
 	return false
+}
+
+func fitsI32Literal(n *aevNode) bool {
+	if n == nil || n.Type != "Number" || len(n.Value) == 0 || string(n.Value) == "null" {
+		return false
+	}
+	var number int32
+	return json.Unmarshal(n.Value, &number) == nil
 }
 
 // exprI32 leaves a canonical sign-extended word. Widening then narrowing
@@ -188,11 +198,11 @@ func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 		}
 		return 0, fmt.Errorf("unsupported signed i32 call %q", n.Callee)
 	} else {
-		left, e := l.exprI32(c, n.Left, depth+1)
+		left, e := l.i32Operand(c, n.Left, depth+1)
 		if e != nil {
 			return 0, e
 		}
-		right, e := l.exprI32(c, n.Right, depth+1)
+		right, e := l.i32Operand(c, n.Right, depth+1)
 		if e != nil {
 			return 0, e
 		}

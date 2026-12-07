@@ -1878,6 +1878,14 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 			}
 			integerExpr := l.expr
 			if params[i].VarType == "i32" {
+				if arg.Type == "Number" {
+					v, err := l.i32Operand(c, arg, depth+1)
+					if err != nil {
+						return 0, err
+					}
+					argv[i] = v
+					continue
+				}
 				if !l.isI32Expr(c, arg, depth+1) {
 					return 0, fmt.Errorf("i32 arguments require explicit i32 expressions")
 				}

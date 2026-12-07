@@ -1,0 +1,12 @@
+struct Code { value: int, state: int }
+func pack(status: int): Code {
+    return Code { 0 - status, status + 1 };
+}
+func add(a: int, b: i32): int {
+    return a + b;
+}
+let sample = pack(4);
+let high: int = 2147483647;
+let wrap: int = high + 1;
+let quotient: int = high / 2;
+print sample.value, sample.state, wrap, quotient, add(high, 1);
