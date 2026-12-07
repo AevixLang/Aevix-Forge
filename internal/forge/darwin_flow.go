@@ -6,25 +6,38 @@ import (
 	"strings"
 )
 
+// DarwinOptions disables selected code generation optimizations for controlled
+// comparisons. Its zero value is the normal optimized configuration.
+type DarwinOptions struct {
+	DisableCellRegisters bool
+	DisableWordTemps     bool
+}
+
 // EmitDarwinARM64Flow emits a verified standalone function.
 func EmitDarwinARM64Flow(w io.Writer, f Flow) error {
 	if err := f.Verify(); err != nil {
 		return err
 	}
-	return emitDarwinModule(w, Module{Functions: []Flow{f}})
+	return emitDarwinModule(w, Module{Functions: []Flow{f}}, DarwinOptions{})
 }
 
 // EmitDarwinARM64Module emits one C-exported entry and private, numeric
 // labels for the remaining functions. A caller has a 16-byte aligned frame
 // and keeps live operands in its stack slots across the call.
 func EmitDarwinARM64Module(w io.Writer, m Module) error {
+	return EmitDarwinARM64ModuleWithOptions(w, m, DarwinOptions{})
+}
+
+// EmitDarwinARM64ModuleWithOptions verifies and emits a module with selected
+// optimizations disabled, without changing the source or its semantics.
+func EmitDarwinARM64ModuleWithOptions(w io.Writer, m Module, opts DarwinOptions) error {
 	if err := m.Verify(); err != nil {
 		return err
 	}
-	return emitDarwinModule(w, m)
+	return emitDarwinModule(w, m, opts)
 }
 
-func emitDarwinModule(w io.Writer, m Module) error {
+func emitDarwinModule(w io.Writer, m Module, opts DarwinOptions) error {
 	var out strings.Builder
 	out.WriteString(".text\n")
 	entryName := "_aevix_forge_entry"
@@ -45,7 +58,7 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	}
 	hasArrays := false
 	for i, f := range m.Functions {
-		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions, allocating, recursiveReach&(1<<i) != 0, hasArgs && i == m.Entry, hasArgText && i == m.Entry)
+		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions, allocating, recursiveReach&(1<<i) != 0, hasArgs && i == m.Entry, hasArgText && i == m.Entry, opts)
 		hasArrays = hasArrays || len(f.Arrays) != 0 || f.Slices != 0
 	}
 	if hasArgs {
@@ -128,7 +141,7 @@ func darwinCellRegisters(f Flow) (regs [64]int, count int) {
 	return regs, count
 }
 
-func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow, allocating uint32, recursiveDepth, captureArgs, captureArgv bool) {
+func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow, allocating uint32, recursiveDepth, captureArgs, captureArgv bool, opts DarwinOptions) {
 	nonLeaf := false
 	slots := 0
 	for _, b := range f.Blocks {
@@ -195,7 +208,11 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			}
 		}
 	}
-	cellRegs, savedRegs := darwinCellRegisters(f)
+	var cellRegs [64]int
+	savedRegs := 0
+	if !opts.DisableCellRegisters {
+		cellRegs, savedRegs = darwinCellRegisters(f)
+	}
 	literalCells := flowLiteralCells(f)
 	i32PositiveEntries := flowI32PositiveEntries(f, literalCells)
 	var addressed [64]bool
@@ -307,7 +324,10 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		// Capabilities have no non-array uses. For a known-safe index the
 		// matching accesses can use a direct frame offset instead.
 		staticIndexes := [256]int{}
-		temps := darwinBlockTemps(b, f.Void)
+		var temps [256]int
+		if !opts.DisableWordTemps {
+			temps = darwinBlockTemps(b, f.Void)
+		}
 		var fpTemps [256]int
 		if f.F32Cells|f.F64Cells != 0 {
 			fpTemps = darwinFloatTemps(b, f.Void)

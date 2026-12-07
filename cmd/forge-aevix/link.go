@@ -10,11 +10,17 @@ import (
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"aevixforge/internal/forge"
 )
 
 // Build and verify in the destination directory, then rename in one operation
 // so an existing executable remains usable if compilation or linking fails.
 func buildExecutable(fe, sema, src, output string) error {
+	return buildExecutableWithOptions(fe, sema, src, output, forge.DarwinOptions{})
+}
+
+func buildExecutableWithOptions(fe, sema, src, output string, opts forge.DarwinOptions) error {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		return fmt.Errorf("executable output currently requires macOS ARM64")
 	}
@@ -60,7 +66,7 @@ func buildExecutable(fe, sema, src, output string) error {
 	if err != nil {
 		return err
 	}
-	genErr := run(fe, sema, "", src, asm)
+	genErr := runWithOptions(fe, sema, "", src, asm, opts)
 	closeErr := asm.Close()
 	if genErr != nil {
 		return genErr
