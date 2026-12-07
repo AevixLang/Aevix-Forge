@@ -1,0 +1,23 @@
+enum Gate { start, done }
+func note(value: i64) {
+    print value;
+}
+let state = Gate.start;
+let a: i64 = 11;
+let b: i64 = 22;
+while (true) {
+    epoch {
+        match (state) {
+            case Gate.start => {
+                defer note(a);
+                state = Gate.done;
+                continue;
+            }
+            case Gate.done => {
+                defer note(b);
+                break;
+            }
+        }
+    }
+}
+print "end";

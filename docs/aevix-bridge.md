@@ -132,8 +132,10 @@ Top-level enums support up to 16 distinct variants per type. Named
 variants and local variables retain their nominal type; initialization
 and reassignment accept matching enum values only. Program-level
 printing uses variant names. Equality and inequality compare tags
-within one type. Enum parameters, returns, casts and `match` are not
-yet supported.
+within one type. Statement `match` supports distinct variants of one
+enum, either exhaustive or with a default arm. Enum parameters, returns,
+casts, integer/range patterns, and `match` as an expression remain outside
+the supported subset.
 
 ## Standalone scalar program
 

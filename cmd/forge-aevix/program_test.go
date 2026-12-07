@@ -13,6 +13,12 @@ import (
 )
 
 func TestStandaloneScalarProgram(t *testing.T) {
+	t.Run("enum-match-cleanup", func(t *testing.T) {
+		checkStandalone(t, "enum_match_cleanup.aev", "11\n22\nend\n")
+	})
+	t.Run("enum-match", func(t *testing.T) {
+		checkStandalone(t, "enum_match.aev", "b\nother\n7\n")
+	})
 	t.Run("nominal-local-enums", func(t *testing.T) {
 		checkStandalone(t, "local_enums.aev", "green blue red green\ntrue true\nequal\n")
 	})

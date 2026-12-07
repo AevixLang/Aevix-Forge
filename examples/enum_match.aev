@@ -1,0 +1,25 @@
+enum Color { red, green, blue }
+func choose(flag: i64): i64 {
+    let c = Color.green;
+    let zero: i64 = 0;
+    if (flag == zero) {
+        c = Color.red;
+    }
+    match (c) {
+        case Color.red => { let x: i64 = 5; return x; }
+        case Color.green => { let x: i64 = 7; return x; }
+        case Color.blue => { let x: i64 = 9; return x; }
+    }
+}
+let current = Color.blue;
+match (current) {
+    case Color.red => { print "r"; }
+    case Color.green => { print "g"; }
+    case Color.blue => { print "b"; }
+}
+match (current) {
+    case Color.green => { print "wrong"; }
+    default => { print "other"; }
+}
+let one: i64 = 1;
+print choose(one);

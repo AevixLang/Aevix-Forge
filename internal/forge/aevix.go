@@ -21,6 +21,9 @@ type aevNode struct {
 	Value                  json.RawMessage
 	Left, Right, Condition *aevNode
 	Object, Index          *aevNode
+	Scrutinee              *aevNode
+	Cases                  []aevMatchCase
+	DefaultBody            []aevNode `json:"default_body"`
 	Elements               []aevNode
 	Variants               []string
 	Fields                 []aevNode
@@ -951,6 +954,12 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				l.jump(no, join.block, names)
 			}
 			c = join
+		case "Match":
+			var err error
+			c, err = l.lowerEnumMatch(c, s, loop, depth)
+			if err != nil {
+				return nil, err
+			}
 		case "Epoch":
 			var err error
 			c, err = l.lowerEpoch(c, s.Body, loop, depth)
