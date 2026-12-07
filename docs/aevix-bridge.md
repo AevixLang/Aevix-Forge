@@ -102,7 +102,7 @@ A root-scope or direct epoch local `new i64[n]` accepts a positive integer liter
 checks the full count against the arena byte limit, and zeroes the allocation.
 An invalid literal is rejected at compile time. `len(a)` returns signed i32;
 indexing and indexed assignments
-require checked i32 indexes, with the destination checked before RHS
+accept checked i32 or u32 indexes, with the destination checked before RHS
 effects. The pointer and length are private to the function frame and
 cannot be reassigned or passed out. The verifier checks that allocation
 precedes every access. Root descriptors initialize once. An epoch-local

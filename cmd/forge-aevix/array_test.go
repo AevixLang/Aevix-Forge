@@ -29,3 +29,19 @@ let a: i64[3] = [3, 5, 7]; let zero: i32 = 0; let one: i32 = 1; let i: i32 = ` +
 		})
 	}
 }
+
+func TestUnsignedArrayIndexKeepsReferenceDiagnostic(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("requires Darwin ARM64 and built Aevix reference")
+	}
+	for _, tc := range []struct{ name, declaration string }{
+		{"fixed", "let data: i64[3] = [1, 2, 3];"},
+		{"slice", "let data = new i64[3];"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prog := tc.declaration + ` let i: u32 = 4294967295; print "before"; print data[i];`
+			checkProgramTrap(t, root, prog, "_exit", "before\narray index -1 out of bounds (size 3)\n", "")
+		})
+	}
+}

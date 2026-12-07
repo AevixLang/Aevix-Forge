@@ -147,8 +147,12 @@ func (l *aevLower) arrayIndex(c *aevCursor, node *aevNode, depth int) (checked, 
 		index, err = l.defaultIntegerLiteral(c, node.Index.Value)
 	} else if l.isI32Expr(c, node.Index, depth) {
 		index, err = l.exprI32(c, node.Index, depth)
+	} else if l.isU32Expr(c, node.Index, depth) {
+		// Native bounds checks use the same 32-bit lane, even for u32.
+		// On failure its low 32 bits are formatted as a signed index.
+		index, err = l.exprU32(c, node.Index, depth)
 	} else {
-		err = fmt.Errorf("array index requires i32 or a default integer literal")
+		err = fmt.Errorf("array index requires i32, u32 or a default integer literal")
 	}
 	if err != nil {
 		return

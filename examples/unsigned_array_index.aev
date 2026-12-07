@@ -1,0 +1,6 @@
+let a: i64[3] = [2, 4, 8];
+let b = new i64[3];
+let i: u32 = 2;
+let val: i64 = 42;
+b[i] = val;
+print a[i], b[i];
