@@ -20,18 +20,27 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 	if err := m.Verify(); err != nil {
 		return err
 	}
+	hasArgCount := false
 	for i, f := range m.Functions {
 		if err := checkLinuxScalarFlow(f, m.Program, i == m.Entry); err != nil {
 			return fmt.Errorf("function %d: %w", i, err)
+		}
+		for _, b := range f.Blocks {
+			for _, v := range b.Values {
+				hasArgCount = hasArgCount || v.Op == ArgCount
+			}
 		}
 	}
 	var out strings.Builder
 	out.WriteString(".text\n")
 	for i, f := range m.Functions {
-		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1, m.Program)
+		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1, m.Program, hasArgCount && i == m.Entry)
 	}
 	if m.Program {
 		out.WriteString(".section .rodata\n.Lforge_linux_print_i64:\n.asciz \"%lld\"\n")
+	}
+	if hasArgCount {
+		out.WriteString(".bss\n.p2align 2\n.Lforge_linux_arg_count:\n.zero 4\n")
 	}
 	out.WriteString(".section .note.GNU-stack,\"\",@progbits\n")
 	n, err := io.WriteString(w, out.String())
@@ -54,9 +63,9 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 		for _, v := range b.Values {
 			switch v.Op {
 			case Const, Add, Sub, Mul, Eq, Ult, Slt, Slt32, SignI32, ZeroU32, Call, LoadCell, StoreCell:
-			case PrintWord, PrintSpace, PrintLine:
+			case PrintWord, PrintSpace, PrintLine, ArgCount:
 				if !program {
-					return fmt.Errorf("Linux numeric output is only supported inside programs")
+					return fmt.Errorf("Linux process operations require a standalone program")
 				}
 			default:
 				return fmt.Errorf("unsupported Linux x86-64 flow opcode %d", v.Op)
@@ -75,7 +84,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 	return nil
 }
 
-func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module, program bool) {
+func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module, program, captureArgCount bool) {
 	slots, scratch := 0, 0
 	hasCall := false
 	for _, b := range f.Blocks {
@@ -116,6 +125,10 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		put("%s:\n", symbol)
 	}
 	put("%s:\n\tsubq $%d, %%rsp\n", fn, frame)
+	if captureArgCount {
+		// SysV main receives argc in edi; Aevix excludes argv[0].
+		put("\tmovl %%edi, %%eax\n\tsubl $1, %%eax\n\tmovl %%eax, .Lforge_linux_arg_count(%%rip)\n")
+	}
 	for i := 0; i < f.Blocks[0].Params; i++ {
 		if i < len(x8664ArgRegs) {
 			put("\tmovq %s, %d(%%rsp)\n", x8664ArgRegs[i], slot(i))
@@ -159,6 +172,8 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 					cond = "setl"
 				}
 				put("\tmovq %d(%%rsp), %%rax\n\tcmpq %d(%%rsp), %%rax\n\t%s %%al\n\tmovzbq %%al, %%rax\n", slot(v.A), slot(v.B), cond)
+			case ArgCount:
+				put("\tmovslq .Lforge_linux_arg_count(%%rip), %%rax\n")
 			case Slt32:
 				put("\tmovl %d(%%rsp), %%eax\n\tcmpl %d(%%rsp), %%eax\n\tsetl %%al\n\tmovzbq %%al, %%rax\n", slot(v.A), slot(v.B))
 			case SignI32:

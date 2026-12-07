@@ -115,3 +115,22 @@ func TestLinuxLocalNarrowArithmetic(t *testing.T) {
 	}
 	checkStandalone(t, "linux_narrow_arithmetic.aev", "-2147483648 4294967295 0 1\n")
 }
+
+func TestLinuxArgCount(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	source := "../../examples/linux_arg_count.aev"
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", source, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(out.String(), "movslq .Lforge_linux_arg_count(%rip)") != 2 ||
+		strings.Count(out.String(), "movl %eax, .Lforge_linux_arg_count(%rip)") != 1 {
+		t.Fatal("argument count should be captured once and read by both functions")
+	}
+	checkStandalone(t, "linux_arg_count.aev", "0 0\n")
+}

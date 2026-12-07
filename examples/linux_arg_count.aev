@@ -1,0 +1,6 @@
+func count_from_helper() : i64 {
+    return to_i64(argc());
+}
+let main_count: i32 = argc();
+let helper_count: i64 = count_from_helper();
+print main_count, helper_count;
