@@ -16,6 +16,8 @@ func linuxRuntimeName(op Op) string {
 		return "__aevix_invalid_integer_arithmetic"
 	case CheckI32, CheckU32, CheckNonnegative:
 		return "__aevix_invalid_numeric_conversion"
+	case SubstrText:
+		return "__aevix_substr"
 	case EpochBegin:
 		return "__aevix_epoch_begin"
 	case EpochEnd:
