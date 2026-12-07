@@ -1,0 +1,15 @@
+let kept: string = arg(0);
+let j: i32 = 1;
+let one: i32 = 1;
+let zero: i32 = 0;
+let negative: i32 = zero - one;
+let count: i32 = argc();
+while (j < count) {
+    epoch {
+        let local: string = arg(j);
+        print local + "!", to_i64(len(local));
+    }
+    j += one;
+}
+print to_i64(len(arg(count))), to_i64(len(arg(negative)));
+print kept;

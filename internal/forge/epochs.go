@@ -100,6 +100,10 @@ func (f Flow) verifyEpochs() error {
 				if depth(ins.A) < 0 || depth(ins.B) < 0 {
 					return fmt.Errorf("block %d: text comparison outside owner epoch", id)
 				}
+			case ArgText:
+				if depth(ins.A) != len(stack) {
+					return fmt.Errorf("block %d: argument text result must belong to active epoch", id)
+				}
 			case ConcatText:
 				if depth(ins.A) != len(stack) || depth(ins.B) < 0 || depth(int(ins.Imm)) < 0 {
 					return fmt.Errorf("block %d: concat result must belong to active epoch", id)

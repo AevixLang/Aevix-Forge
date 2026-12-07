@@ -99,8 +99,10 @@ calls and calls in imported modules. `defer` capture of `u64` and exported
 
 In standalone programs, `argc()` returns the number of CLI arguments
 excluding the executable name as an `i32`. It can also be called from
-private functions. Argument contents (`arg(i)`) and `std:args` are
-not yet supported.
+private functions. The program entry can read `arg(i32)` as an arena-owned
+string, with zero-based indexing and an empty string on out-of-range access.
+String bytes are preserved and copies obey the current epoch lifetime.
+Text values in private functions and `std:args` are not yet supported.
 
 Explicit fixed `i64[N]` local arrays support full literals, signed i32
 or default integer indexes, element reads and assignments `=`, `+=`,

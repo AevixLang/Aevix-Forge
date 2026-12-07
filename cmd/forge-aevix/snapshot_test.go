@@ -10,6 +10,15 @@ import (
 	"testing"
 )
 
+func TestProgramArgText(t *testing.T) {
+	t.Run("no arguments", func(t *testing.T) {
+		checkImportedProgram(t, "arg_text", "0 0\n\n")
+	})
+	t.Run("utf8-and-epochs", func(t *testing.T) {
+		checkImportedProgram(t, "arg_text", "a b! 3\n! 0\n猫! 3\n0 0\nпервый\n", "первый", "a b", "", "猫")
+	})
+}
+
 func TestProgramArgCount(t *testing.T) {
 	t.Run("no arguments", func(t *testing.T) {
 		checkImportedProgram(t, "import_arg_count", "0 0\n")

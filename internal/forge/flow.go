@@ -18,6 +18,7 @@ const (
 	PrintWord
 	PrintU64
 	ArgCount
+	ArgText
 	PrintText
 	PrintTextCell
 	SetText
@@ -407,6 +408,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if v.Op == PrintTextCell {
 					kinds[here] = unavailable
 				}
+			case ArgText:
+				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) || v.Imm != 0 {
+					return fmt.Errorf("block %d value %d: argument text requires a program text slot and word index", i, here)
+				}
+				kinds[here] = unavailable
 			case ArgCount:
 				if !allowPrint || v.A != 0 || v.B != 0 || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: argument count requires a program and no operands", i, here)

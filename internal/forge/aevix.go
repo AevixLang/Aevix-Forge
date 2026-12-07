@@ -1299,6 +1299,10 @@ func (l *aevLower) newTextCell(c *aevCursor) (int, error) {
 	return i, nil
 }
 
+func isArgText(n *aevNode) bool {
+	return n.Type == "Call" && n.Callee == "arg" && len(n.Args) == 1 && len(n.RefArgs) == 0
+}
+
 func (l *aevLower) isTextExpr(c *aevCursor, n *aevNode) bool {
 	return l.isTextExprDepth(c, n, 0)
 }
@@ -1307,7 +1311,7 @@ func (l *aevLower) isTextExprDepth(c *aevCursor, n *aevNode, depth int) bool {
 	if n == nil || depth > 32 {
 		return false
 	}
-	if n.Type == "String" {
+	if n.Type == "String" || isArgText(n) {
 		return true
 	}
 	if n.Type == "Add" {
@@ -1384,6 +1388,29 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 			return 0, err
 		}
 		_, err = l.append(c, Inst{Op: ConcatText, A: slot, B: a, Imm: int64(b)})
+		return slot, err
+	}
+	if n != nil && isArgText(n) {
+		arg := &n.Args[0]
+		var index int
+		var err error
+		if arg.Type == "Number" {
+			var value int32
+			if len(arg.Value) == 0 || string(arg.Value) == "null" || json.Unmarshal(arg.Value, &value) != nil {
+				return 0, fmt.Errorf("argument index literal outside i32 range")
+			}
+			index, err = l.append(c, Inst{Op: Const, Imm: int64(value)})
+		} else {
+			index, err = l.exprI32(c, arg, 0)
+		}
+		if err != nil {
+			return 0, err
+		}
+		slot, err := l.newTextCell(c)
+		if err != nil {
+			return 0, err
+		}
+		_, err = l.append(c, Inst{Op: ArgText, A: slot, B: index})
 		return slot, err
 	}
 	if n == nil || n.Type != "String" {

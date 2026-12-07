@@ -34,21 +34,25 @@ func emitDarwinModule(w io.Writer, m Module) error {
 	fmt.Fprintf(&out, ".globl %s\n", entryName)
 
 	allocating, recursiveReach := arenaEpochBarrier(m.Functions)
-	hasArgs := false
+	hasArgs, hasArgText := false, false
 	for _, f := range m.Functions {
 		for _, b := range f.Blocks {
 			for _, v := range b.Values {
-				hasArgs = hasArgs || v.Op == ArgCount
+				hasArgs = hasArgs || v.Op == ArgCount || v.Op == ArgText
+				hasArgText = hasArgText || v.Op == ArgText
 			}
 		}
 	}
 	hasArrays := false
 	for i, f := range m.Functions {
-		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions, allocating, recursiveReach&(1<<i) != 0, hasArgs && i == m.Entry)
+		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions, allocating, recursiveReach&(1<<i) != 0, hasArgs && i == m.Entry, hasArgText && i == m.Entry)
 		hasArrays = hasArrays || len(f.Arrays) != 0 || f.Slices != 0
 	}
 	if hasArgs {
 		out.WriteString(".section __DATA,__data\n.p2align 2\nLforge_arg_count:\n.long 0\n")
+	}
+	if hasArgText {
+		out.WriteString(".p2align 3\nLforge_argv:\n.quad 0\n")
 	}
 	if hasArrays {
 		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_array_oob:\n.asciz \"array index %d out of bounds (size %d)\\n\"\n")
@@ -124,14 +128,14 @@ func darwinCellRegisters(f Flow) (regs [64]int, count int) {
 	return regs, count
 }
 
-func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow, allocating uint32, recursiveDepth, captureArgs bool) {
+func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow, allocating uint32, recursiveDepth, captureArgs, captureArgv bool) {
 	nonLeaf := false
 	slots := 0
 	for _, b := range f.Blocks {
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -185,7 +189,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		for _, b := range f.Blocks {
 			for j, v := range b.Values {
 				if (v.Op == Call && allocating&(1<<b.Calls[j].Callee) != 0) ||
-					v.Op == ConcatText || (v.Op == AllocSlice && sliceScratch[v.Imm] == 0) {
+					v.Op == ConcatText || v.Op == ArgText || (v.Op == AllocSlice && sliceScratch[v.Imm] == 0) {
 					needsRuntimeEpoch = true
 				}
 			}
@@ -242,6 +246,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		// The language counts arguments after argv[0]. Private calls use
 		// the captured count, not the incoming register at their call site.
 		put("\tsub w9, w0, #1\n\tadrp x10, Lforge_arg_count@PAGE\n\tstr w9, [x10, Lforge_arg_count@PAGEOFF]\n")
+	}
+	if captureArgv {
+		put("\tadrp x9, Lforge_argv@PAGE\n\tstr x1, [x9, Lforge_argv@PAGEOFF]\n")
 	}
 	if nonLeaf {
 		put("\tstp x29, x30, [sp, #-16]!\n\tmov x29, sp\n")
@@ -652,6 +659,27 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				}
 				load(0, epochBase+int(v.Imm)-1)
 				put("\tbl ___aevix_epoch_end\n")
+				continue
+			case ArgText:
+				dst := v.A
+				label := fmt.Sprintf("Lforge_arg_%d_%d_%d", index, i, j)
+				argv := func(reg int) {
+					load(9, v.B)
+					put("\tsxtw x9, w9\n\tadd x9, x9, #1\n\tadrp x11, Lforge_argv@PAGE\n\tldr x11, [x11, Lforge_argv@PAGEOFF]\n\tldr x%d, [x11, x9, lsl #3]\n", reg)
+				}
+				load(9, v.B)
+				put("\ttbnz w9, #31, %s_empty\n\tadrp x10, Lforge_arg_count@PAGE\n\tldr w10, [x10, Lforge_arg_count@PAGEOFF]\n\tcmp w9, w10\n\tb.ge %s_empty\n", label, label)
+				argv(0)
+				put("\tbl _strlen\n")
+				// Process arguments are bounded by the OS, below the arena's i32 size limit.
+				store(0, textLenBase+dst)
+				put("\tbl ___aevix_alloc\n")
+				store(0, slots+dst)
+				argv(1)
+				load(2, textLenBase+dst)
+				put("\tbl _memcpy\n\tb %s_done\n%s_empty:\n\tadrp x9, Lforge_text_0@PAGE\n\tadd x9, x9, Lforge_text_0@PAGEOFF\n", label, label)
+				store(9, slots+dst)
+				put("\tstr xzr, [sp, #%d]\n%s_done:\n", 8*(textLenBase+dst), label)
 				continue
 			case SetText:
 				put("\tadrp x9, Lforge_text_%d@PAGE\n\tadd x9, x9, Lforge_text_%d@PAGEOFF\n", v.Imm, v.Imm)
