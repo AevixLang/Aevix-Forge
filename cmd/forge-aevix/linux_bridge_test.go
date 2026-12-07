@@ -328,3 +328,27 @@ func TestLinuxCheckedDivisionBridge(t *testing.T) {
 		}
 	}
 }
+
+func TestLinuxTypedIntegerCalls(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	fe, sema := filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema")
+	source := "../../examples/linux_typed_integer_calls.aev"
+	if err := runTargetProfile(fe, sema, "", source, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, instruction := range []string{"movslq %edi, %rax", "movl %esi, %eax", "call .Lforge_linux_func_0", "call .Lforge_linux_func_1"} {
+		if !strings.Contains(out.String(), instruction) {
+			t.Fatalf("missing %q", instruction)
+		}
+	}
+	out.Reset()
+	if err := runTargetProfile(fe, sema, "signed_next", source, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
+		t.Fatal("typed entry remains private; export should not emit")
+	}
+	checkStandalone(t, "linux_typed_integer_calls.aev", "-2147483631 17\n-2147483648 0 0 1 18446744073709551615\n")
+}

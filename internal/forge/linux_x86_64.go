@@ -6,6 +6,7 @@ import (
 )
 
 var x8664ArgRegs = [...]string{"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"}
+var x8664ArgRegs32 = [...]string{"%edi", "%esi", "%edx", "%ecx", "%r8d", "%r9d"}
 
 // EmitLinuxX8664 emits a SysV ELF leaf function for verified scalar IR.
 // The private spill frame leaves the six register arguments untouched until

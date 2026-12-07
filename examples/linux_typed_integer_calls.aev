@@ -1,0 +1,33 @@
+func mix(a: i32, b: u32, c: i64, d: u64, e: i32, text: string, f: u32): i64 {
+    let high: u64 = 9223372036854775808;
+    if (d < high) { return c; }
+    return to_i64(a) - to_i64(b) + c + to_i64(e) + to_i64(f) + to_i64(len(text));
+}
+func bridge(text: string, a: i32, b: u32, c: i64, d: u64, e: i32, f: u32): i64 {
+    return mix(a, b, c, d, e, text, f);
+}
+func signed_next(x: i32): i32 {
+    let one: i32 = 1;
+    return x + one;
+}
+func small_next(x: u32): u32 {
+    let one: u32 = 1;
+    return x + one;
+}
+func wide_next(x: u64): u64 {
+    let one: u64 = 1;
+    return x + one;
+}
+let a: i32 = -3;
+let b: u32 = 4294967295;
+let c: i64 = 17;
+let d: u64 = 18446744073709551615;
+let zero: u64 = 0;
+let sHigh: i32 = 2147483647;
+let e: i32 = signed_next(sHigh);
+let f: u32 = 4294967294;
+print bridge("雪%", a, b, c, d, e, f), bridge("雪%", a, b, c, zero, e, f);
+let small: u32 = small_next(b);
+let wide: u64 = wide_next(d);
+let roundtrip: u64 = wide_next(zero);
+print e, small, to_str(wide), to_str(roundtrip), to_str(d);

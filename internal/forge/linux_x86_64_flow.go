@@ -71,8 +71,8 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 	textOK := program || len(f.Texts) == 0 && f.TextCells == 0
 
-	if f.Void || f.RefMask|f.I32Args|f.U32Args|f.U64Args|f.F32Args|f.F64Args != 0 ||
-		f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0 ||
+	if f.Void || f.RefMask|f.F32Args|f.F64Args != 0 || f.FloatResult != 0 ||
+		(!program && (f.I32Args|f.U32Args|f.U64Args != 0 || f.I32Result || f.U32Result || f.U64Result)) ||
 		f.F32Cells|f.F64Cells != 0 || f.Slices != 0 || len(f.Arrays) != 0 || (!program && f.Epochs != 0) || !textOK ||
 		(!program && len(f.TextParams) != 0) || len(f.SliceParams) != 0 {
 		return fmt.Errorf("Linux x86-64 flow currently only supports scalar words and local word cells")
@@ -171,22 +171,45 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			put("\tmovq $0, %d(%%rsp)\n", cell(i))
 		}
 	}
-	incoming := func(lane, dest int) {
+	// Private by-value integer lanes use the same physical registers and
+	// stack slots. Canonicalize low 32 bits independently of the caller.
+	incoming := func(lane, dest int, mode Op) {
+		var source string
 		if lane < len(x8664ArgRegs) {
-			put("\tmovq %s, %d(%%rsp)\n", x8664ArgRegs[lane], dest)
+			if mode == SignI32 || mode == ZeroU32 {
+				source = x8664ArgRegs32[lane]
+			} else {
+				put("\tmovq %s, %d(%%rsp)\n", x8664ArgRegs[lane], dest)
+				return
+			}
 		} else {
-			put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", frame+8+8*(lane-len(x8664ArgRegs)), dest)
+			source = fmt.Sprintf("%d(%%rsp)", frame+8+8*(lane-len(x8664ArgRegs)))
 		}
+		switch mode {
+		case SignI32:
+			put("\tmovslq %s, %%rax\n", source)
+		case ZeroU32:
+			put("\tmovl %s, %%eax\n", source)
+		default:
+			put("\tmovq %s, %%rax\n", source)
+		}
+		put("\tmovq %%rax, %d(%%rsp)\n", dest)
 	}
 	lane := 0
 	for i := 0; i < f.Blocks[0].Params; i++ {
 		if x, ok := f.TextParams[i]; ok {
-			incoming(lane, cell(x))
-			incoming(lane+1, textLen(x))
+			incoming(lane, cell(x), LoadCell)
+			incoming(lane+1, textLen(x), LoadCell)
 			lane += 2
 			continue
 		}
-		incoming(lane, slot(i))
+		mode := LoadCell
+		if f.I32Args&(1<<i) != 0 {
+			mode = SignI32
+		} else if f.U32Args&(1<<i) != 0 {
+			mode = ZeroU32
+		}
+		incoming(lane, slot(i), mode)
 		lane++
 	}
 	edge := func(e Edge) {
@@ -358,7 +381,15 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		}
 		switch b.End.Op {
 		case Ret:
-			put("\tmovq %d(%%rsp), %%rax\n\taddq $%d, %%rsp\n\tret\n", slot(b.End.Value), frame)
+			switch {
+			case f.I32Result:
+				put("\tmovslq %d(%%rsp), %%rax\n", slot(b.End.Value))
+			case f.U32Result:
+				put("\tmovl %d(%%rsp), %%eax\n", slot(b.End.Value))
+			default:
+				put("\tmovq %d(%%rsp), %%rax\n", slot(b.End.Value))
+			}
+			put("\taddq $%d, %%rsp\n\tret\n", frame)
 		case Exit:
 			put("\tmovl %d(%%rsp), %%eax\n\taddq $%d, %%rsp\n\tret\n", slot(b.End.Value), frame)
 		case Jump:
