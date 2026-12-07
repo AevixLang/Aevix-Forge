@@ -65,7 +65,7 @@ def check(forge, reference, rows, work):
         ("malformed", (fixture("bad.tsv", b"2\t3\n?\t0\n"),), (2, b"", INVALID)),
         ("overlong", (fixture("overlong.tsv", b"1\t" + b"0" * 64 + b"\n"),), (2, b"", CANNOT_READ)),
         ("missing", ("missing.tsv",), (2, b"", b"tsv-summary: cannot open input\n")),
-        ("usage", (), (2, b"", b"usage: tsv-summary INPUT.tsv\n")),
+        ("usage", (), (2, b"", b"usage: tsv-summary INPUT.tsv [OUTPUT.json]\n")),
     ]
     if rows == 1000000:
         over = work / "row limit.tsv"
@@ -79,8 +79,33 @@ def check(forge, reference, rows, work):
             r = invoke([binary, *args], work)
             if (r.returncode, r.stdout, r.stderr) != wanted:
                 raise RuntimeError(f"{backend}/{name}: {(r.returncode, r.stdout, r.stderr)!r} != {wanted!r}")
+    for backend, binary in outputs.items():
+        report = work / (backend + " отчёт.json")
+        sentinel = b"old report\n"
+        report.write_bytes(sentinel)
+        invalid_inputs = ["bad.tsv"]
+        if rows == 1000000:
+            invalid_inputs.append(over.name)
+        for invalid_input in invalid_inputs:
+            r = invoke([binary, invalid_input, report], work)
+            if (r.returncode, r.stdout, r.stderr, report.read_bytes()) != (2, b"", INVALID, sentinel):
+                raise RuntimeError(f"{backend}/{invalid_input}: failed to preserve existing report")
+        r = invoke([binary, normal, report], work)
+        wanted_report = f'{{"rows":{rows},"total_cents":{total}}}\n'.encode()
+        if (r.returncode, r.stdout, r.stderr, report.read_bytes()) != (0, b"", b"", wanted_report):
+            raise RuntimeError(f"{backend}: wrong JSON report")
+        blocked = work / (backend + " blocked output")
+        blocked.mkdir()
+        (blocked / "keep").write_bytes(sentinel)
+        r = invoke([binary, normal, blocked], work)
+        cannot_replace = b"tsv-summary: cannot replace report\n"
+        if (r.returncode, r.stdout, r.stderr) != (2, b"", cannot_replace):
+            raise RuntimeError(f"{backend}: expected output replacement failure")
+        if (blocked / "keep").read_bytes() != sentinel or list(work.glob(".aevix-output.*")):
+            raise RuntimeError(f"{backend}: output failure left a changed directory or temporary file")
+
     return {"rows": rows, "summary": expected.decode().strip(),
-            "cases": [case[0] for case in cases], "backends": list(outputs)}
+            "cases": [case[0] for case in cases], "backends": list(outputs), "atomic_json_reports": True}
 
 
 def main():

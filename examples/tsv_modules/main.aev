@@ -7,8 +7,10 @@ let line_limit: i32 = 64;
 let rows: i32 = 0;
 let total: i64 = 0;
 
-if (argc() != one) {
-    stderr_line("usage: tsv-summary INPUT.tsv");
+let two: i32 = 2;
+let arguments: i32 = argc();
+if (arguments < one || arguments > two) {
+    stderr_line("usage: tsv-summary INPUT.tsv [OUTPUT.json]");
     exit(2);
 }
 let handle: i32 = file_open(arg(zero));
@@ -44,4 +46,17 @@ if (!closed || status != one) {
     stderr_line("tsv-summary: cannot read input");
     exit(2);
 }
-print rows, total;
+if (arguments == one) {
+    print rows, total;
+} else {
+    let output_path: string = arg(one);
+    let saved: bool = false;
+    epoch {
+        let report: string = "{\"rows\":" + to_str(rows) + ",\"total_cents\":" + to_str(total) + "}\n";
+        saved = file_replace(output_path, report);
+    }
+    if (!saved) {
+        stderr_line("tsv-summary: cannot replace report");
+        exit(2);
+    }
+}
