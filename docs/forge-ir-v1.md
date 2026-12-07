@@ -1,6 +1,7 @@
 # Forge IR v1: verified scalar control flow
 
-Single Darwin ARM64 leaf function, word result, 0 to 8 word arguments. Entry
+Single scalar leaf function on Darwin ARM64 or Linux x86-64, word result,
+0 to 8 word arguments. Entry
 block 0 gets ABI arguments as parameters. Other blocks receive values via edges.
 Names `%0`, `%1`, etc. restart in every block. Parameters come first, then
 ordered definitions. A cross-block use must be written as an edge argument.
@@ -30,5 +31,8 @@ ret %0
 - `forge examples/countdown.fir` emits assembly; the existing v0 format remains
   supported. `--opt` is v0-only until CFG passes have independent coverage.
 
-Not yet present: language adapter, calls, loads/stores, ABI aggregates,
-floating point, other targets, object emission, traps or language cleanup.
+Use `forge --target linux-x86_64 examples/linux_flow.fir` to emit assembly
+for a System V ELF function. The textual v1 format covers word arithmetic,
+comparisons and CFG edges; privately called functions, typed memory,
+runtime operations and Aevix cleanup are not features of this format.
+See the README for the separate checked Aevix source bridge.
