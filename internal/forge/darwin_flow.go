@@ -138,7 +138,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	literalCells := flowLiteralCells(f)
 	i32PositiveEntries := flowI32PositiveEntries(f, literalCells)
 	var addressed [64]bool
-	if len(f.Arrays) != 0 {
+	if len(f.Arrays) != 0 || f.Slices != 0 {
 		addressed = flowAddressedCells(f)
 	}
 	loopMultiplier, hoistReciprocal := flowLoopReciprocal(f, literalCells)
@@ -221,7 +221,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	}
 	for i, b := range f.Blocks {
 		var omitted [256]bool
-		if len(f.Arrays) != 0 {
+		if len(f.Arrays) != 0 || f.Slices != 0 {
 			b, omitted = coalesceArrayChecks(b, addressed)
 		}
 		literals := flowBlockLiterals(b, i == 0, literalCells)

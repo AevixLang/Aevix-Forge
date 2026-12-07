@@ -3,14 +3,14 @@ package forge
 import "slices"
 
 // coalesceArrayChecks runs on verified, block-local SSA. A reused check
-// certifies exactly the same array and value. Two loads of private storage
+// certifies exactly the same fixed array or immutable slice descriptor and value. Two loads of private storage
 // can also name the same value, but only within one write-free interval.
 // Incoming and address-taken cells are deliberately excluded.
 func coalesceArrayChecks(b Block, addressed [64]bool) (Block, [256]bool) {
 	var omitted [256]bool
 	count := 0
 	for _, v := range b.Values {
-		if v.Op == CheckIndex {
+		if v.Op == CheckIndex || v.Op == CheckSliceIndex {
 			count++
 		}
 	}
@@ -18,6 +18,7 @@ func coalesceArrayChecks(b Block, addressed [64]bool) (Block, [256]bool) {
 		return b, omitted
 	}
 	type key struct {
+		check Op // fixed and dynamic descriptors use disjoint ID spaces
 		array int64
 		word  int
 	}
@@ -40,12 +41,12 @@ func coalesceArrayChecks(b Block, addressed [64]bool) (Block, [256]bool) {
 			} else {
 				latestLoad[c.Index] = id + 1
 			}
-		case CheckIndex:
+		case CheckIndex, CheckSliceIndex:
 			word := v.A
 			if first := equivalent[word]; first != 0 {
 				word = first - 1
 			}
-			k := key{v.Imm, word}
+			k := key{v.Op, v.Imm, word}
 			if first := checks[k]; first != 0 {
 				if !copied {
 					b.Values = slices.Clone(b.Values)
@@ -58,7 +59,7 @@ func coalesceArrayChecks(b Block, addressed [64]bool) (Block, [256]bool) {
 			} else {
 				checks[k] = id + 1
 			}
-		case LoadElement, StoreElement:
+		case LoadElement, StoreElement, LoadSliceElement, StoreSliceElement:
 			if first := replacement[v.A]; first != 0 {
 				v.A = first - 1
 				b.Values[i] = v

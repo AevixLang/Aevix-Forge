@@ -73,3 +73,19 @@ func TestDarwinCoalescesDynamicArrayCheck(t *testing.T) {
 		t.Fatalf("expected one runtime guard and an indexed write:\n%s", out.String())
 	}
 }
+
+func TestCoalesceSliceChecksKeepsDescriptorIdentity(t *testing.T) {
+	b := Block{Params: 1, Values: []Inst{
+		{Op: CheckIndex, A: 0},
+		{Op: CheckSliceIndex, A: 0},
+		{Op: CheckSliceIndex, A: 0, Imm: 1},
+		{Op: LoadSliceElement, A: 2},
+		{Op: CheckSliceIndex, A: 0},
+		{Op: StoreSliceElement, A: 5, B: 4},
+	}}
+	rewritten, omitted := coalesceArrayChecks(b, [64]bool{})
+	if omitted[1] || omitted[2] || omitted[3] || !omitted[5] ||
+		rewritten.Values[5].A != 2 || b.Values[5].A != 5 {
+		t.Fatalf("changed descriptor identity or mutated input: %+v, %v", rewritten.Values, omitted[:7])
+	}
+}
