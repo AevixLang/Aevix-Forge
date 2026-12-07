@@ -1,0 +1,18 @@
+func second(text: string) : i32 {
+    let source: string = substr(text, 2, 3);
+    print source;
+    return len(source);
+}
+
+let source: string = "éあ!";
+let part: i32 = second(source);
+let first: string = substr(source, -9, 2);
+let empty: string = substr(source, 99, 2);
+let negative: string = substr(source, 0, -3);
+print first, part, len(empty), empty == negative;
+epoch {
+    let payload: string = " 71" + "tail";
+    let token: string = substr(payload, 1, 2);
+    print token, to_int(token), substr(source, 5, 400);
+}
+print source;

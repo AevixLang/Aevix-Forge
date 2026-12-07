@@ -156,6 +156,7 @@ type cleanupFrame struct {
 }
 
 type aevLower struct {
+	textDepth     int
 	u32Cells      uint64
 	u64Cells      uint64
 	arrayCells    map[int]int // lexical cell ID to array ID; never used as scalar storage
@@ -1375,7 +1376,7 @@ func (l *aevLower) isTextExprDepth(c *aevCursor, n *aevNode, depth int) bool {
 	if n == nil || depth > 32 {
 		return false
 	}
-	if n.Type == "String" || isArgText(n) || isFileNext(n) || isFormatText(n) {
+	if n.Type == "String" || isArgText(n) || isFileNext(n) || isFormatText(n) || isSubstrText(n) {
 		return true
 	}
 	if n.Type == "Add" {
@@ -1433,6 +1434,14 @@ func (l *aevLower) assignText(c *aevCursor, slot int, data json.RawMessage) erro
 }
 
 func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
+	if l.textDepth >= 32 {
+		return 0, fmt.Errorf("string expression exceeds bridge nesting limit")
+	}
+	l.textDepth++
+	defer func() { l.textDepth-- }()
+	if n != nil && isSubstrText(n) {
+		return l.substrText(c, n)
+	}
 	if n != nil && n.Type == "Variable" && l.isTextExpr(c, n) {
 		var name string
 		_ = json.Unmarshal(n.Value, &name)

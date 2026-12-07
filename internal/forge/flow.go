@@ -87,6 +87,7 @@ const (
 	CheckNonnegative  // signed word must be in [0, MaxInt64]
 	ParseTextI32      // A: live string slot containing a decimal prefix
 	FormatIntegerText // A: destination string slot; B: word; Imm: text integer format
+	SubstrText        // A: destination, B: source, Imm: packed start and count value IDs
 )
 
 func fpWidthOp(op Op) (Op, bool) {
@@ -422,6 +423,13 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) ||
 					v.Imm < textSigned32 || v.Imm > textUnsigned64 {
 					return fmt.Errorf("block %d value %d: integer formatting needs a string slot, word and format", i, here)
+				}
+				kinds[here] = unavailable
+			case SubstrText:
+				start, count := textRangeOperands(v.Imm)
+				if !allowPrint || !textCell(v.A) || !textCell(v.B) || v.A == v.B ||
+					v.Imm < 0 || v.Imm > 0xffff || !isWord(start, here) || !isWord(count, here) {
+					return fmt.Errorf("block %d value %d: substring requires distinct string slots and two prior word indices", i, here)
 				}
 				kinds[here] = unavailable
 			case ParseTextI32:

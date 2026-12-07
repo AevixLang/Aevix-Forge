@@ -109,6 +109,10 @@ func (f Flow) verifyEpochs() error {
 				if depth(ins.A) != len(stack) {
 					return fmt.Errorf("block %d: new text result must belong to active epoch", id)
 				}
+			case SubstrText:
+				if depth(ins.A) != len(stack) || depth(ins.B) < 0 {
+					return fmt.Errorf("block %d: substring requires a live source and an active owner", id)
+				}
 			case ConcatText:
 				if depth(ins.A) != len(stack) || depth(ins.B) < 0 || depth(int(ins.Imm)) < 0 {
 					return fmt.Errorf("block %d: concat result must belong to active epoch", id)
