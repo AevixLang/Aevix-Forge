@@ -1,6 +1,9 @@
 package forge
 
-import "fmt"
+import (
+	"fmt"
+	"math/bits"
+)
 
 // DirectCall identifies a module-local function and its checked operands.
 type DirectCall struct {
@@ -110,8 +113,8 @@ func (m Module) Verify() error {
 				sig.mutableText |= 1 << pos
 			}
 		}
-		if f.SliceRefParams&^(borrowed&^f.SliceText) != 0 || f.SliceRefParams&f.SliceViews != 0 {
-			return fmt.Errorf("function %d: numeric slice reference must be an incoming descriptor", i)
+		if f.SliceRefParams&^borrowed != 0 || f.SliceRefParams&f.SliceViews != 0 || f.SliceRefParams&f.SliceText&^f.MutableTextParams != 0 {
+			return fmt.Errorf("function %d: slice reference must be a writable incoming descriptor", i)
 		}
 		if f.MutableTextParams&^(borrowed&f.SliceText) != 0 {
 			return fmt.Errorf("function %d: writable text slice must be an incoming string descriptor", i)
@@ -126,7 +129,7 @@ func (m Module) Verify() error {
 			textSlots |= uint64(1) << slot
 			sig.texts |= 1 << pos
 		}
-		if arity+len(f.SliceParams)+len(f.TextParams) > 8 {
+		if arity+len(f.SliceParams)+len(f.TextParams)-bits.OnesCount8(f.SliceRefParams) > 8 {
 			return fmt.Errorf("function %d: private ABI permits at most eight argument lanes", i)
 		}
 		signatures[i] = sig

@@ -39,10 +39,9 @@ func (l *aevLower) bindRecordArgument(c *aevCursor, pos int, name, typ string, r
 				return err
 			}
 			if byRef {
+				l.flow.SliceRefParams |= 1 << id
 				if element == "string" {
 					l.flow.MutableTextParams |= 1 << id
-				} else {
-					l.flow.SliceRefParams |= 1 << id
 				}
 			}
 			l.recordSliceField(base, field, id)

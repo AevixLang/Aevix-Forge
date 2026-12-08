@@ -34,7 +34,7 @@ func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *ae
 			if err != nil {
 				return nil, err
 			}
-			if l.ownsNumericRoot(id) && dest != l.recordBaseForView() {
+			if l.ownsSliceRoot(id) && dest != l.recordBaseForView() {
 				l.flow.SliceViews |= 1 << id
 			}
 			l.recordSliceField(dest, field, id)

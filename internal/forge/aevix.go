@@ -287,7 +287,10 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 			for field := range record.order {
 				names = append(names, fmt.Sprintf("#argument%d.%d", i, field))
 			}
-			lanes += len(record.order) + len(record.sliceIndices)
+			lanes += len(record.order)
+			if !p.IsRef {
+				lanes += len(record.sliceIndices)
+			}
 			if record.textField != 0 {
 				lanes++
 			}
@@ -1049,9 +1052,9 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported slice alias declaration")
 				}
-				if l.flow.canRebindNumericSlice(id) {
+				if l.flow.canRebindSlice(id) {
 					var err error
-					id, err = l.snapshotNumericView(c, id)
+					id, err = l.snapshotSliceView(c, id)
 					if err != nil {
 						return nil, err
 					}

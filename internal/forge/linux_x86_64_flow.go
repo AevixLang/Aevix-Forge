@@ -238,8 +238,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		}
 		if id, ok := f.SliceParams[i]; ok {
 			incoming(lane, slicePtr(int64(id)), LoadCell)
-			incoming(lane+1, sliceLen(int64(id)), LoadCell)
-			lane += 2
+			lane++
+			if !f.isSliceRef(id) {
+				incoming(lane, sliceLen(int64(id)), LoadCell)
+				lane++
+			}
 			continue
 		}
 		if f.RefMask&(1<<i) != 0 {
@@ -361,7 +364,8 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovl %d(%%rsp), %%eax\n\tcmpl %%edx, %%eax\n\tjb %s\n", slot(v.A), label)
 				put("\tmovl %%eax, %%esi\n\tleaq .Lforge_linux_array_oob(%%rip), %%rdi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n\tmovl $1, %%edi\n\tcall exit@PLT\n\tud2\n%s:\n", label)
 			case LoadTextSliceElement, StoreTextSliceElement:
-				put("\tmovq %d(%%rsp), %%rcx\n\tshlq $4, %%rcx\n\taddq %d(%%rsp), %%rcx\n", slot(v.A), slicePtr(v.Imm))
+				loadSlice("%rcx", v.Imm, 0)
+				put("\tmovq %d(%%rsp), %%rax\n\tshlq $4, %%rax\n\taddq %%rax, %%rcx\n", slot(v.A))
 				if v.Op == LoadTextSliceElement {
 					put("\tmovq (%%rcx), %%rax\n\tmovq 8(%%rcx), %%rdx\n\tleaq .Lforge_linux_text_%d_0(%%rip), %%rsi\n\ttestq %%rdx, %%rdx\n\tcmovzq %%rsi, %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq %%rdx, %d(%%rsp)\n", index, cell(v.B), textLen(v.B))
 				} else {
@@ -595,8 +599,6 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 					} else if id, ok := call.Slices[i]; ok {
 						callee := functions[call.Callee]
 						if callee.isSliceRef(callee.SliceParams[i]) {
-							outgoing(slicePtr(int64(id)), !f.isSliceRef(id))
-							// The second physical word is reserved, unused.
 							outgoing(slicePtr(int64(id)), !f.isSliceRef(id))
 						} else if f.isSliceRef(id) {
 							for member := 0; member < 2; member++ {

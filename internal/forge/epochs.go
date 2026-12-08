@@ -119,7 +119,7 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 						active = stack[len(stack)-1]
 					}
 					if signatures[call.Callee].sliceRefs&(1<<pos) != 0 && active != 0 {
-						return fmt.Errorf("block %d: numeric descriptor reference requires the active root", id)
+						return fmt.Errorf("block %d: descriptor reference requires the active root", id)
 					}
 					if signatures[call.Callee].mutableText&(1<<pos) != 0 && owner != active {
 						return fmt.Errorf("block %d: writable text slice must belong to active epoch", id)

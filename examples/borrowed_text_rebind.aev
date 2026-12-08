@@ -1,0 +1,16 @@
+struct Buffer { keys: string[], slots: int[], values: int[], size: int, cap: int }
+func resize_buffer(buf: ref Buffer, capacity: int, new_key: string) {
+    let old = buf.keys;
+    buf.keys = new string[capacity];
+    buf.slots = new int[capacity];
+    buf.values = new int[capacity];
+    buf.keys[0] = old[0] + new_key;
+    buf.slots[0] = 8;
+    buf.values[0] = 12;
+    buf.cap = capacity;
+    print old[0], len(old), len(buf.keys), buf.size;
+}
+let buf = Buffer {new string[2], new int[2], new int[2], 1, 2};
+buf.keys[0] = "雪";
+resize_buffer(buf, 5, "!");
+print buf.keys[0], buf.slots[0], buf.values[0], buf.size, buf.cap;

@@ -848,3 +848,7 @@ func TestWiderRecordReturn(t *testing.T) {
 func TestBorrowedNumericRebind(t *testing.T) {
 	checkStandalone(t, "borrowed_numeric_rebind.aev", "4 42 2\n2 19 2\n2 19 7\n7 19 7\n42 4\n")
 }
+
+func TestBorrowedTextRebind(t *testing.T) {
+	checkStandalone(t, "borrowed_text_rebind.aev", "雪 2 5 1\n雪! 8 12 1 5\n")
+}
