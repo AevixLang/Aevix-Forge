@@ -93,7 +93,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, SubstrText, ParseTextI32, StringHash, FileOpen, FileOpenChecked, FileAtomicOpen, FileStatus, FileClose, FilePut, FileAtomicCommit, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace, StartsText, EndsText:
+			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, SubstrText, CharAtText, ParseTextI32, StringHash, FileOpen, FileOpenChecked, FileAtomicOpen, FileStatus, FileClose, FilePut, FileAtomicCommit, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace, StartsText, EndsText:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -546,6 +546,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				}
 				put("\tmovq %d(%%rsp), %%rdi\n\tsubq $16, %%rsp\n\tmovq %%rsp, %%rsi\n\tleaq 8(%%rsp), %%rdx\n\tcall %s@PLT\n", slot(v.B), name)
 				put("\tmovq (%%rsp), %%rax\n\tmovl 8(%%rsp), %%ecx\n\taddq $16, %%rsp\n\tmovq %%rax, %d(%%rsp)\n\tmovq %%rcx, %d(%%rsp)\n", cell(v.A), textLen(v.A))
+				continue
+			case CharAtText:
+				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tmovl %d(%%rsp), %%edx\n", cell(v.B), textLen(v.B), slot(int(v.Imm)))
+				put("\tsubq $16, %%rsp\n\tmovq %%rsp, %%rcx\n\tleaq 8(%%rsp), %%r8\n\tcall %s@PLT\n", linuxRuntimeName(v.Op))
+				put("\tmovq (%%rsp), %%rax\n\tmovl 8(%%rsp), %%ecx\n\taddq $16, %%rsp\n\tleaq .Lforge_linux_text_empty(%%rip), %%rdx\n\ttestl %%ecx, %%ecx\n\tcmoveq %%rdx, %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq %%rcx, %d(%%rsp)\n", cell(v.A), textLen(v.A))
 				continue
 			case SubstrText:
 				start, count := textRangeOperands(v.Imm)

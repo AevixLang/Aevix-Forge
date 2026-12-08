@@ -852,3 +852,7 @@ func TestBorrowedNumericRebind(t *testing.T) {
 func TestBorrowedTextRebind(t *testing.T) {
 	checkStandalone(t, "borrowed_text_rebind.aev", "雪 2 5 1\n雪! 8 12 1 5\n")
 }
+
+func TestNativeCharAt(t *testing.T) {
+	checkStandalone(t, "native_char_at.aev", "e 0 0\n233 155 170\no 0\n")
+}

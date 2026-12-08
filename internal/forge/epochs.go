@@ -170,7 +170,7 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 				if depth(ins.A) != len(stack) {
 					return fmt.Errorf("block %d: new text result must belong to active epoch", id)
 				}
-			case SubstrText:
+			case SubstrText, CharAtText:
 				if depth(ins.A) != len(stack) || depth(ins.B) < 0 {
 					return fmt.Errorf("block %d: substring requires a live source and an active owner", id)
 				}

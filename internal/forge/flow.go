@@ -88,6 +88,7 @@ const (
 	StringHash            // A: live byte string; returns a nonnegative i32 hash
 	ParseTextI32          // A: live string slot containing a decimal prefix
 	FormatIntegerText     // A: destination string slot; B: word; Imm: text integer format
+	CharAtText            // A: destination string slot; B: source; Imm: prior index word
 	SubstrText            // A: destination, B: source, Imm: packed start and count value IDs
 	FileAtomicOpen        // A: live path string slot; returns an i32 handle or zero
 	FilePut               // A: i32 handle; B: live payload string slot
@@ -549,6 +550,12 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) ||
 					v.Imm < textSigned32 || v.Imm > textUnsigned64 {
 					return fmt.Errorf("block %d value %d: integer formatting needs a string slot, word and format", i, here)
+				}
+				kinds[here] = unavailable
+			case CharAtText:
+				if !allowPrint || !textCell(v.A) || !textCell(v.B) || v.A == v.B || v.Imm < 0 ||
+					v.Imm >= int64(here) || !isWord(int(v.Imm), here) {
+					return fmt.Errorf("block %d value %d: char_at needs two distinct text slots and a word index", i, here)
 				}
 				kinds[here] = unavailable
 			case SubstrText:

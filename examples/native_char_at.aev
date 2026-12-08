@@ -1,0 +1,8 @@
+func pick(text: string, index: int): string { return char_at(text,index); }
+print pick("abcdef", 4), len(char_at("abc", -1)), len(char_at("abc", 3));
+let utf = "雪";
+print byte_at(char_at(utf, 0), 0), byte_at(char_at(utf, 1), 0), byte_at(char_at(utf, 2), 0);
+epoch {
+    let c = char_at("root", 2);
+    print c, len(char_at("", 0));
+}
