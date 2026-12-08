@@ -1,0 +1,20 @@
+func step(x: f32, delta: f32): f32 {
+    let computed = x + delta;
+    return computed;
+}
+func fraction(x: f64, y: f64): f64 {
+    let result = x / y;
+    return result;
+}
+let large = to_f32(16777216);
+let one = to_f32(1);
+let copy = large;
+let narrowed = step(copy, one);
+let rounded = narrowed - copy;
+print rounded, to_f64(narrowed);
+let n = 1.5;
+let d = 0.5;
+let quotient = fraction(n, d);
+quotient *= 2.0;
+let negative = -0.0;
+print quotient, negative, quotient == 6.0;

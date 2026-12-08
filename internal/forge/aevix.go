@@ -1065,15 +1065,21 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if s.VarType == "int" {
 				s.VarType = "i32"
 			} else if s.VarType == "" {
-				// Default integer literals and calls with a checked signed
-				// result establish i32 here without retyping the AST's
-				// other expression families.
+				// Infer only when the checked expression's source type
+				// is represented by this bridge. In particular keep f32
+				// at its original width rather than promoting it to f64.
 				var src aevNode
 				if json.Unmarshal(s.Value, &src) == nil {
 					if l.allowPrint && l.isTextExpr(c, &src) {
 						s.VarType = "string"
 					} else if l.isBooleanSource(c, &src) {
 						s.VarType = "bool"
+					} else if width := l.floatExprWidth(c, &src, 0); width != 0 {
+						if width == 32 {
+							s.VarType = "f32"
+						} else {
+							s.VarType = "f64"
+						}
 					} else if fitsI32Literal(&src) || l.isI32Expr(c, &src, 0) {
 						s.VarType = "i32"
 					} else if l.knownI64Initializer(c, &src) {

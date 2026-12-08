@@ -38,17 +38,13 @@ func (l *aevLower) toFloat(c *aevCursor, source *aevNode, depth, width int) (int
 		return l.append(c, Inst{Op: op, A: value})
 	}
 
-	lower, op := l.expr, SignedToF64
-	if l.isI32Expr(c, source, depth) {
-		lower = l.exprI32
-	} else if l.isU32Expr(c, source, depth) {
-		lower, op = l.exprU32, UnsignedToF64
-	} else if l.isU64Expr(c, source, depth) {
-		lower, op = l.exprU64, UnsignedToF64
-	}
-	value, err := lower(c, source, depth)
+	value, kind, err := l.integerCastInput(c, source, depth)
 	if err != nil {
 		return 0, err
+	}
+	op := SignedToF64
+	if kind == "u8" || kind == "u32" || kind == "u64" {
+		op = UnsignedToF64
 	}
 	if width == 32 {
 		if op == UnsignedToF64 {

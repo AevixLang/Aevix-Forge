@@ -1040,3 +1040,7 @@ func TestLinuxPrivateFloatLanes(t *testing.T) {
 		}
 	}
 }
+
+func TestInferredFloatLocals(t *testing.T) {
+	checkStandalone(t, "inferred_float_locals.aev", "0.000000 16777216.000000\n6.000000 -0.000000 true\n")
+}
