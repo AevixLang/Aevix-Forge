@@ -1,0 +1,18 @@
+struct Views { ids: int[], scratch: int[] }
+func swap(): Views {
+    let v = Views { new int[2], new int[3] };
+    v.ids[0] = 7;
+    v.scratch[0] = 9;
+    let copy = v;
+    let i = 0;
+    while (i < 3) {
+        let saved = v.ids;
+        v.ids = v.scratch;
+        v.scratch = saved;
+        i += 1;
+    }
+    print len(copy.ids), len(copy.scratch), copy.ids[0], copy.scratch[0];
+    return v;
+}
+let result = swap();
+print len(result.ids), len(result.scratch), result.ids[0], result.scratch[0];

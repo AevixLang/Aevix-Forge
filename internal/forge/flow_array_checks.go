@@ -3,7 +3,7 @@ package forge
 import "slices"
 
 // coalesceArrayChecks runs on verified, block-local SSA. A reused check
-// certifies exactly the same fixed array or immutable slice descriptor and value. Two loads of private storage
+// certifies exactly the same fixed array or unchanged slice descriptor and value. Two loads of private storage
 // can also name the same value, but only within one write-free interval.
 // Incoming and address-taken cells are deliberately excluded.
 func coalesceArrayChecks(b Block, addressed [64]bool) (Block, [256]bool) {
@@ -41,7 +41,7 @@ func coalesceArrayChecks(b Block, addressed [64]bool) (Block, [256]bool) {
 			} else {
 				latestLoad[c.Index] = id + 1
 			}
-		case AllocSlice, EpochEnd:
+		case AllocSlice, EpochEnd, InitSliceView, RebindSliceView:
 			// A site can allocate fresh backing storage on a later epoch
 			// activation. Never transfer an index proof across this boundary.
 			for k := range checks {

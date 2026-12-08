@@ -1037,6 +1037,13 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported slice alias declaration")
 				}
+				if l.flow.SliceViews&(1<<id) != 0 {
+					var err error
+					id, err = l.snapshotNumericView(c, id)
+					if err != nil {
+						return nil, err
+					}
+				}
 				if err := l.bindLocalSlice(c, name, id); err != nil {
 					return nil, err
 				}

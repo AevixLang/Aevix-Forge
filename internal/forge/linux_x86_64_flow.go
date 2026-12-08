@@ -85,7 +85,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program {
 					return fmt.Errorf("checked Linux integer operations require a standalone program")
 				}
-			case CheckIndex, LoadElement, StoreElement, LoadTextElement, StoreTextElement, CopyArray, AllocSlice, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
+			case CheckIndex, LoadElement, StoreElement, LoadTextElement, StoreTextElement, CopyArray, AllocSlice, InitSliceView, RebindSliceView, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
 				if !program {
 					return fmt.Errorf("checked Linux arrays require a standalone program")
 				}
@@ -335,6 +335,10 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 					put("\tmovq %%rax, %d(%%rsp)\n\tleaq (,%%rax,%d), %%rdi\n\tcall %s@PLT\n", sliceLen(v.Imm), width, linuxRuntimeName(v.Op))
 				}
 				put("\tmovq %%rax, %d(%%rsp)\n\tmovq %%rax, %%rdi\n\tmovq %d(%%rsp), %%rdx\n\tshlq $%d, %%rdx\n\txorl %%esi, %%esi\n\tcall memset@PLT\n", slicePtr(v.Imm), sliceLen(v.Imm), shift)
+				continue
+			case InitSliceView, RebindSliceView:
+				source := int64(v.A)
+				put("\tmovq %d(%%rsp), %%rax\n\tmovq %d(%%rsp), %%rdx\n\tmovq %%rax, %d(%%rsp)\n\tmovq %%rdx, %d(%%rsp)\n", slicePtr(source), sliceLen(source), slicePtr(v.Imm), sliceLen(v.Imm))
 				continue
 			case LenSlice:
 				put("\tmovq %d(%%rsp), %%rax\n", sliceLen(v.Imm))

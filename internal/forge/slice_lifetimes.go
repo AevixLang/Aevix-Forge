@@ -6,7 +6,7 @@ import (
 )
 
 // Verify after edges, instruction encodings and reachability are checked.
-// A descriptor has a single allocation site. No path can revisit a root site;
+// A descriptor has a single initialization site. Only a frame-only view can repeat its root initialization;
 // verifyEpochs checks per-activation initialization for epoch-owned sites.
 // Uses in other blocks must be unreachable when its allocation block is
 // removed. Uses in the same block must follow the allocation instruction.
@@ -33,7 +33,7 @@ func (f Flow) verifySliceLifetimes() error {
 		}
 		for j, v := range b.Values {
 			outputs := [...]int{0, 0}
-			if v.Op == AllocSlice {
+			if v.Op == AllocSlice || v.Op == InitSliceView {
 				outputs[0] = int(v.Imm) + 1
 			} else if v.Op == Call {
 				outputs = [...]int{b.Calls[j].SliceOut, b.Calls[j].SliceOut2}
@@ -76,7 +76,7 @@ func (f Flow) verifySliceLifetimes() error {
 		if f.SliceOwners[id] != 0 {
 			continue
 		}
-		if reachable(edges[alloc.block], -1)&(uint64(1)<<alloc.block) != 0 {
+		if f.Blocks[alloc.block].Values[alloc.inst].Op != InitSliceView && reachable(edges[alloc.block], -1)&(uint64(1)<<alloc.block) != 0 {
 			return fmt.Errorf("slice %d allocation cannot be revisited in a loop", id)
 		}
 		bypass[id] = reachable(1, alloc.block)
@@ -99,6 +99,15 @@ func (f Flow) verifySliceLifetimes() error {
 			case LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
 				if err := check(int(v.Imm)); err != nil {
 					return err
+				}
+			case InitSliceView, RebindSliceView:
+				if err := check(v.A); err != nil {
+					return err
+				}
+				if v.Op == RebindSliceView {
+					if err := check(int(v.Imm)); err != nil {
+						return err
+					}
 				}
 			case Call:
 				for _, descriptor := range b.Calls[j].Slices {

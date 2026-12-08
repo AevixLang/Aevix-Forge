@@ -9,7 +9,7 @@ func (l *aevLower) recordSliceField(base, field, id int) {
 	l.structSliceFields[[2]int{base, field}] = id
 }
 
-// Each slice descriptor is immutable on a local record binding.
+// Local root numeric fields may own writable descriptor views.
 // Elements remain mutable when the descriptor is locally owned. Copies keep
 // slice aliasing while the scalar fields are copied by value.
 func (l *aevLower) assignSliceRecord(c *aevCursor, base int, typ string, rhs *aevNode, fresh bool) (*aevCursor, error) {
@@ -30,6 +30,13 @@ func (l *aevLower) assignSliceRecord(c *aevCursor, base int, typ string, rhs *ae
 			id, ok := l.structSliceFields[[2]int{source.Index, field}]
 			if !ok {
 				return nil, fmt.Errorf("source record lacks a slice descriptor")
+			}
+			if l.ownsNumericRoot(id) && base != l.recordBaseForView() {
+				var err error
+				id, err = l.snapshotNumericView(c, id)
+				if err != nil {
+					return nil, err
+				}
 			}
 			l.recordSliceField(base, field, id)
 		}
@@ -65,6 +72,12 @@ func (l *aevLower) assignSliceRecord(c *aevCursor, base int, typ string, rhs *ae
 			}
 			if !ok || l.sliceType(id) != element {
 				return nil, fmt.Errorf("slice record requires a dynamic slice of the declared element type")
+			}
+			if l.ownsNumericRoot(id) && base != l.recordBaseForView() {
+				id, err = l.snapshotNumericView(c, id)
+				if err != nil {
+					return nil, err
+				}
 			}
 			l.recordSliceField(base, field, id)
 			continue

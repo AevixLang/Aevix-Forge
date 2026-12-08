@@ -303,7 +303,7 @@ func (l *aevLower) assignField(c *aevCursor, dst *aevNode, op string, raw json.R
 		return nil, err
 	}
 	if aevSliceParamType(typ) != "" {
-		return nil, fmt.Errorf("cannot rebind a slice record field")
+		return c, l.rebindRecordSlice(c, dst, op, raw)
 	}
 	if typ == "i32" || typ == "u32" {
 		return c, l.storeNarrow(c, ref, op, raw, typ == "u32")

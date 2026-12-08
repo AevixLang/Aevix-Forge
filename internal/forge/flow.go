@@ -101,6 +101,8 @@ const (
 	DirNext               // A: arena text destination; B: word handle
 	StartsText            // A and B: live text slots; condition result
 	EndsText              // A and B: live text slots; condition result
+	InitSliceView         // A: source descriptor; Imm: fresh frame view descriptor
+	RebindSliceView       // A: source descriptor; Imm: initialized frame view descriptor
 	SelectTextLiteral     // A: live destination, B: ordinal, Imm: choice table id
 )
 
@@ -177,6 +179,7 @@ type Flow struct {
 	Slices           int         // separately stored, non-addressable i64 slice descriptors
 	SliceParams      map[int]int // logical entry parameter to incoming descriptor
 	SliceOwners      map[int]int // descriptor to local epoch site; missing means root
+	SliceViews       uint8       // writable numeric root descriptors; backing allocations stay owned
 	SliceNarrow      uint8       // descriptors with 32-bit elements
 	SliceText        uint8       // descriptors with pointer/length pairs; local only
 	SliceUnsigned    uint8       // unsigned subset of the 32-bit elements
@@ -247,7 +250,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if f.Slices < 0 || f.Slices > 8 {
 		return fmt.Errorf("expected at most eight slice descriptors")
 	}
-	if (f.SliceNarrow|f.SliceText)>>f.Slices != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 || f.SliceText&f.SliceNarrow != 0 || (!allowPrint && f.SliceText != 0) {
+	if (f.SliceNarrow|f.SliceText|f.SliceViews)>>f.Slices != 0 || f.SliceViews&f.SliceText != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 || f.SliceText&f.SliceNarrow != 0 || (!allowPrint && f.SliceText != 0) {
 		return fmt.Errorf("invalid slice element widths")
 	}
 	validSlice := func(id int64) bool { return id >= 0 && id < int64(f.Slices) }
@@ -410,10 +413,24 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("invalid checked conversion from floating value")
 				}
 			case AllocSlice:
-				if !validSlice(v.Imm) || !isWord(v.A, here) || v.B != 0 {
+				if !validSlice(v.Imm) || f.SliceViews&(1<<v.Imm) != 0 || !isWord(v.A, here) || v.B != 0 {
 					return fmt.Errorf("block %d value %d: slice allocation requires a valid descriptor and a prior length word", i, here)
 				}
 				kinds[here] = unavailable
+			case InitSliceView, RebindSliceView:
+				target, source := int(v.Imm), v.A
+				if !allowPrint || !validSlice(v.Imm) || !validSlice(int64(source)) || v.B != 0 || target == source ||
+					f.SliceViews&(1<<target) == 0 || f.sliceKind(target) != f.sliceKind(source) ||
+					f.SliceOwners[target] != 0 || f.SliceOwners[source] != 0 || f.isBorrowedSlice(target) || f.isBorrowedSlice(source) {
+					return fmt.Errorf("block %d value %d: numeric slice view needs distinct local root descriptors of the same kind", i, here)
+				}
+				kinds[here] = unavailable
+				// Rebinding can shorten a view. No old bounds proof survives.
+				for id := range kinds[:here] {
+					if kinds[id] == checkedSliceIndex && arrayFor[id] == v.Imm {
+						kinds[id] = unavailable
+					}
+				}
 			case LenSlice, CheckSliceIndex:
 				if !validSlice(v.Imm) || v.B != 0 ||
 					(v.Op == LenSlice && v.A != 0) || (v.Op == CheckSliceIndex && !isWord(v.A, here)) {

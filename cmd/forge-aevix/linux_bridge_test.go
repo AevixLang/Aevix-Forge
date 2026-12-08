@@ -808,3 +808,7 @@ func TestByValueRecordArguments(t *testing.T) {
 func TestInferredBooleanExpressions(t *testing.T) {
 	checkStandalone(t, "inferred_boolean_expressions.aev", "true true true true 0\ntrue\nfalse false false true 1\nfalse\n")
 }
+
+func TestRebindNumericSliceFields(t *testing.T) {
+	checkStandalone(t, "rebind_numeric_slice_fields.aev", "2 3 7 9\n3 2 9 7\n")
+}

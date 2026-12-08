@@ -584,6 +584,13 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					put("\tlsl x2, x2, #%d\n\tmov w1, #0\n\tbl _memset\n", shift)
 				}
 				continue
+			case InitSliceView, RebindSliceView:
+				load(9, sliceBase+2*v.A)
+				load(10, sliceBase+2*v.A+1)
+				target := sliceBase + 2*int(v.Imm)
+				store(9, target)
+				store(10, target+1)
+				continue
 			case LenSlice:
 				load(9, sliceBase+2*int(v.Imm)+1)
 				write(9, b.Params+j)
