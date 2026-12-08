@@ -124,6 +124,7 @@ const (
 	CeilF64               // A: f64 operand; round toward positive infinity
 	MathUnaryF64          // A: f64 operand; Imm indexes the approved unary libm functions
 	PowF64                // A: f64 base; B: f64 exponent
+	PrintTextIndex        // A: live text slot; B: signed i32 index, traps on bounds
 )
 
 // Both native emitters use these fixed symbols, never input-derived names.
@@ -642,6 +643,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if !textCell(v.A) || !isWord(v.B, here) || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: byte_at requires a text slot and word index", i, here)
 				}
+			case PrintTextIndex:
+				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) || v.Imm != 0 {
+					return fmt.Errorf("invalid checked string byte output")
+				}
+				kinds[here] = unavailable
 			case FormatIntegerText:
 				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) ||
 					v.Imm < textSigned32 || v.Imm > textUnsigned64 {

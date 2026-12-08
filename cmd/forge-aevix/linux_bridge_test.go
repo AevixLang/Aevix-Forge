@@ -1083,3 +1083,7 @@ func TestFloatingPow(t *testing.T) {
 func TestDefaultIntegerLiteralPrint(t *testing.T) {
 	checkStandalone(t, "default_integer_print.aev", "81\n5 2 -5\n-2147483648 -1073741824 1\n")
 }
+
+func TestCheckedStringIndexPrint(t *testing.T) {
+	checkStandalone(t, "string_index_print.aev", "195 \xc3 \xa9 A\nA\n")
+}

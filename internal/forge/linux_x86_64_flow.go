@@ -105,7 +105,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program {
 					return fmt.Errorf("Linux argument text requires a standalone program")
 				}
-			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, EqCharAtText, SubstrText, CharAtText, BytesToText, ParseTextI32, StringHash, FileOpen, FileOpenChecked, FileAtomicOpen, FileStatus, FileClose, FilePut, FileAtomicCommit, FileStdin, FileContents, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace, StartsText, EndsText, ContainsText:
+			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintTextIndex, PrintText, PrintTextCell, EqText, EqCharAtText, SubstrText, CharAtText, BytesToText, ParseTextI32, StringHash, FileOpen, FileOpenChecked, FileAtomicOpen, FileStatus, FileClose, FilePut, FileAtomicCommit, FileStdin, FileContents, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace, StartsText, EndsText, ContainsText:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -135,7 +135,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		// A private Exit invokes libc even when the body contains no calls.
 		hasCall = hasCall || len(b.Calls) != 0 || (index != entry && b.End.Op == Exit)
 		for _, v := range b.Values {
-			hasCall = hasCall || v.Op == MathUnaryF64 || v.Op == PowF64 || v.Op == FloorF64 || v.Op == CeilF64 || v.Op == CheckIndex || v.Op == CheckSliceIndex || v.Op == EqText || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
+			hasCall = hasCall || v.Op == MathUnaryF64 || v.Op == PowF64 || v.Op == PrintTextIndex || v.Op == FloorF64 || v.Op == CeilF64 || v.Op == CheckIndex || v.Op == CheckSliceIndex || v.Op == EqText || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
 		}
 	}
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
@@ -564,6 +564,12 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case ByteAt:
 				label := fmt.Sprintf(".Lforge_linux_byte_%d_%d_%d", index, i, j)
 				put("\tmovl %d(%%rsp), %%eax\n\tcmpl %d(%%rsp), %%eax\n\tjae %s_bad\n\tmovq %d(%%rsp), %%rdx\n\tmovzbl (%%rdx,%%rax), %%eax\n\tjmp %s_done\n%s_bad:\n\tmovq $-1, %%rax\n%s_done:\n", slot(v.B), textLen(v.A), label, cell(v.A), label, label, label)
+			case PrintTextIndex:
+				label := fmt.Sprintf(".Lforge_linux_text_index_%d_%d_%d_ok", index, i, j)
+				put("\tmovl %d(%%rsp), %%eax\n\tmovl %d(%%rsp), %%edx\n\tcmpl %%edx, %%eax\n\tjb %s\n", slot(v.B), textLen(v.A), label)
+				put("\tmovl %%eax, %%esi\n\tleaq .Lforge_linux_array_oob(%%rip), %%rdi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n\tmovl $1, %%edi\n\tcall exit@PLT\n\tud2\n%s:\n", label)
+				put("\tmovq %d(%%rsp), %%rdx\n\tmovzbl (%%rdx,%%rax), %%edi\n\tcall putchar@PLT\n", cell(v.A))
+				continue
 			case EpochBegin:
 				put("\tcall %s@PLT\n\tmovl %%eax, %d(%%rsp)\n", linuxRuntimeName(v.Op), epoch(int(v.Imm)))
 				for x := 0; x < f.Slices; x++ {

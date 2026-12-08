@@ -915,7 +915,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					}
 				}
 				var err error
-				if l.program || l.isBooleanSource(c, &s.Args[i]) || l.isTextExpr(c, &s.Args[i]) || l.floatExprWidth(c, &s.Args[i], 0) != 0 || l.isU64Expr(c, &s.Args[i], 0) {
+				if l.program || l.isPrintedStringIndex(c, &s.Args[i]) || l.isBooleanSource(c, &s.Args[i]) || l.isTextExpr(c, &s.Args[i]) || l.floatExprWidth(c, &s.Args[i], 0) != 0 || l.isU64Expr(c, &s.Args[i], 0) {
 					c, err = l.printValue(c, &s.Args[i])
 				} else {
 					// Keep the scalar fast path for internal procedures.
@@ -2016,7 +2016,25 @@ func (l *aevLower) isBooleanSource(c *aevCursor, n *aevNode) bool {
 	return false
 }
 
+func (l *aevLower) isPrintedStringIndex(c *aevCursor, n *aevNode) bool {
+	// The pinned backend only accepts a named string or a member here.
+	return n.Type == "Index" && n.Index != nil && n.Object != nil &&
+		(n.Object.Type == "Variable" || n.Object.Type == "MemberAccess") && l.isTextExpr(c, n.Object)
+}
+
 func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
+	if l.isPrintedStringIndex(c, n) {
+		cell, err := l.textOperand(c, n.Object)
+		if err != nil {
+			return nil, err
+		}
+		index, err := l.i32Operand(c, n.Index, 0)
+		if err != nil {
+			return nil, err
+		}
+		_, err = l.append(c, Inst{Op: PrintTextIndex, A: cell, B: index})
+		return c, err
+	}
 	if width := l.floatExprWidth(c, n, 0); width != 0 {
 		val, err := l.exprFloat(c, n, 0, width)
 		if err != nil {

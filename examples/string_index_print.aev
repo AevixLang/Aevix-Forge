@@ -1,0 +1,6 @@
+func show(s: string, index: int) {
+    print s[index];
+}
+let s = "éA";
+print byte_at(s, 0), s[0], s[1], s[2];
+show(s, 2);

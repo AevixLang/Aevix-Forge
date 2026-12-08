@@ -55,23 +55,23 @@ func emitDarwinModule(w io.Writer, m Module, opts DarwinOptions) error {
 	fmt.Fprintf(&out, ".globl %s\n", entryName)
 
 	allocating, recursiveReach := arenaEpochBarrier(m.Functions)
-	hasArgs, hasArgText := false, false
+	hasArgs, hasArgText, hasBounds := false, false, false
 	for _, f := range m.Functions {
 		for _, b := range f.Blocks {
 			for _, v := range b.Values {
 				hasArgs = hasArgs || v.Op == ArgCount || v.Op == ArgText
 				hasArgText = hasArgText || v.Op == ArgText
+				hasBounds = hasBounds || v.Op == PrintTextIndex
 			}
 		}
 	}
-	hasArrays := false
 	for i, f := range m.Functions {
 		if spec, ok := m.Native[i]; ok {
 			emitDarwinNativeThunk(&out, i, spec)
 			continue
 		}
 		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions, allocating, recursiveReach.has(i), hasArgs && i == m.Entry, hasArgText && i == m.Entry, opts)
-		hasArrays = hasArrays || len(f.Arrays) != 0 || f.Slices != 0
+		hasBounds = hasBounds || len(f.Arrays) != 0 || f.Slices != 0
 	}
 	if hasArgs {
 		out.WriteString(".section __DATA,__data\n.p2align 2\nLforge_arg_count:\n.long 0\n")
@@ -79,7 +79,7 @@ func emitDarwinModule(w io.Writer, m Module, opts DarwinOptions) error {
 	if hasArgText {
 		out.WriteString(".p2align 3\nLforge_argv:\n.quad 0\n")
 	}
-	if hasArrays {
+	if hasBounds {
 		out.WriteString(".section __TEXT,__cstring,cstring_literals\nLforge_array_oob:\n.asciz \"array index %d out of bounds (size %d)\\n\"\n")
 	}
 	if m.Program {
@@ -185,7 +185,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		}
 		nonLeaf = nonLeaf || len(b.Calls) > 0 || b.End.Op == Exit
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == MathUnaryF64 || v.Op == PowF64 || v.Op == AllocSlice || v.Op == SplitText || v.Op == JoinText || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckU8 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == StringHash || v.Op == FormatIntegerText || v.Op == SubstrText || v.Op == CharAtText || v.Op == BytesToText || v.Op == FileNext || v.Op == FileContents || v.Op == FileStdin || v.Op == DirNext || v.Op == DirOpen || v.Op == DirStatus || v.Op == DirClose || v.Op == FileOpen || v.Op == FileOpenChecked || v.Op == FileStatus || v.Op == FileClose || v.Op == FileReplace || v.Op == FileAtomicOpen || v.Op == FilePut || v.Op == FileAtomicCommit || v.Op == StartsText || v.Op == EndsText || v.Op == ContainsText || v.Op == StderrLine || v.Op == StdoutPut || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == MathUnaryF64 || v.Op == PowF64 || v.Op == PrintTextIndex || v.Op == AllocSlice || v.Op == SplitText || v.Op == JoinText || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckU8 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == StringHash || v.Op == FormatIntegerText || v.Op == SubstrText || v.Op == CharAtText || v.Op == BytesToText || v.Op == FileNext || v.Op == FileContents || v.Op == FileStdin || v.Op == DirNext || v.Op == DirOpen || v.Op == DirStatus || v.Op == DirClose || v.Op == FileOpen || v.Op == FileOpenChecked || v.Op == FileStatus || v.Op == FileClose || v.Op == FileReplace || v.Op == FileAtomicOpen || v.Op == FilePut || v.Op == FileAtomicCommit || v.Op == StartsText || v.Op == EndsText || v.Op == ContainsText || v.Op == StderrLine || v.Op == StdoutPut || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -1106,6 +1106,17 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				load(11, slots+v.A)
 				put("\tldrb w9, [x11, w9, uxtw]\n\tb %s_done\n%s_bad:\n\tmov x9, #-1\n%s_done:\n", label, label, label)
 				store(9, b.Params+j)
+				continue
+			case PrintTextIndex:
+				read(9, v.B)
+				load(10, textLenBase+v.A)
+				label := fmt.Sprintf("Lforge_text_index_%d_%d_%d_ok", index, i, j)
+				put("\tcmp w9, w10\n\tb.lo %s\n", label)
+				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tstr x10, [sp, #8]\n")
+				put("\tadrp x0, Lforge_array_oob@PAGE\n\tadd x0, x0, Lforge_array_oob@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
+				put("\tmov w0, #1\n\tbl _exit\n\tbrk #0\n%s:\n", label)
+				load(11, slots+v.A)
+				put("\tldrb w0, [x11, w9, uxtw]\n\tbl _putchar\n")
 				continue
 			case FormatIntegerText:
 				load(0, v.B)
