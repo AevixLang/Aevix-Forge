@@ -164,6 +164,7 @@ type Block struct {
 	End    Term
 }
 type Flow struct {
+	PackedRecordWords int   // width of the final hidden result span
 	I32Args           uint8 // private call boundary: arguments sign-extended from low 32 bits
 	I32Result         bool  // returned word is sign-extended from low 32 bits
 	U32Args           uint8 // private call boundary: arguments zero-extended from low 32 bits
@@ -264,7 +265,7 @@ func (f Flow) sliceElementBytes(id int) int {
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
 func (f Flow) Verify() error {
-	if f.SliceRefParams != 0 || f.MutableTextParams != 0 || f.TextResult || f.SliceResult != 0 || f.SliceResult2 != 0 || f.SliceResult3 != 0 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
+	if f.PackedRecordWords != 0 || f.SliceRefParams != 0 || f.MutableTextParams != 0 || f.TextResult || f.SliceResult != 0 || f.SliceResult2 != 0 || f.SliceResult3 != 0 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
 		return fmt.Errorf("standalone flow requires word return and by-value parameters")
 	}
 	return f.verify(nil, false)
@@ -363,7 +364,13 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		}
 	}
 	textCell := func(i int) bool { return i >= 0 && i < f.Cells && f.TextCells&(uint64(1)<<i) != 0 }
+	packedIncoming := func(ref CellRef) bool {
+		return f.PackedRecordWords != 0 && ref.Incoming && ref.Index == f.Blocks[0].Params-1
+	}
 	cellOK := func(ref CellRef) bool {
+		if ref.Field != 0 || packedIncoming(ref) {
+			return false
+		}
 		if ref.Incoming {
 			return ref.Index >= 0 && ref.Index < 8 && f.RefMask&(1<<ref.Index) != 0
 		}
@@ -671,7 +678,8 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				kinds[here] = unavailable
 			case LoadCell, StoreCell:
 				addr, ok := b.Memory[j]
-				if !ok || !cellOK(addr) {
+				packedStore := packedIncoming(addr) && v.Op == StoreCell && addr.Field >= 0 && addr.Field < f.PackedRecordWords
+				if !ok || !(cellOK(addr) || packedStore) {
 					return fmt.Errorf("block %d value %d: invalid cell", i, here)
 				}
 				if v.Op == StoreCell {
@@ -690,6 +698,9 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if len(target.Args) != sig.arity {
 					return fmt.Errorf("block %d value %d: call argument count mismatch", i, here)
 				}
+				if target.PackedRecordWords != sig.packedRecordWords {
+					return fmt.Errorf("block %d value %d: packed record destination width disagrees with callee", i, here)
+				}
 				refs, borrowed, texts := 0, 0, 0
 				var mutableDescriptors uint8
 				var bound [8]CellRef
@@ -698,6 +709,21 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 						address, ok := target.Refs[pos]
 						if arg != -1 || !ok || !cellOK(address) {
 							return fmt.Errorf("block %d value %d: reference argument requires an addressable cell", i, here)
+						}
+						if pos == sig.arity-1 && sig.packedRecordWords != 0 {
+							if address.Incoming || address.Index > f.Cells-sig.packedRecordWords {
+								return fmt.Errorf("packed record destination needs a complete local staging span")
+							}
+							for slot := address.Index; slot < address.Index+sig.packedRecordWords; slot++ {
+								if !cellOK(CellRef{Index: slot}) {
+									return fmt.Errorf("packed record destination overlaps a non-word cell")
+								}
+								for _, prev := range bound[:refs] {
+									if !prev.Incoming && prev.Index == slot {
+										return fmt.Errorf("packed record destination aliases a source reference")
+									}
+								}
+							}
 						}
 						for _, prev := range bound[:refs] {
 							if prev == address {

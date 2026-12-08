@@ -14,15 +14,16 @@ const maxModuleFunctions = 128
 
 // DirectCall identifies a module-local function and its checked operands.
 type DirectCall struct {
-	Callee    int
-	Args      []int // -1 at positions supplied by Refs, Slices or Texts
-	Refs      map[int]CellRef
-	Slices    map[int]int // argument position to caller-owned descriptor
-	Texts     map[int]int // argument position to caller-owned string slot
-	TextOut   int         // one-based caller text destination, or zero
-	SliceOut2 int         // second result, one-based; zero when absent
-	SliceOut3 int         // third result, one-based; zero when absent
-	SliceOut  int         // zero or one plus the caller-owned returned descriptor
+	PackedRecordWords int // span passed in the last hidden local reference, or zero
+	Callee            int
+	Args              []int // -1 at positions supplied by Refs, Slices or Texts
+	Refs              map[int]CellRef
+	Slices            map[int]int // argument position to caller-owned descriptor
+	Texts             map[int]int // argument position to caller-owned string slot
+	TextOut           int         // one-based caller text destination, or zero
+	SliceOut2         int         // second result, one-based; zero when absent
+	SliceOut3         int         // third result, one-based; zero when absent
+	SliceOut          int         // zero or one plus the caller-owned returned descriptor
 }
 
 // Module has one exported entry, bounded functions, and no undefined/imported
@@ -30,23 +31,25 @@ type DirectCall struct {
 // CellRef selects either a Forge-owned zeroed i64 frame slot or the
 // pointee of a checked incoming reference. It is not a word value.
 type CellRef struct {
+	Field    int // word offset; only valid on the final packed record result reference
 	Index    int
 	Incoming bool
 }
 type callSig struct {
-	arity        int
-	refs         uint8
-	slices       [8]uint8 // one-based element kind at each borrowed argument
-	sliceRefs    uint8    // logical positions receiving writable descriptor addresses
-	mutableText  uint8    // logical positions receiving writable borrowed string slices
-	texts        uint8
-	void         bool
-	f32, f64     uint8
-	floatResult  int
-	sliceResult  uint8
-	textResult   bool
-	sliceResult2 uint8
-	sliceResult3 uint8
+	packedRecordWords int
+	arity             int
+	refs              uint8
+	slices            [8]uint8 // one-based element kind at each borrowed argument
+	sliceRefs         uint8    // logical positions receiving writable descriptor addresses
+	mutableText       uint8    // logical positions receiving writable borrowed string slices
+	texts             uint8
+	void              bool
+	f32, f64          uint8
+	floatResult       int
+	sliceResult       uint8
+	textResult        bool
+	sliceResult2      uint8
+	sliceResult3      uint8
 }
 
 type Module struct {
@@ -68,6 +71,11 @@ func (m Module) Verify() error {
 			return fmt.Errorf("function %d: invalid entry parameters", i)
 		}
 		arity := f.Blocks[0].Params
+		if w := f.PackedRecordWords; w != 0 &&
+			(w < 2 || w > maxPrivateRecordWords || !m.Program || i == m.Entry || arity == 0 ||
+				f.RefMask&(1<<(arity-1)) == 0 || !(f.Void || f.TextResult || f.SliceResult != 0)) {
+			return fmt.Errorf("function %d: invalid packed record destination signature", i)
+		}
 		if uint16(f.RefMask)>>arity != 0 {
 			return fmt.Errorf("function %d: reference mask exceeds signature", i)
 		}
@@ -103,7 +111,7 @@ func (m Module) Verify() error {
 		if f.TextResult && (!m.Program || f.Void || f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0 || f.SliceResult != 0) {
 			return fmt.Errorf("function %d: incompatible private string result", i)
 		}
-		sig := callSig{arity: arity, refs: f.RefMask, void: f.Void, f32: f.F32Args, f64: f.F64Args, floatResult: f.FloatResult, sliceResult: f.SliceResult, sliceResult2: f.SliceResult2, sliceResult3: f.SliceResult3, textResult: f.TextResult}
+		sig := callSig{arity: arity, packedRecordWords: f.PackedRecordWords, refs: f.RefMask, void: f.Void, f32: f.F32Args, f64: f.F64Args, floatResult: f.FloatResult, sliceResult: f.SliceResult, sliceResult2: f.SliceResult2, sliceResult3: f.SliceResult3, textResult: f.TextResult}
 		var borrowed uint8
 		for pos, descriptor := range f.SliceParams {
 			if pos < 0 || pos >= arity || (f.RefMask|narrow|floats|f.U64Args)&(1<<pos) != 0 ||

@@ -1,0 +1,10 @@
+struct Input { a: int, b: int, c: int, d: int }
+struct Result { found: bool, a: int, b: int, c: int, d: int, title: string }
+func wide(left: string, right: string, input: Input): Result {
+    return Result { left != right, input.a + len(left), input.b + len(right), input.c, input.d, left + right };
+}
+let x = Input { 10, 20, 33, 44 };
+let result = wide("é", "雪", x);
+print result.found, result.a, result.b, result.c, result.d, result.title;
+let update = wide("a", "a", x);
+print update.found, update.a, update.b, update.c, update.d, update.title;

@@ -305,11 +305,12 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 	argumentWords := len(names)
 	layout, returnsRecord := structs[fn.ReturnType]
 	resultWords := layout.scalarWords()
+	resultLanes, packedWords := privateRecordOutputLayout(argumentWords, resultWords)
 	if returnsRecord {
 		if program || !allowPrint || resultWords > maxPrivateRecordWords {
 			return Flow{}, fmt.Errorf("record result requires a supported private program function")
 		}
-		for i := 0; i < resultWords; i++ {
+		for i := 0; i < resultLanes; i++ {
 			names = append(names, fmt.Sprintf("#return%d", i))
 		}
 		cellMode = true
@@ -341,7 +342,8 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		l.flow.TextResult = layout.textField != 0
 		l.recordResult = fn.ReturnType
 		l.recordArgs = argumentWords
-		l.flow.RefMask = uint8(((1 << resultWords) - 1) << l.recordArgs)
+		l.flow.PackedRecordWords = packedWords
+		l.flow.RefMask = uint8(((1 << resultLanes) - 1) << l.recordArgs)
 	}
 	l.flow.I32Result = fn.ReturnType == "i32"
 	l.flow.U32Result = fn.ReturnType == "u32"
@@ -2135,10 +2137,11 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 			argumentWords++
 		}
 	}
-	if argumentWords+words > 8 {
+	resultLanes, packedWords := privateRecordOutputLayout(argumentWords, words)
+	if argumentWords+resultLanes > 8 {
 		return 0, fmt.Errorf("private call argument word limit reached")
 	}
-	argv := make([]int, argumentWords+words)
+	argv := make([]int, argumentWords+resultLanes)
 	var refs map[int]CellRef
 	var borrowed, texts map[int]int
 	for i, p := range params {
@@ -2251,7 +2254,7 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 		if refs == nil {
 			refs = make(map[int]CellRef, words)
 		}
-		for i := 0; i < words; i++ {
+		for i := 0; i < resultLanes; i++ {
 			pos := argumentWords + i
 			argv[pos] = -1
 			refs[pos] = CellRef{Index: outBase + i}
@@ -2265,7 +2268,7 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 	if b.Calls == nil {
 		b.Calls = make(map[int]DirectCall)
 	}
-	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed, Texts: texts, SliceOut: sliceOut[0], SliceOut2: sliceOut[1], SliceOut3: sliceOut[2], TextOut: textOut}
+	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed, Texts: texts, SliceOut: sliceOut[0], SliceOut2: sliceOut[1], SliceOut3: sliceOut[2], TextOut: textOut, PackedRecordWords: packedWords}
 	b.Values = append(b.Values, Inst{Op: Call})
 	return b.Params + j, nil
 }

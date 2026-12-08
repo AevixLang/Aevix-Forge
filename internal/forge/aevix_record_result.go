@@ -8,6 +8,15 @@ import (
 const maxPrivateRecordWords = 5
 const maxPrivateSliceResults = 3
 
+// Keep the familiar per-cell ABI while it fits. Wider signatures get one
+// hidden destination pointer to a verified contiguous frame span.
+func privateRecordOutputLayout(arguments, fields int) (lanes, packed int) {
+	if fields > 1 && arguments+fields > 8 {
+		return 1, fields
+	}
+	return fields, 0
+}
+
 // Use the checked private reference ABI for return destinations. The caller
 // only passes distinct unobservable cells, never addresses from source code.
 // A replacement writes to a staging buffer before publishing the new record.
@@ -84,7 +93,11 @@ func (l *aevLower) returnRecord(c *aevCursor, value json.RawMessage) error {
 		if err != nil {
 			return err
 		}
-		if _, err := l.memory(tail, StoreCell, CellRef{Index: l.recordArgs + i, Incoming: true}, word); err != nil {
+		destination := CellRef{Index: l.recordArgs + i, Incoming: true}
+		if l.flow.PackedRecordWords != 0 {
+			destination.Index, destination.Field = l.recordArgs, i
+		}
+		if _, err := l.memory(tail, StoreCell, destination, word); err != nil {
 			return err
 		}
 	}

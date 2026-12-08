@@ -249,6 +249,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	addr := func(reg int, ref CellRef) {
 		if ref.Incoming {
 			load(reg, refBase+ref.Index)
+			if ref.Field != 0 {
+				put("\tadd x%d, x%d, #%d\n", reg, reg, 8*ref.Field)
+			}
 		} else {
 			put("\tadd x%d, sp, #%d\n", reg, 8*(slots+ref.Index))
 		}

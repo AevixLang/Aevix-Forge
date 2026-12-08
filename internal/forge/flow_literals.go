@@ -10,9 +10,15 @@ type flowLiteral struct {
 func flowAddressedCells(f Flow) (addressed [64]bool) {
 	for _, b := range f.Blocks {
 		for _, call := range b.Calls {
-			for _, ref := range call.Refs {
+			for pos, ref := range call.Refs {
 				if !ref.Incoming {
-					addressed[ref.Index] = true
+					words := 1
+					if pos == len(call.Args)-1 && call.PackedRecordWords != 0 {
+						words = call.PackedRecordWords
+					}
+					for i := 0; i < words; i++ {
+						addressed[ref.Index+i] = true
+					}
 				}
 			}
 		}

@@ -458,6 +458,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				if ref.Incoming {
 					put("\tmovq %d(%%rsp), %%rdx\n", refSlot(ref.Index))
 					location = "(%rdx)"
+					if ref.Field != 0 {
+						location = fmt.Sprintf("%d(%%rdx)", 8*ref.Field)
+					}
 				}
 				if v.Op == LoadCell {
 					put("\tmovq %s, %%rax\n", location)

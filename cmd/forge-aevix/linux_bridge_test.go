@@ -888,3 +888,7 @@ func TestBoundedStreamInput(t *testing.T) {
 func TestPackedWideTextCall(t *testing.T) {
 	checkStandalone(t, "packed_text_call.aev", "130 é 雪abc\n80 é雪abc\n")
 }
+
+func TestPackedWideRecordResult(t *testing.T) {
+	checkStandalone(t, "packed_record_out.aev", "true 12 23 33 44 é雪\nfalse 11 21 33 44 aa\n")
+}
