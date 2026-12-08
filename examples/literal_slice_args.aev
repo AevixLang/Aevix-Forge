@@ -1,0 +1,11 @@
+func get_names(values: string[], flags: bool[]): int {
+    if (len(values) != len(flags)) { return -1; }
+    if (len(values) == 0) { return 0; }
+    if (flags[1]) { print values[0], values[1], flags[0], flags[1]; }
+    return len(values);
+}
+let root = "雪";
+let before = false;
+let n = get_names(["x", root + "!"], [before, !before]);
+print n;
+epoch { let scoped = get_names(["scope", "é"], [true, true]); print scoped; }

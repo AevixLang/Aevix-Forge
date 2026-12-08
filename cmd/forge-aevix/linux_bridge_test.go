@@ -944,3 +944,7 @@ func TestFourPrivateSliceResults(t *testing.T) {
 func TestNestedSliceRecord(t *testing.T) {
 	checkStandalone(t, "nested_record.aev", "3 last雪 true 97 231\n46 46\n")
 }
+
+func TestPrivateSliceLiteralArguments(t *testing.T) {
+	checkStandalone(t, "literal_slice_args.aev", "x 雪! false true\n2\nscope é true true\n2\n")
+}

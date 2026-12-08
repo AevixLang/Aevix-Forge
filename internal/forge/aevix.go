@@ -2237,9 +2237,18 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 			refs[pos] = ref
 			argv[pos] = -1
 		} else if want := aevSliceParamType(p.VarType); want != "" {
-			id, ok := l.localSlice(c, &n.Args[i])
+			arg := &n.Args[i]
+			id, ok := l.localSlice(c, arg)
+			if !ok && arg.Type == "ArrayLit" && (want == "string" || want == "bool") {
+				var err error
+				id, err = l.inlineSliceArgument(c, arg, want)
+				if err != nil {
+					return 0, err
+				}
+				ok = true
+			}
 			if !ok || l.sliceType(id) != want {
-				return 0, fmt.Errorf("slice argument requires a named slice with matching element type")
+				return 0, fmt.Errorf("slice argument requires a compatible named slice or checked literal")
 			}
 			if borrowed == nil {
 				borrowed = make(map[int]int)
