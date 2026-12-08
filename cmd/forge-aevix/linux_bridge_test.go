@@ -783,3 +783,7 @@ func TestOrderedStringSliceRecordFields(t *testing.T) {
 func TestPairedStringSliceRecordFields(t *testing.T) {
 	checkStandalone(t, "paired_string_slice_record_fields.aev", "1\n2\n3\none 雪 two 1 3 2 8\nshared 7\none two\n")
 }
+
+func TestTypedOwnedSliceRecordFields(t *testing.T) {
+	checkStandalone(t, "typed_owned_slice_record_fields.aev", "4 2 -2147483648 2147483647 -7 17\n雪 5000000000 true\n-2147483648 17\n")
+}

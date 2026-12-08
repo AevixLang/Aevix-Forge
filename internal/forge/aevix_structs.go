@@ -6,17 +6,17 @@ import (
 )
 
 type structLayout struct {
-	order            []string
-	types            []string
-	offsets          map[string]int
-	hasBool          bool
-	hasTextSlice     bool // at most one typed string slice field
-	textSliceIndices []int
+	order        []string
+	types        []string
+	offsets      map[string]int
+	hasBool      bool
+	hasSlice     bool // at most two typed slice fields
+	sliceIndices []int
 }
 
 func (s structLayout) scalarWords() int {
-	if s.hasTextSlice {
-		return len(s.order) - len(s.textSliceIndices)
+	if s.hasSlice {
+		return len(s.order) - len(s.sliceIndices)
 	}
 	return len(s.order)
 }
@@ -33,16 +33,19 @@ func readStructLayout(n aevNode) (structLayout, error) {
 		if typ == "int" {
 			typ = "i32"
 		}
-		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32" && typ != "bool" && (typ != "string[]" || len(out.textSliceIndices) >= 2 || len(n.Fields) == 1)) {
-			return out, fmt.Errorf("structure %q requires unique named i64, i32, u32 or bool fields with at most two string[]", n.name())
+		if element := aevSliceParamType(typ); element != "" {
+			typ = element + "[]"
+		}
+		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32" && typ != "bool" && (aevSliceParamType(typ) == "" || len(out.sliceIndices) >= 2)) {
+			return out, fmt.Errorf("structure %q requires unique named i64, i32, u32 or bool fields with at most two supported slice fields", n.name())
 		}
 		out.offsets[name] = i
 		out.order = append(out.order, name)
 		out.types = append(out.types, typ)
 		out.hasBool = out.hasBool || typ == "bool"
-		if typ == "string[]" {
-			out.hasTextSlice = true
-			out.textSliceIndices = append(out.textSliceIndices, i)
+		if aevSliceParamType(typ) != "" {
+			out.hasSlice = true
+			out.sliceIndices = append(out.sliceIndices, i)
 		}
 	}
 	return out, nil
@@ -86,7 +89,7 @@ func (l *aevLower) isStruct(ref CellRef) bool {
 }
 
 func (l *aevLower) declareStruct(c *aevCursor, name, typ string, body json.RawMessage) (*aevCursor, error) {
-	width := l.structs[typ].scalarWords()
+	width := max(1, l.structs[typ].scalarWords())
 	if l.flow.Cells+width > 64 {
 		return nil, fmt.Errorf("too many structure fields or local bindings")
 	}
@@ -114,8 +117,8 @@ func (l *aevLower) assignStruct(c *aevCursor, base int, typ string, body json.Ra
 	if json.Unmarshal(body, &rhs) != nil {
 		return nil, fmt.Errorf("invalid structure value")
 	}
-	if layout.hasTextSlice {
-		return l.assignTextSliceRecord(c, base, typ, &rhs, fresh)
+	if layout.hasSlice {
+		return l.assignSliceRecord(c, base, typ, &rhs, fresh)
 	}
 	if rhs.Type == "Call" {
 		return l.assignRecordCall(c, base, typ, &rhs, fresh)
@@ -288,7 +291,7 @@ func (l *aevLower) structField(c *aevCursor, n *aevNode) (CellRef, string, error
 		return CellRef{}, "", fmt.Errorf("unknown structure field %q", n.Member)
 	}
 	fieldType := layout.types[offset]
-	if fieldType == "string[]" {
+	if aevSliceParamType(fieldType) != "" {
 		return CellRef{Index: -1}, fieldType, nil
 	}
 	return CellRef{Index: base.Index + layout.scalarPosition(offset)}, fieldType, nil
@@ -299,8 +302,8 @@ func (l *aevLower) assignField(c *aevCursor, dst *aevNode, op string, raw json.R
 	if err != nil {
 		return nil, err
 	}
-	if typ == "string[]" {
-		return nil, fmt.Errorf("cannot rebind a text slice record field")
+	if aevSliceParamType(typ) != "" {
+		return nil, fmt.Errorf("cannot rebind a slice record field")
 	}
 	if typ == "i32" || typ == "u32" {
 		return c, l.storeNarrow(c, ref, op, raw, typ == "u32")
@@ -326,7 +329,7 @@ func (l *aevLower) assignField(c *aevCursor, dst *aevNode, op string, raw json.R
 // Scalar fields use packed slots independent of the typed slice descriptor.
 func (s structLayout) scalarPosition(field int) int {
 	position := field
-	for _, index := range s.textSliceIndices {
+	for _, index := range s.sliceIndices {
 		if index < field {
 			position--
 		}

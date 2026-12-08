@@ -5,8 +5,8 @@ import "testing"
 func TestOwnedStringSliceResultProof(t *testing.T) {
 	fixture := func() Module {
 		return Module{Program: true, Functions: []Flow{
-			{Slices: 1, SliceText: 1, Blocks: []Block{{Values: []Inst{{Op: Call}, {Op: LenSlice}}, Calls: map[int]DirectCall{0: {Callee: 1, TextSliceOut: 1}}, End: Term{Op: Ret, Value: 1}}}},
-			{Slices: 1, SliceText: 1, TextSliceResult: true, Blocks: []Block{{Values: []Inst{{Op: Const, Imm: 2}, {Op: AllocSlice, A: 0}}, End: Term{Op: Ret, Value: 0}}}},
+			{Slices: 1, SliceText: 1, Blocks: []Block{{Values: []Inst{{Op: Call}, {Op: LenSlice}}, Calls: map[int]DirectCall{0: {Callee: 1, SliceOut: 1}}, End: Term{Op: Ret, Value: 1}}}},
+			{Slices: 1, SliceText: 1, SliceResult: sliceString, Blocks: []Block{{Values: []Inst{{Op: Const, Imm: 2}, {Op: AllocSlice, A: 0}}, End: Term{Op: Ret, Value: 0}}}},
 		}}
 	}
 	if err := fixture().Verify(); err != nil {
@@ -19,7 +19,7 @@ func TestOwnedStringSliceResultProof(t *testing.T) {
 			f.SliceParams = map[int]int{0: 0}
 			f.Blocks[0].Params = 1
 			f.Blocks[0].Values = nil
-			m.Functions[0].Blocks[0].Calls[0] = DirectCall{Callee: 1, TextSliceOut: 1, Args: []int{-1}, Slices: map[int]int{0: 0}}
+			m.Functions[0].Blocks[0].Calls[0] = DirectCall{Callee: 1, SliceOut: 1, Args: []int{-1}, Slices: map[int]int{0: 0}}
 		},
 		"inside-epoch": func(m *Module) {
 			f := &m.Functions[1]
@@ -62,11 +62,25 @@ func TestPairedStringSliceResultProof(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := Module{Program: true, Functions: []Flow{
-				{Slices: 2, SliceText: 3, Blocks: []Block{{Values: []Inst{{Op: Call}, {Op: LenSlice, Imm: 1}}, Calls: map[int]DirectCall{0: {Callee: 1, TextSliceOut: 1, TextSliceOut2: tc.output}}, End: Term{Op: Ret, Value: 1}}}},
-				{Slices: 2, SliceText: 3, TextSliceResult: true, TextSliceResult2: true, Blocks: []Block{{Values: []Inst{{Op: Const, Imm: 2}, {Op: AllocSlice, A: 0}, {Op: AllocSlice, A: 0, Imm: 1}}, End: Term{Op: Ret, Value: 0, TextSlice2: tc.term}}}},
+				{Slices: 2, SliceText: 3, Blocks: []Block{{Values: []Inst{{Op: Call}, {Op: LenSlice, Imm: 1}}, Calls: map[int]DirectCall{0: {Callee: 1, SliceOut: 1, SliceOut2: tc.output}}, End: Term{Op: Ret, Value: 1}}}},
+				{Slices: 2, SliceText: 3, SliceResult: sliceString, SliceResult2: sliceString, Blocks: []Block{{Values: []Inst{{Op: Const, Imm: 2}, {Op: AllocSlice, A: 0}, {Op: AllocSlice, A: 0, Imm: 1}}, End: Term{Op: Ret, Value: 0, Slice2: tc.term}}}},
 			}}
 			if err := m.Verify(); (err == nil) != tc.valid {
 				t.Fatalf("want valid=%v, got %v", tc.valid, err)
+			}
+		})
+	}
+}
+
+func TestSliceResultRejectsElementKindMismatch(t *testing.T) {
+	for name, flags := range map[string][2]uint8{"same": {1, 1}, "wrong caller": {0, 1}, "wrong callee": {1, 0}} {
+		t.Run(name, func(t *testing.T) {
+			m := Module{Program: true, Functions: []Flow{
+				{Slices: 1, SliceNarrow: flags[0], Blocks: []Block{{Values: []Inst{{Op: Call}, {Op: LenSlice}}, Calls: map[int]DirectCall{0: {Callee: 1, SliceOut: 1}}, End: Term{Op: Ret, Value: 1}}}},
+				{Slices: 1, SliceNarrow: flags[1], SliceResult: sliceI32, Blocks: []Block{{Values: []Inst{{Op: Const, Imm: 2}, {Op: AllocSlice, A: 0}}, End: Term{Op: Ret, Value: 0}}}},
+			}}
+			if err := m.Verify(); (err == nil) != (name == "same") {
+				t.Fatalf("unexpected verification result: %v", err)
 			}
 		})
 	}

@@ -280,9 +280,9 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		}
 		names = append(names, id)
 	}
-	layout := structs[fn.ReturnType]
+	layout, returnsRecord := structs[fn.ReturnType]
 	resultWords := layout.scalarWords()
-	if resultWords > 0 {
+	if returnsRecord {
 		if program || !allowPrint || resultWords > maxPrivateRecordWords {
 			return Flow{}, fmt.Errorf("record result requires a supported private program function")
 		}
@@ -296,10 +296,19 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		return Flow{}, fmt.Errorf("private ABI permits at most eight argument lanes")
 	}
 	l := aevLower{symbols: symbols, decls: decls, structs: structs, enums: enums, cellMode: cellMode, program: program, allowPrint: allowPrint}
-	l.flow.Void = !program && (fn.isVoid() || (resultWords != 0 && !layout.hasTextSlice))
+	l.flow.Void = !program && (fn.isVoid() || (resultWords != 0 && !layout.hasSlice))
 	l.boolResult = fn.ReturnType == "bool"
-	l.flow.TextSliceResult = fn.ReturnType == "string[]" || layout.hasTextSlice
-	l.flow.TextSliceResult2 = len(layout.textSliceIndices) == 2
+	if fn.ReturnType == "string[]" {
+		l.flow.SliceResult = sliceString
+	}
+	for i, field := range layout.sliceIndices {
+		kind := aevSliceElementKind(aevSliceParamType(layout.types[field]))
+		if i == 0 {
+			l.flow.SliceResult = kind
+		} else {
+			l.flow.SliceResult2 = kind
+		}
+	}
 	if fn.ReturnType == "string" {
 		var err error
 		l.textResults, err = literalResults(fn.Body, 0)
@@ -307,7 +316,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 			return Flow{}, err
 		}
 	}
-	if resultWords != 0 {
+	if returnsRecord {
 		l.recordResult = fn.ReturnType
 		l.recordArgs = len(fn.Params)
 		l.flow.RefMask = uint8(((1 << resultWords) - 1) << l.recordArgs)
@@ -375,12 +384,13 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		entry.names = nil
 		clear(entry.values)
 	}
-	if resultWords > 0 {
-		if l.flow.Cells+resultWords > 64 {
+	if returnsRecord {
+		staging := max(1, resultWords)
+		if l.flow.Cells+staging > 64 {
 			return Flow{}, fmt.Errorf("no slots for record result staging")
 		}
 		l.recordBase = l.flow.Cells
-		l.flow.Cells += resultWords
+		l.flow.Cells += staging
 	}
 	if l.boolResult {
 		if l.flow.Cells >= 64 {
@@ -827,7 +837,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if l.program {
 				return nil, fmt.Errorf("explicit program return is not supported")
 			}
-			if l.flow.TextSliceResult && l.recordResult == "" {
+			if l.flow.SliceResult != 0 && l.recordResult == "" {
 				if err := l.returnTextSlice(c, s.Value); err != nil {
 					return nil, err
 				}
@@ -1007,7 +1017,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				}
 				continue
 			}
-			if size := localTextArraySize(s); size != 0 && l.allowPrint && !l.flow.TextSliceResult {
+			if size := localTextArraySize(s); size != 0 && l.allowPrint && l.flow.SliceResult == 0 {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("invalid local text array name")
 				}
@@ -1940,14 +1950,15 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 		return 0, fmt.Errorf("unsupported Aevix call to %q", n.Callee)
 	}
 	recordType := l.decls[callee].ReturnType
-	if (len(l.structs[recordType].textSliceIndices) == 2) != (textSliceOut2 != 0) {
-		return 0, fmt.Errorf("call to %q requires matching second text slice result binding", n.Callee)
+	if (len(l.structs[recordType].sliceIndices) == 2) != (textSliceOut2 != 0) {
+		return 0, fmt.Errorf("call to %q requires matching second slice result binding", n.Callee)
 	}
-	if (recordType == "string[]" || l.structs[recordType].hasTextSlice) != (textSliceOut != 0) {
-		return 0, fmt.Errorf("call to %q requires a matching text slice result binding", n.Callee)
+	if (recordType == "string[]" || l.structs[recordType].hasSlice) != (textSliceOut != 0) {
+		return 0, fmt.Errorf("call to %q requires a matching slice result binding", n.Callee)
 	}
-	words := l.structs[recordType].scalarWords()
-	if (outType == "" && words != 0) || (outType != "" && (words == 0 || outType != recordType)) {
+	layout, isRecord := l.structs[recordType]
+	words := layout.scalarWords()
+	if (outType == "" && isRecord) || (outType != "" && (!isRecord || outType != recordType)) {
 		return 0, fmt.Errorf("call to %q requires a matching private record destination", n.Callee)
 	}
 	params := l.decls[callee].Params
@@ -2063,7 +2074,7 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 	if b.Calls == nil {
 		b.Calls = make(map[int]DirectCall)
 	}
-	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed, Texts: texts, TextSliceOut: textSliceOut, TextSliceOut2: textSliceOut2}
+	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed, Texts: texts, SliceOut: textSliceOut, SliceOut2: textSliceOut2}
 	b.Values = append(b.Values, Inst{Op: Call})
 	return b.Params + j, nil
 }

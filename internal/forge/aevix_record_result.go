@@ -12,8 +12,8 @@ const maxPrivateRecordWords = 3
 // A replacement writes to a staging buffer before publishing the new record.
 func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *aevNode, fresh bool) (*aevCursor, error) {
 	count := l.structs[typ].scalarWords()
-	if count == 0 || count > maxPrivateRecordWords {
-		return nil, fmt.Errorf("private record return needs one to three scalar fields")
+	if count > maxPrivateRecordWords {
+		return nil, fmt.Errorf("private record return supports up to three scalar fields")
 	}
 	out := dest
 	if !fresh {
@@ -24,12 +24,12 @@ func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *ae
 		l.flow.Cells += count
 	}
 	var textSliceOut [2]int
-	if l.structs[typ].hasTextSlice {
+	if l.structs[typ].hasSlice {
 		if !fresh {
-			return nil, fmt.Errorf("cannot replace a local text slice record")
+			return nil, fmt.Errorf("cannot replace a local slice record")
 		}
-		for i, field := range l.structs[typ].textSliceIndices {
-			id, err := l.reserveTextSliceResult(c)
+		for i, field := range l.structs[typ].sliceIndices {
+			id, err := l.reserveSliceResult(c, aevSliceParamType(l.structs[typ].types[field]))
 			if err != nil {
 				return nil, err
 			}
@@ -74,15 +74,15 @@ func (l *aevLower) returnRecord(c *aevCursor, value json.RawMessage) error {
 		}
 	}
 	end := Term{Op: Ret, Value: -1}
-	for i, field := range l.structs[l.recordResult].textSliceIndices {
+	for i, field := range l.structs[l.recordResult].sliceIndices {
 		id, ok := l.structSliceFields[[2]int{l.recordBase, field}]
 		if !ok || l.flow.SliceOwners[id] != 0 || l.flow.isBorrowedSlice(id) || len(c.scopes) != 0 {
-			return fmt.Errorf("record result requires an owned root string slice")
+			return fmt.Errorf("record result requires an owned root slice")
 		}
 		if i == 0 {
 			end.Value = id
 		} else {
-			end.TextSlice2 = id + 1
+			end.Slice2 = id + 1
 		}
 	}
 	l.flow.Blocks[tail.block].End = end

@@ -131,10 +131,10 @@ type Edge struct {
 	Args []int
 }
 type Term struct {
-	Op         TermOp
-	Value      int
-	TextSlice2 int // second returned descriptor, one-based; zero when absent
-	Yes, No    Edge
+	Op      TermOp
+	Value   int
+	Slice2  int // second returned descriptor, one-based; zero when absent
+	Yes, No Edge
 }
 type Block struct {
 	Params int
@@ -151,8 +151,8 @@ type Flow struct {
 	U64Args          uint8 // private call boundary: unsigned machine words, without extension
 	U64Result        bool
 	Void             bool
-	TextSliceResult2 bool     // a second owned descriptor in Term.TextSlice2
-	TextSliceResult  bool     // Ret.Value refers to an owned text slice descriptor, not an SSA word
+	SliceResult2     uint8    // a second owned descriptor in Term.Slice2
+	SliceResult      uint8    // element kind of the owned descriptor returned in Ret.Value, or zero
 	Texts            []string // function-local interned UTF-8 bytes, for program modules
 	TextChoiceTables [][]int  // each table maps finite ordinals to interned literal IDs
 	TextCells        uint64
@@ -176,17 +176,24 @@ type Flow struct {
 	RefMask          uint8
 }
 
+const (
+	sliceI64 uint8 = iota + 1
+	sliceI32
+	sliceU32
+	sliceString
+)
+
 func (f Flow) sliceKind(id int) uint8 {
 	if f.isTextSlice(id) {
-		return 4
+		return sliceString
 	}
 	if f.SliceUnsigned&(1<<id) != 0 {
-		return 3
+		return sliceU32
 	}
 	if f.SliceNarrow&(1<<id) != 0 {
-		return 2
+		return sliceI32
 	}
-	return 1
+	return sliceI64
 }
 
 func (f Flow) isBorrowedSlice(id int) bool {
@@ -214,7 +221,7 @@ func (f Flow) sliceElementBytes(id int) int {
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
 func (f Flow) Verify() error {
-	if f.TextSliceResult || f.TextSliceResult2 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
+	if f.SliceResult != 0 || f.SliceResult2 != 0 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
 		return fmt.Errorf("standalone flow requires word return and by-value parameters")
 	}
 	return f.verify(nil, false)
@@ -625,33 +632,33 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if texts != len(target.Texts) {
 					return fmt.Errorf("block %d value %d: extraneous borrowed string argument", i, here)
 				}
-				out := target.TextSliceOut - 1
-				if sig.textSliceResult {
-					if target.TextSliceOut <= 0 || !validSlice(int64(out)) || !f.isTextSlice(out) || f.isBorrowedSlice(out) {
-						return fmt.Errorf("block %d value %d: text slice result needs a distinct local descriptor", i, here)
+				out := target.SliceOut - 1
+				if sig.sliceResult != 0 {
+					if target.SliceOut <= 0 || !validSlice(int64(out)) || f.sliceKind(out) != sig.sliceResult || f.isBorrowedSlice(out) {
+						return fmt.Errorf("block %d value %d: slice result needs a distinct local descriptor", i, here)
 					}
 					for _, id := range target.Slices {
 						if out == id {
-							return fmt.Errorf("text slice result aliases a borrowed argument")
+							return fmt.Errorf("slice result aliases a borrowed argument")
 						}
 					}
-				} else if target.TextSliceOut != 0 {
-					return fmt.Errorf("unexpected text slice result destination")
+				} else if target.SliceOut != 0 {
+					return fmt.Errorf("unexpected slice result destination")
 				}
-				second := target.TextSliceOut2 - 1
-				if sig.textSliceResult2 {
-					if target.TextSliceOut2 <= 0 || !validSlice(int64(second)) || !f.isTextSlice(second) || f.isBorrowedSlice(second) || second == out {
-						return fmt.Errorf("block %d value %d: second text slice result needs a distinct local descriptor", i, here)
+				second := target.SliceOut2 - 1
+				if sig.sliceResult2 != 0 {
+					if target.SliceOut2 <= 0 || !validSlice(int64(second)) || f.sliceKind(second) != sig.sliceResult2 || f.isBorrowedSlice(second) || second == out {
+						return fmt.Errorf("block %d value %d: second slice result needs a distinct local descriptor", i, here)
 					}
 					for _, id := range target.Slices {
 						if second == id {
-							return fmt.Errorf("second text slice result aliases a borrowed argument")
+							return fmt.Errorf("second slice result aliases a borrowed argument")
 						}
 					}
-				} else if target.TextSliceOut2 != 0 {
-					return fmt.Errorf("unexpected second text slice result destination")
+				} else if target.SliceOut2 != 0 {
+					return fmt.Errorf("unexpected second slice result destination")
 				}
-				if sig.void || sig.textSliceResult {
+				if sig.void || sig.sliceResult != 0 {
 					kinds[here] = unavailable
 				} else if sig.floatResult == 32 {
 					kinds[here] = floating32
@@ -700,19 +707,19 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			return nil
 		}
 		t := b.End
-		if t.TextSlice2 != 0 && (t.Op != Ret || !f.TextSliceResult2) {
-			return fmt.Errorf("block %d: unexpected second text slice result", i)
+		if t.Slice2 != 0 && (t.Op != Ret || f.SliceResult2 == 0) {
+			return fmt.Errorf("block %d: unexpected second slice result", i)
 		}
 		switch t.Op {
 		case Ret:
-			if f.TextSliceResult {
-				if !validSlice(int64(t.Value)) || !f.isTextSlice(t.Value) || f.isBorrowedSlice(t.Value) || f.SliceOwners[t.Value] != 0 {
-					return fmt.Errorf("block %d: return requires an owned root string slice", i)
+			if f.SliceResult != 0 {
+				if !validSlice(int64(t.Value)) || f.sliceKind(t.Value) != f.SliceResult || f.isBorrowedSlice(t.Value) || f.SliceOwners[t.Value] != 0 {
+					return fmt.Errorf("block %d: return requires an owned root slice with matching element kind", i)
 				}
-				if f.TextSliceResult2 {
-					second := t.TextSlice2 - 1
-					if t.TextSlice2 <= 0 || !validSlice(int64(second)) || !f.isTextSlice(second) || f.isBorrowedSlice(second) || f.SliceOwners[second] != 0 {
-						return fmt.Errorf("block %d: second return requires an owned root string slice", i)
+				if f.SliceResult2 != 0 {
+					second := t.Slice2 - 1
+					if t.Slice2 <= 0 || !validSlice(int64(second)) || f.sliceKind(second) != f.SliceResult2 || f.isBorrowedSlice(second) || f.SliceOwners[second] != 0 {
+						return fmt.Errorf("block %d: second return requires an owned root slice with matching element kind", i)
 					}
 				}
 			} else if f.Void {

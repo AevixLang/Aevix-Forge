@@ -37,6 +37,21 @@ func aevSliceParamType(typ string) string {
 	return ""
 }
 
+func aevSliceElementKind(element string) uint8 {
+	switch element {
+	case "i64":
+		return sliceI64
+	case "i32":
+		return sliceI32
+	case "u32":
+		return sliceU32
+	case "string":
+		return sliceString
+	default:
+		return 0
+	}
+}
+
 func (l *aevLower) bindBorrowedSlice(c *aevCursor, pos int, name, typ string) error {
 	id := l.flow.Slices
 	l.flow.Slices++
@@ -76,7 +91,7 @@ func (l *aevLower) localSlice(c *aevCursor, n *aevNode) (int, bool) {
 		}
 		layout := l.structs[typ]
 		offset, ok := layout.offsets[n.Member]
-		if !ok || layout.types[offset] != "string[]" {
+		if !ok || aevSliceParamType(layout.types[offset]) == "" {
 			return 0, false
 		}
 		id, ok := l.structSliceFields[[2]int{base.Index, offset}]

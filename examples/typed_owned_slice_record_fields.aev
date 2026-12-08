@@ -1,0 +1,36 @@
+struct CatalogOrder {
+    ids: int[],
+    scratch: int[]
+}
+struct Mixed {
+    labels: string[],
+    toggle: bool,
+    wide: i64[]
+}
+func make_order(n: int): CatalogOrder {
+    return CatalogOrder { new int[n], new int[2] };
+}
+func forward(n: int): CatalogOrder {
+    let order = make_order(n);
+    return order;
+}
+func make_mixed(): Mixed {
+    return Mixed { new string[3], true, new i64[2] };
+}
+let order = forward(4);
+let minimum: i32 = -2147483648;
+order.ids[3] = minimum;
+order.scratch[1] = 2147483647;
+let copy = order;
+copy.scratch[0] = -7;
+let other = make_order(1);
+other.ids[0] = 17;
+print len(order.ids), len(copy.scratch), order.ids[3], copy.scratch[1], order.scratch[0], other.ids[0];
+epoch {
+    let m = make_mixed();
+    m.labels[2] = "雪";
+    let large: i64 = 5000000000;
+    m.wide[1] = large;
+    print m.labels[2], m.wide[1], m.toggle;
+}
+print order.ids[3], other.ids[0];

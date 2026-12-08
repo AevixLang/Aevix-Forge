@@ -21,7 +21,7 @@ func (l *aevLower) textSliceInitializer(n aevNode) *aevNode {
 }
 
 func (l *aevLower) bindTextSliceCall(c *aevCursor, name string, call *aevNode) error {
-	id, err := l.reserveTextSliceResult(c)
+	id, err := l.reserveSliceResult(c, "string")
 	if err != nil {
 		return err
 	}
@@ -31,13 +31,24 @@ func (l *aevLower) bindTextSliceCall(c *aevCursor, name string, call *aevNode) e
 	return l.bindLocalSlice(c, name, id)
 }
 
-func (l *aevLower) reserveTextSliceResult(c *aevCursor) (int, error) {
+func (l *aevLower) reserveSliceResult(c *aevCursor, element string) (int, error) {
 	if l.flow.Slices >= 8 || l.flow.Cells >= 64 {
-		return 0, fmt.Errorf("too many text slice result descriptors")
+		return 0, fmt.Errorf("too many slice result descriptors")
 	}
 	id := l.flow.Slices
 	l.flow.Slices++
-	l.flow.SliceText |= 1 << id
+	switch aevSliceElementKind(element) {
+	case sliceString:
+		l.flow.SliceText |= 1 << id
+	case sliceI32:
+		l.flow.SliceNarrow |= 1 << id
+	case sliceU32:
+		l.flow.SliceNarrow |= 1 << id
+		l.flow.SliceUnsigned |= 1 << id
+	case sliceI64:
+	default:
+		return 0, fmt.Errorf("unsupported slice result element type %q", element)
+	}
 	if len(c.scopes) > 0 {
 		if l.flow.SliceOwners == nil {
 			l.flow.SliceOwners = make(map[int]int)

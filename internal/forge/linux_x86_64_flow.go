@@ -572,11 +572,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 					}
 				}
 				put("\tcall .Lforge_linux_func_%d\n", call.Callee)
-				if call.TextSliceOut != 0 {
-					id := int64(call.TextSliceOut - 1)
+				if call.SliceOut != 0 {
+					id := int64(call.SliceOut - 1)
 					put("\tmovq %%rax, %d(%%rsp)\n\tmovq %%rdx, %d(%%rsp)\n", slicePtr(id), sliceLen(id))
-					if call.TextSliceOut2 != 0 {
-						second := int64(call.TextSliceOut2 - 1)
+					if call.SliceOut2 != 0 {
+						second := int64(call.SliceOut2 - 1)
 						put("\tmovq %%r8, %d(%%rsp)\n\tmovq %%r9, %d(%%rsp)\n", slicePtr(second), sliceLen(second))
 					}
 					continue
@@ -590,11 +590,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		switch b.End.Op {
 		case Ret:
 			switch {
-			case f.TextSliceResult:
+			case f.SliceResult != 0:
 				id := int64(b.End.Value)
 				put("\tmovq %d(%%rsp), %%rax\n\tmovq %d(%%rsp), %%rdx\n", slicePtr(id), sliceLen(id))
-				if f.TextSliceResult2 {
-					second := int64(b.End.TextSlice2 - 1)
+				if f.SliceResult2 != 0 {
+					second := int64(b.End.Slice2 - 1)
 					put("\tmovq %d(%%rsp), %%r8\n\tmovq %d(%%rsp), %%r9\n", slicePtr(second), sliceLen(second))
 				}
 			case f.Void:
