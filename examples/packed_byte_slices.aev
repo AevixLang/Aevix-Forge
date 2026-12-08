@@ -1,0 +1,18 @@
+func last(values: u8[]): int {
+    let n = len(values);
+    if (n == 0) { return -1; }
+    return to_i32(values[n - 1]);
+}
+let bytes: u8[] = new u8[3];
+let empty: u8[] = [];
+let max: int = 255;
+let alias = bytes;
+bytes[0] = to_u8(max);
+bytes[2] = bytes[0];
+alias[0] = to_u8(19);
+print last(empty), len(bytes), to_i32(bytes[0]), to_i32(bytes[1]), last(bytes);
+epoch {
+    let fresh = new u8[7];
+    fresh[6] = to_u8(201);
+    print to_i32(fresh[0]), to_i32(fresh[5]), to_i32(fresh[6]);
+}

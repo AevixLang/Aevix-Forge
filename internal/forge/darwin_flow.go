@@ -151,7 +151,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0 || b.End.Op == Exit
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == StringHash || v.Op == FormatIntegerText || v.Op == SubstrText || v.Op == CharAtText || v.Op == FileNext || v.Op == DirNext || v.Op == DirOpen || v.Op == DirStatus || v.Op == DirClose || v.Op == FileOpen || v.Op == FileOpenChecked || v.Op == FileStatus || v.Op == FileClose || v.Op == FileReplace || v.Op == FileAtomicOpen || v.Op == FilePut || v.Op == FileAtomicCommit || v.Op == StartsText || v.Op == EndsText || v.Op == StderrLine || v.Op == StdoutPut || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckU8 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == StringHash || v.Op == FormatIntegerText || v.Op == SubstrText || v.Op == CharAtText || v.Op == FileNext || v.Op == DirNext || v.Op == DirOpen || v.Op == DirStatus || v.Op == DirClose || v.Op == FileOpen || v.Op == FileOpenChecked || v.Op == FileStatus || v.Op == FileClose || v.Op == FileReplace || v.Op == FileAtomicOpen || v.Op == FilePut || v.Op == FileAtomicCommit || v.Op == StartsText || v.Op == EndsText || v.Op == StderrLine || v.Op == StdoutPut || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -565,6 +565,8 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					shift = 4
 				} else if width == 4 {
 					shift = 2
+				} else if width == 1 {
+					shift = 0
 				}
 				limit := maxSliceLength(width)
 				read(9, v.A)
@@ -595,8 +597,12 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 						put("\tstr xzr, [x0, #%d]\n", at)
 						at += 8
 					}
-					if at < bytes {
+					if at+4 <= bytes {
 						put("\tstr wzr, [x0, #%d]\n", at)
+						at += 4
+					}
+					for ; at < bytes; at++ {
+						put("\tstrb wzr, [x0, #%d]\n", at)
 					}
 				} else {
 					load(2, base+1)
@@ -646,9 +652,11 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			case LoadSliceElement, StoreSliceElement:
 				read(9, v.A)
 				sliceLane(10, int(v.Imm), 0)
-				wide := f.sliceElementBytes(int(v.Imm)) == 8
+				width := f.sliceElementBytes(int(v.Imm))
 				if v.Op == LoadSliceElement {
-					if wide {
+					if width == 1 {
+						put("\tldrb w11, [x10, x9]\n")
+					} else if width == 8 {
 						put("\tldr x11, [x10, x9, lsl #3]\n")
 					} else if f.SliceUnsigned&(1<<v.Imm) != 0 {
 						put("\tldr w11, [x10, x9, lsl #2]\n")
@@ -658,7 +666,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					write(11, b.Params+j)
 				} else {
 					read(11, v.B)
-					if wide {
+					if width == 1 {
+						put("\tstrb w11, [x10, x9]\n")
+					} else if width == 8 {
 						put("\tstr x11, [x10, x9, lsl #3]\n")
 					} else {
 						put("\tstr w11, [x10, x9, lsl #2]\n")
@@ -1090,11 +1100,13 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					if dest != src {
 						put("\tmov x%d, x%d\n", dest, src)
 					}
-				case CheckI32, CheckU32:
+				case CheckI32, CheckU32, CheckU8:
 					src := operand(9, v.A)
 					label := fmt.Sprintf("Lforge_i32_%d_%d_%d", index, i, j)
 					if v.Op == CheckI32 {
 						put("\tsxtw x10, w%d\n", src)
+					} else if v.Op == CheckU8 {
+						put("\tuxtb w10, w%d\n", src)
 					} else {
 						put("\tmov w10, w%d\n", src)
 					}

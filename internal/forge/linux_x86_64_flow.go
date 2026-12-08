@@ -81,7 +81,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 		for _, v := range b.Values {
 			switch v.Op {
 			case Const, Add, Sub, Mul, Eq, Ult, Slt, Slt32, ConditionWord, SignI32, ZeroU32, Call, LoadCell, StoreCell:
-			case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32, CheckI32, CheckU32, CheckNonnegative:
+			case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32, CheckI32, CheckU32, CheckU8, CheckNonnegative:
 				if !program {
 					return fmt.Errorf("checked Linux integer operations require a standalone program")
 				}
@@ -312,7 +312,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32:
 				label := fmt.Sprintf(".Lforge_linux_div_%d_%d_%d", index, i, j)
 				emitLinuxCheckedDivision(out, v.Op, label, slot(v.A), slot(v.B))
-			case CheckI32, CheckU32, CheckNonnegative:
+			case CheckI32, CheckU32, CheckU8, CheckNonnegative:
 				label := fmt.Sprintf(".Lforge_linux_convert_%d_%d_%d", index, i, j)
 				put("\tmovq %d(%%rsp), %%rax\n", slot(v.A))
 				if v.Op == CheckNonnegative {
@@ -320,6 +320,8 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				} else {
 					if v.Op == CheckI32 {
 						put("\tmovslq %%eax, %%rcx\n")
+					} else if v.Op == CheckU8 {
+						put("\tmovzbq %%al, %%rcx\n")
 					} else {
 						put("\tmovl %%eax, %%ecx\n")
 					}
@@ -343,6 +345,8 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 					shift = 4
 				} else if width == 8 {
 					shift = 3
+				} else if width == 1 {
+					shift = 0
 				}
 				// Check the full word before narrowing the allocation size.
 				put("\tmovq %d(%%rsp), %%rax\n\ttestq %%rax, %%rax\n\tjz %s_bad\n\tcmpq $%d, %%rax\n\tjbe %s_ok\n", slot(v.A), label, maxSliceLength(width), label)
@@ -386,6 +390,8 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				width := f.sliceElementBytes(int(v.Imm))
 				if v.Op == LoadSliceElement {
 					switch {
+					case width == 1:
+						put("\tmovzbq (%%rdx,%%rcx), %%rax\n")
 					case width == 8:
 						put("\tmovq (%%rdx,%%rcx,8), %%rax\n")
 					case f.SliceUnsigned&(1<<v.Imm) != 0:
@@ -394,7 +400,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 						put("\tmovslq (%%rdx,%%rcx,4), %%rax\n")
 					}
 				} else {
-					if width == 8 {
+					if width == 1 {
+						put("\tmovq %d(%%rsp), %%rax\n\tmovb %%al, (%%rdx,%%rcx)\n", slot(v.B))
+					} else if width == 8 {
 						put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, (%%rdx,%%rcx,8)\n", slot(v.B))
 					} else {
 						put("\tmovl %d(%%rsp), %%eax\n\tmovl %%eax, (%%rdx,%%rcx,4)\n", slot(v.B))

@@ -192,7 +192,7 @@ func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 				return l.floatToInt(c, &n.Args[0], depth+1, width, false)
 			}
 			v, source, err := l.integerCastInput(c, &n.Args[0], depth+1)
-			if err != nil || source == "i32" {
+			if err != nil || source == "i32" || source == "u8" {
 				return v, err
 			}
 			if source == "u64" {

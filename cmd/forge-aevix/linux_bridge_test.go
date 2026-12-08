@@ -872,3 +872,7 @@ func TestStringMatchExpressions(t *testing.T) {
 func TestFiveWordConfigResult(t *testing.T) {
 	checkStandalone(t, "five_word_config_result.aev", "true 20 200 5000000000 false x 雪\nfalse 0 0 0 true 0\n")
 }
+
+func TestPackedByteSlices(t *testing.T) {
+	checkStandalone(t, "packed_byte_slices.aev", "-1 3 19 0 255\n0 0 201\n")
+}

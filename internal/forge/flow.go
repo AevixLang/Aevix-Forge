@@ -110,6 +110,7 @@ const (
 	InitEmptySlice        // Imm: descriptor initialized to an empty typed slice
 	InitSliceView         // A: source descriptor; Imm: fresh frame view descriptor
 	RebindSliceView       // A: source descriptor; Imm: initialized frame view descriptor
+	CheckU8               // A: prior word; guard unsigned byte range
 	SelectTextLiteral     // A: live destination, B: ordinal, Imm: choice table id
 )
 
@@ -193,6 +194,7 @@ type Flow struct {
 	SliceNarrow       uint8       // descriptors with 32-bit elements
 	MutableTextParams uint8       // borrowed string descriptors allowed to receive caller-lifetime strings
 	SliceText         uint8       // descriptors with pointer/length pairs; local only
+	SliceByte         uint8       // packed one-byte unsigned elements
 	SliceUnsigned     uint8       // unsigned subset of the 32-bit elements
 	RefMask           uint8
 }
@@ -202,9 +204,13 @@ const (
 	sliceI32
 	sliceU32
 	sliceString
+	sliceU8
 )
 
 func (f Flow) sliceKind(id int) uint8 {
+	if f.SliceByte&(1<<id) != 0 {
+		return sliceU8
+	}
 	if f.isTextSlice(id) {
 		return sliceString
 	}
@@ -239,6 +245,9 @@ func (f Flow) canWriteTextSlice(id int) bool {
 func (f Flow) isTextSlice(id int) bool { return f.SliceText&(1<<id) != 0 }
 
 func (f Flow) sliceElementBytes(id int) int {
+	if f.SliceByte&(1<<id) != 0 {
+		return 1
+	}
 	if f.isTextSlice(id) {
 		return 16
 	}
@@ -282,7 +291,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if f.Slices < 0 || f.Slices > 8 {
 		return fmt.Errorf("expected at most eight slice descriptors")
 	}
-	if (f.SliceNarrow|f.SliceText|f.SliceViews|f.SliceRefParams)>>f.Slices != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 || f.SliceText&f.SliceNarrow != 0 || (!allowPrint && f.SliceText != 0) {
+	if (f.SliceNarrow|f.SliceByte|f.SliceText|f.SliceViews|f.SliceRefParams)>>f.Slices != 0 || f.SliceByte&(f.SliceText|f.SliceNarrow) != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 || f.SliceText&f.SliceNarrow != 0 || (!allowPrint && f.SliceText != 0) {
 		return fmt.Errorf("invalid slice element widths")
 	}
 	validSlice := func(id int64) bool { return id >= 0 && id < int64(f.Slices) }
@@ -812,7 +821,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if v.A < 0 || v.A >= here || kinds[v.A] != condition || v.B != 0 || (v.Imm != 0 && v.Imm != 1) {
 					return fmt.Errorf("block %d value %d: condition materialization needs a prior condition and inversion bit", i, here)
 				}
-			case SignI32, CheckI32, ZeroU32, CheckU32, CheckNonnegative:
+			case SignI32, CheckI32, ZeroU32, CheckU32, CheckU8, CheckNonnegative:
 				if !isWord(v.A, here) || v.B != 0 || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: integer conversion requires one prior word", i, here)
 				}
