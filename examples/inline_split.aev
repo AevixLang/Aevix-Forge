@@ -1,0 +1,9 @@
+func count(values: string[]): int {
+    return len(values);
+}
+
+print count(split("a,,b,", ","));
+for value in split("x::β::", "::") {
+    print "[" + value + "]";
+}
+print join(split("γ,,δ", ","), "/");

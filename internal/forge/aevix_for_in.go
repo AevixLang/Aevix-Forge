@@ -35,7 +35,15 @@ func (l *aevLower) lowerForIn(c *aevCursor, s aevNode, depth int) (*aevCursor, e
 	sequence := aevNode{Type: "Variable", Value: loopRaw(sequenceName)}
 
 	element := ""
-	if id, ok := l.localSlice(inside, s.Iterable); ok {
+	id, isSlice := l.localSlice(inside, s.Iterable)
+	if !isSlice && isSplitText(s.Iterable) {
+		id, err = l.allocateSplit(inside, s.Iterable)
+		if err != nil {
+			return nil, err
+		}
+		isSlice = true
+	}
+	if isSlice {
 		element = l.sliceType(id)
 		if element == "u8" {
 			return nil, fmt.Errorf("for-in byte elements are not yet supported")

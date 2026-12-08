@@ -8,6 +8,14 @@ func isJoinText(n *aevNode) bool {
 
 func (l *aevLower) joinText(c *aevCursor, n *aevNode) (int, error) {
 	src, ok := l.localSlice(c, &n.Args[0])
+	if !ok && isSplitText(&n.Args[0]) {
+		var err error
+		src, err = l.allocateSplit(c, &n.Args[0])
+		if err != nil {
+			return 0, err
+		}
+		ok = true
+	}
 	if !ok || !l.flow.isTextSlice(src) {
 		return 0, fmt.Errorf("join requires a supported string slice")
 	}

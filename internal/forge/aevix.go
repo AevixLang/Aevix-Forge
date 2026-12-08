@@ -2303,6 +2303,14 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 		} else if want := aevSliceParamType(p.VarType); want != "" {
 			arg := &n.Args[i]
 			id, ok := l.localSlice(c, arg)
+			if !ok && want == "string" && isSplitText(arg) {
+				var err error
+				id, err = l.allocateSplit(c, arg)
+				if err != nil {
+					return 0, err
+				}
+				ok = true
+			}
 			if !ok && arg.Type == "ArrayLit" && (want == "string" || want == "bool") {
 				var err error
 				id, err = l.inlineSliceArgument(c, arg, want)

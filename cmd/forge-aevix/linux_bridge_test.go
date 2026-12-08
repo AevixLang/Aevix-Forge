@@ -976,3 +976,7 @@ func TestStringSplitOnBothBackends(t *testing.T) {
 func TestStringJoinOnBothBackends(t *testing.T) {
 	checkStandalone(t, "string_join.aev", "[x;β;;]\n[xβ]\n0\nx|y|z\nβ\n")
 }
+
+func TestInlineStringSplitOnBothBackends(t *testing.T) {
+	checkStandalone(t, "inline_split.aev", "4\n[x]\n[β]\n[]\nγ//δ\n")
+}
