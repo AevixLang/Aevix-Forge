@@ -1447,6 +1447,12 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if err != nil {
 				return nil, err
 			}
+		case "Hot":
+			var err error
+			c, err = l.lowerHot(c, s.Body, loop, depth)
+			if err != nil {
+				return nil, err
+			}
 		case "Epoch":
 			var err error
 			c, err = l.lowerEpoch(c, s.Body, loop, depth)
@@ -1562,6 +1568,26 @@ func (l *aevLower) unwind(c *aevCursor, keep int) error {
 		}
 	}
 	return nil
+}
+
+// A hot block currently carries no Forge-specific optimization. It does
+// introduce a lexical cleanup scope, including on loop and function exits.
+func (l *aevLower) lowerHot(c *aevCursor, body []aevNode, loop *aevLoop, depth int) (*aevCursor, error) {
+	inside, err := l.newBlock(c.names, c.cells, c.scopes, c.frames)
+	if err != nil {
+		return nil, err
+	}
+	l.jump(c, inside.block, c.names)
+	tail, err := l.lexical(inside, body, loop, depth+1, 0)
+	if err != nil || tail == nil {
+		return nil, err
+	}
+	outside, err := l.newBlock(c.names, c.cells, c.scopes, c.frames)
+	if err != nil {
+		return nil, err
+	}
+	l.jump(tail, outside.block, outside.names)
+	return outside, nil
 }
 
 func (l *aevLower) lowerEpoch(c *aevCursor, body []aevNode, loop *aevLoop, depth int) (*aevCursor, error) {

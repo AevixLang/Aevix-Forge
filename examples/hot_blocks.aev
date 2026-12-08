@@ -1,0 +1,41 @@
+func note(n: i64) { print n; }
+
+func scoped(x: i64): i64 {
+    let ninety: i64 = 90;
+    let eighty: i64 = 80;
+    let zero: i64 = 0;
+    let one: i64 = 1;
+    defer note(ninety);
+    hot {
+        defer note(eighty);
+        if (x != zero) {
+            return x;
+        }
+        print "fallthrough";
+    }
+    return one;
+}
+
+let a = [1, 2, 3, 4, 5];
+let total = 0;
+hot {
+    for (let i = 0; i < len(a); i += 1) {
+        total += a[i];
+    }
+}
+print total;
+let zero: i64 = 0;
+let one: i64 = 1;
+let two: i64 = 2;
+let four: i64 = 4;
+let nine: i64 = 9;
+for (let i: i64 = 0; i < four; i += one) {
+    hot {
+        defer note(i);
+        if (i == zero) { continue; }
+        if (i == two) { break; }
+        print "loop";
+    }
+}
+print scoped(zero);
+print scoped(nine);

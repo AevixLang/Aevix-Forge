@@ -960,3 +960,7 @@ func TestNativeConditionalEpochSlice(t *testing.T) {
 func TestFixedI32ArrayLiterals(t *testing.T) {
 	checkStandalone(t, "fixed_i32_literal.aev", "-2147483648 2147483647 -2147483648 -3 3\n7 4\n")
 }
+
+func TestHotBlockCleanup(t *testing.T) {
+	checkStandalone(t, "hot_blocks.aev", "15\n0\nloop\n1\n2\nfallthrough\n80\n90\n1\n80\n90\n9\n")
+}
