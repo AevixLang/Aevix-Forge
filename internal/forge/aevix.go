@@ -921,8 +921,8 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					// Keep the scalar fast path for internal procedures.
 					var value int
 					integerExpr := l.expr
-					if l.isI32Expr(c, &s.Args[i], 0) {
-						integerExpr = l.exprI32
+					if l.isI32Expr(c, &s.Args[i], 0) || defaultIntLiteralTree(&s.Args[i], 0) {
+						integerExpr = l.i32Operand
 					} else if l.isU32Expr(c, &s.Args[i], 0) {
 						integerExpr = l.exprU32
 					}
@@ -2069,8 +2069,8 @@ func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
 		printOp := PrintWord
 		if l.isU64Expr(c, n, 0) {
 			integerExpr, printOp = l.exprU64, PrintU64
-		} else if l.isI32Expr(c, n, 0) {
-			integerExpr = l.exprI32
+		} else if l.isI32Expr(c, n, 0) || defaultIntLiteralTree(n, 0) {
+			integerExpr = l.i32Operand
 		} else if l.isU32Expr(c, n, 0) {
 			integerExpr = l.exprU32
 		}

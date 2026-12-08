@@ -1079,3 +1079,7 @@ func TestFloatingUnaryMath(t *testing.T) {
 func TestFloatingPow(t *testing.T) {
 	checkStandalone(t, "float_pow.aev", "2.000000 9.000000 27.000000\n-8.000000 16.000000 0.125000\n-0.000000 0.000000 -inf\n0.000000 1.000000 1.000000\nfalse false\n")
 }
+
+func TestDefaultIntegerLiteralPrint(t *testing.T) {
+	checkStandalone(t, "default_integer_print.aev", "81\n5 2 -5\n-2147483648 -1073741824 1\n")
+}

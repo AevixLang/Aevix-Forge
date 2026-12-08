@@ -1,0 +1,9 @@
+func print_values() {
+    print 5, 10 / 4, -(2 + 3);
+}
+hot {
+    let a = 42;
+    print a * 2 - 3;
+    print_values();
+    print 2147483647 + 1, (2147483647 + 1) / 2, 9 % 4;
+}

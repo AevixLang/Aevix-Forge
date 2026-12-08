@@ -47,7 +47,7 @@ func (l *aevLower) i32Operand(c *aevCursor, n *aevNode, depth int) (int, error) 
 		}
 		return l.append(c, Inst{Op: Const, Imm: int64(value)})
 	}
-	if !l.isI32Expr(c, n, depth) {
+	if !l.isI32Expr(c, n, depth) && !defaultIntLiteralTree(n, depth) {
 		return 0, fmt.Errorf("expected a signed i32 expression")
 	}
 	return l.exprI32(c, n, depth)

@@ -72,6 +72,31 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 	return false
 }
 
+// A default integer literal
+// expression uses Aevix's default i32 arithmetic, never the i64 lane.
+func defaultIntLiteralTree(n *aevNode, depth int) bool {
+	if n == nil || depth > 32 {
+		return false
+	}
+	switch n.Type {
+	case "Number":
+		return fitsI32Literal(n)
+	case "Neg":
+		var inner aevNode
+		if json.Unmarshal(n.Value, &inner) != nil {
+			return false
+		}
+		if inner.Type == "Number" {
+			magnitude, ok := negativeIntegerMagnitude(inner.Value)
+			return ok && magnitude <= 1<<31
+		}
+		return defaultIntLiteralTree(&inner, depth+1)
+	case "Add", "Sub", "Mul", "Div", "Mod":
+		return defaultIntLiteralTree(n.Left, depth+1) && defaultIntLiteralTree(n.Right, depth+1)
+	}
+	return false
+}
+
 func fitsI32Literal(n *aevNode) bool {
 	if n == nil || n.Type != "Number" || len(n.Value) == 0 || string(n.Value) == "null" {
 		return false
