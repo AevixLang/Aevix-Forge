@@ -824,3 +824,7 @@ func TestStreamingAtomicOutput(t *testing.T) {
 func TestPrivateBoolParameters(t *testing.T) {
 	checkStandalone(t, "private_bool_parameters.aev", "11 22 31 42 51 61\n")
 }
+
+func TestLoopSliceResults(t *testing.T) {
+	checkStandalone(t, "loop_slice_results.aev", "5 row0!\n4 row1!\n3 row2!\n2 row3!\n1 row4!\nrow0!\n")
+}

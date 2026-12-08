@@ -6,7 +6,9 @@ import (
 )
 
 // Verify after edges, instruction encodings and reachability are checked.
-// A descriptor has a single initialization site. Only a frame-only view can repeat its root initialization;
+// A descriptor has a single static initialization site. Frame views and
+// private call results can repeat that site: returned backing belongs to the
+// caller's arena, so an earlier copied element or alias stays live.
 // verifyEpochs checks per-activation initialization for epoch-owned sites.
 // Uses in other blocks must be unreachable when its allocation block is
 // removed. Uses in the same block must follow the allocation instruction.
@@ -76,7 +78,7 @@ func (f Flow) verifySliceLifetimes() error {
 		if f.SliceOwners[id] != 0 {
 			continue
 		}
-		if f.Blocks[alloc.block].Values[alloc.inst].Op != InitSliceView && reachable(edges[alloc.block], -1)&(uint64(1)<<alloc.block) != 0 {
+		if f.Blocks[alloc.block].Values[alloc.inst].Op == AllocSlice && reachable(edges[alloc.block], -1)&(uint64(1)<<alloc.block) != 0 {
 			return fmt.Errorf("slice %d allocation cannot be revisited in a loop", id)
 		}
 		bypass[id] = reachable(1, alloc.block)

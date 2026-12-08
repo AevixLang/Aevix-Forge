@@ -1,0 +1,16 @@
+
+struct Parsed { parts: string[], count: int }
+func parse(size: int, piece: string): Parsed {
+    let result = Parsed {new string[size], size};
+    result.parts[0] = piece + "!";
+    return result;
+}
+let i = 0;
+let saved = "";
+while (i < 5) {
+    let row = parse(5 - i, f"row{i}");
+    if (i == 0) { saved = row.parts[0]; }
+    print row.count, row.parts[0];
+    i += 1;
+}
+print saved;

@@ -49,6 +49,14 @@ func coalesceArrayChecks(b Block, addressed [64]bool) (Block, [256]bool) {
 					delete(checks, k)
 				}
 			}
+		case Call:
+			call := b.Calls[i]
+			for k := range checks {
+				if k.check == CheckSliceIndex && int(k.array)+1 > 0 &&
+					(int(k.array)+1 == call.SliceOut || int(k.array)+1 == call.SliceOut2) {
+					delete(checks, k)
+				}
+			}
 		case CheckIndex, CheckSliceIndex:
 			word := v.A
 			if first := equivalent[word]; first != 0 {

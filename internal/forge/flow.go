@@ -708,6 +708,14 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				} else if target.SliceOut2 != 0 {
 					return fmt.Errorf("unexpected second slice result destination")
 				}
+				if sig.sliceResult != 0 {
+					for id := range kinds[:here] {
+						if kinds[id] == checkedSliceIndex && (arrayFor[id] == int64(out) ||
+							(sig.sliceResult2 != 0 && arrayFor[id] == int64(second))) {
+							kinds[id] = unavailable
+						}
+					}
+				}
 				if sig.textResult {
 					slot := target.TextOut - 1
 					if target.TextOut <= 0 || !textCell(slot) || arrayTextCells&(uint64(1)<<slot) != 0 {
