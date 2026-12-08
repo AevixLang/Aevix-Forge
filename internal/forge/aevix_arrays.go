@@ -201,6 +201,9 @@ func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw jso
 		return err
 	}
 	if store == StoreTextElement || store == StoreTextSliceElement {
+		if store == StoreTextSliceElement && l.flow.isBorrowedSlice(id) {
+			return fmt.Errorf("borrowed string slices are read-only")
+		}
 		if op != "=" {
 			return fmt.Errorf("text array elements currently support only plain assignment")
 		}

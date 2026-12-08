@@ -31,6 +31,8 @@ func aevSliceParamType(typ string) string {
 		return "i32"
 	case "u32[]":
 		return "u32"
+	case "string[]":
+		return "string"
 	}
 	return ""
 }
@@ -38,7 +40,9 @@ func aevSliceParamType(typ string) string {
 func (l *aevLower) bindBorrowedSlice(c *aevCursor, pos int, name, typ string) error {
 	id := l.flow.Slices
 	l.flow.Slices++
-	if typ != "i64" {
+	if typ == "string" {
+		l.flow.SliceText |= 1 << id
+	} else if typ != "i64" {
 		l.flow.SliceNarrow |= 1 << id
 		if typ == "u32" {
 			l.flow.SliceUnsigned |= 1 << id

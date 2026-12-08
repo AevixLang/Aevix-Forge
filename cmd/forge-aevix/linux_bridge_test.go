@@ -741,3 +741,20 @@ func TestLocalDynamicStringSlices(t *testing.T) {
 		}
 	}
 }
+
+func TestReadonlyStringSliceParameters(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/readonly_string_slice_parameters.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "movq %rax, 8(%rsp)") {
+		t.Fatal("private slice stack length missing")
+	}
+	checkStandalone(t, "readonly_string_slice_parameters.aev", "雪\n24\n")
+}

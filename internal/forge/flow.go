@@ -174,6 +174,9 @@ type Flow struct {
 }
 
 func (f Flow) sliceKind(id int) uint8 {
+	if f.isTextSlice(id) {
+		return 4
+	}
 	if f.SliceUnsigned&(1<<id) != 0 {
 		return 3
 	}
@@ -181,6 +184,15 @@ func (f Flow) sliceKind(id int) uint8 {
 		return 2
 	}
 	return 1
+}
+
+func (f Flow) isBorrowedSlice(id int) bool {
+	for _, param := range f.SliceParams {
+		if param == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (f Flow) isTextSlice(id int) bool { return f.SliceText&(1<<id) != 0 }
@@ -404,7 +416,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				}
 			case LoadTextSliceElement, StoreTextSliceElement:
 				if !validSlice(v.Imm) || !f.isTextSlice(int(v.Imm)) || v.A < 0 || v.A >= here ||
-					kinds[v.A] != checkedSliceIndex || arrayFor[v.A] != v.Imm || !textCell(v.B) || arrayTextCells&(uint64(1)<<v.B) != 0 {
+					kinds[v.A] != checkedSliceIndex || arrayFor[v.A] != v.Imm || !textCell(v.B) || arrayTextCells&(uint64(1)<<v.B) != 0 || (v.Op == StoreTextSliceElement && f.isBorrowedSlice(int(v.Imm))) {
 					return fmt.Errorf("block %d value %d: text slice access needs a prior checked index and a text cell", i, here)
 				}
 				kinds[here] = unavailable
@@ -579,7 +591,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 						refs++
 					} else if kind := sig.slices[pos]; kind != 0 {
 						id, ok := target.Slices[pos]
-						if arg != -1 || !ok || !validSlice(int64(id)) || f.isTextSlice(id) || f.sliceKind(id) != kind {
+						if arg != -1 || !ok || !validSlice(int64(id)) || f.sliceKind(id) != kind {
 							return fmt.Errorf("block %d value %d: borrowed slice argument requires a descriptor with matching element type", i, here)
 						}
 						borrowed++

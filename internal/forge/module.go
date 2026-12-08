@@ -73,7 +73,7 @@ func (m Module) Verify() error {
 		for pos, descriptor := range f.SliceParams {
 			if pos < 0 || pos >= arity || (f.RefMask|narrow|floats|f.U64Args)&(1<<pos) != 0 ||
 				descriptor < 0 || descriptor >= f.Slices || descriptor >= 8 ||
-				borrowed&(1<<descriptor) != 0 || f.SliceOwners[descriptor] != 0 || f.isTextSlice(descriptor) {
+				borrowed&(1<<descriptor) != 0 || f.SliceOwners[descriptor] != 0 || (!m.Program && f.isTextSlice(descriptor)) {
 				return fmt.Errorf("function %d: invalid borrowed slice parameter", i)
 			}
 			borrowed |= 1 << descriptor

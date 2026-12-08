@@ -1,0 +1,15 @@
+func inspect_slice(a: int, b: int, c: int, d: int, e: int, f: int, values: string[]): int {
+    let alias = values;
+    let last: int = len(alias) - 1;
+    print alias[last];
+    return a + b + c + d + e + f + len(alias[last]);
+}
+func forward(values: string[]): int {
+    return inspect_slice(1, 2, 3, 4, 5, 6, values);
+}
+epoch {
+    let n: int = 3;
+    let values = new string[n];
+    values[n - 1] = "雪";
+    print forward(values);
+}
