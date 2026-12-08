@@ -1,0 +1,12 @@
+func same(a: string, b: string): bool { return contains(a, b); }
+let raw = new u8[3];
+raw[0] = to_u8(65);
+raw[1] = to_u8(0);
+raw[2] = to_u8(66);
+let full = string_from_bytes(raw, 3);
+let zero = char_at(full, 1);
+print same("a雪b", "雪"), same("é", ""), same("", "x"), same("xy", "xyz");
+epoch {
+    let repeated = full + "!";
+    print same(repeated, zero), same(repeated, "B!"), same(repeated, "AB"), same("", "");
+}

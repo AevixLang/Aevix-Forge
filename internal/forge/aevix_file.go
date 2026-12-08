@@ -25,7 +25,7 @@ func isRuntimeBool(n *aevNode) bool {
 	if len(n.RefArgs) != 0 {
 		return false
 	}
-	if n.Callee == "file_replace" || n.Callee == "file_put" || n.Callee == "startswith" || n.Callee == "endswith" {
+	if n.Callee == "file_replace" || n.Callee == "file_put" || n.Callee == "startswith" || n.Callee == "endswith" || n.Callee == "contains" {
 		return len(n.Args) == 2
 	}
 	return len(n.Args) == 1 && (n.Callee == "file_close" || n.Callee == "file_atomic_commit" || n.Callee == "dir_close" || n.Callee == "stderr_line" || n.Callee == "stdout_put")
@@ -99,7 +99,7 @@ func (l *aevLower) runtimeBool(c *aevCursor, n *aevNode) (int, error) {
 	if !l.allowPrint {
 		return 0, fmt.Errorf("file I/O requires an Aevix program")
 	}
-	if n.Callee == "file_replace" || n.Callee == "startswith" || n.Callee == "endswith" {
+	if n.Callee == "file_replace" || n.Callee == "startswith" || n.Callee == "endswith" || n.Callee == "contains" {
 		path, err := l.textOperand(c, &n.Args[0])
 		if err != nil {
 			return 0, err
@@ -114,6 +114,8 @@ func (l *aevLower) runtimeBool(c *aevCursor, n *aevNode) (int, error) {
 		}
 		if n.Callee == "endswith" {
 			op = EndsText
+		} else if n.Callee == "contains" {
+			op = ContainsText
 		}
 		return l.append(c, Inst{Op: op, A: path, B: payload})
 	}

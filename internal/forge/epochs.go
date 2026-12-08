@@ -162,7 +162,7 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 				if dest < 0 || src < 0 || src > dest {
 					return fmt.Errorf("block %d: epoch string would outlive its owner", id)
 				}
-			case EqText, EqCharAtText, StartsText, EndsText:
+			case EqText, EqCharAtText, StartsText, EndsText, ContainsText:
 				if depth(ins.A) < 0 || depth(ins.B) < 0 {
 					return fmt.Errorf("block %d: text comparison outside owner epoch", id)
 				}

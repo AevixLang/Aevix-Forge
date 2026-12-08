@@ -928,3 +928,7 @@ func TestMixedPrivateRecordResults(t *testing.T) {
 func TestPrivateArgumentReads(t *testing.T) {
 	checkStandalone(t, "private_args.aev", "0 0 0 0 0\n")
 }
+
+func TestByteTextContains(t *testing.T) {
+	checkStandalone(t, "text_contains.aev", "true true false false\ntrue true false true\n")
+}

@@ -93,7 +93,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program {
 					return fmt.Errorf("Linux argument text requires a standalone program")
 				}
-			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, EqCharAtText, SubstrText, CharAtText, BytesToText, ParseTextI32, StringHash, FileOpen, FileOpenChecked, FileAtomicOpen, FileStatus, FileClose, FilePut, FileAtomicCommit, FileStdin, FileContents, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace, StartsText, EndsText:
+			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, EqCharAtText, SubstrText, CharAtText, BytesToText, ParseTextI32, StringHash, FileOpen, FileOpenChecked, FileAtomicOpen, FileStatus, FileClose, FilePut, FileAtomicCommit, FileStdin, FileContents, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace, StartsText, EndsText, ContainsText:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -576,7 +576,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case FilePut:
 				put("\tmovl %d(%%rsp), %%edi\n\tmovq %d(%%rsp), %%rsi\n\tmovl %d(%%rsp), %%edx\n\tcall %s@PLT\n", slot(v.A), cell(v.B), textLen(v.B), linuxRuntimeName(v.Op))
 				put("\ttestl %%eax, %%eax\n\tsetne %%al\n\tmovzbq %%al, %%rax\n")
-			case FileReplace, StartsText, EndsText:
+			case FileReplace, StartsText, EndsText, ContainsText:
 				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tmovq %d(%%rsp), %%rdx\n\tmovl %d(%%rsp), %%ecx\n\tcall %s@PLT\n", cell(v.A), textLen(v.A), cell(v.B), textLen(v.B), linuxRuntimeName(v.Op))
 				put("\ttestl %%eax, %%eax\n\tsetne %%al\n\tmovzbq %%al, %%rax\n")
 			case FormatIntegerText:

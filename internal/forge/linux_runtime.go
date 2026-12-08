@@ -58,6 +58,8 @@ func linuxRuntimeName(op Op) string {
 		return "__aevix_file_replace"
 	case StartsText:
 		return "__aevix_startswith"
+	case ContainsText:
+		return "__aevix_contains"
 	case EndsText:
 		return "__aevix_endswith"
 	case StringHash:

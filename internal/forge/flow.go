@@ -107,6 +107,7 @@ const (
 	DirNext               // A: arena text destination; B: word handle
 	ConditionWord         // A: earlier boolean condition; Imm: 1 to invert
 	StartsText            // A and B: live text slots; condition result
+	ContainsText          // A and B: live text slots; condition result
 	EndsText              // A and B: live text slots; condition result
 	InitEmptySlice        // Imm: descriptor initialized to an empty typed slice
 	InitSliceView         // A: source descriptor; Imm: fresh frame view descriptor
@@ -580,7 +581,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("block %d value %d: invalid literal text choice", i, here)
 				}
 				kinds[here] = unavailable
-			case CopyText, EqText, StartsText, EndsText:
+			case CopyText, EqText, StartsText, EndsText, ContainsText:
 				if !textCell(v.A) || !textCell(v.B) {
 					return fmt.Errorf("block %d value %d: expected two string cells", i, here)
 				}
