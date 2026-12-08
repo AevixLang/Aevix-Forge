@@ -37,7 +37,7 @@ func buildExecutableWithSources(fe, sema, src, output, target, stdlib string, op
 	return buildExecutableWithWorkspace(fe, sema, src, output, target, stdlib, "", opts, timings)
 }
 
-func buildExecutableWithWorkspace(fe, sema, src, output, target, stdlib, workspace string, opts forge.DarwinOptions, timings compileTimings) error {
+func buildExecutableWithWorkspace(fe, sema, src, output, target, stdlib, workspace string, opts forge.DarwinOptions, timings compileTimings, build ...*nativeBuild) error {
 	switch target {
 	case "darwin-arm64":
 		if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
@@ -54,6 +54,14 @@ func buildExecutableWithWorkspace(fe, sema, src, output, target, stdlib, workspa
 		return fmt.Errorf("executable output cannot use the .aev extension")
 	}
 	inputs := []string{src, fe, sema}
+	var native *nativeBuild
+	if len(build) > 0 && build[0] != nil {
+		native = build[0]
+		inputs = append(inputs, native.manifest)
+		for _, name := range native.objects {
+			inputs = append(inputs, filepath.Join(native.root, name))
+		}
+	}
 	var runtimeObject string
 	if target == "darwin-arm64" {
 		resolvedSema, err := filepath.EvalSymlinks(sema)
@@ -93,12 +101,19 @@ func buildExecutableWithWorkspace(fe, sema, src, output, target, stdlib, workspa
 		return fmt.Errorf("stage executable: %w", err)
 	}
 	defer os.RemoveAll(tmp)
+	var foreign []string
+	if native != nil {
+		foreign, err = native.stageObjects(tmp)
+		if err != nil {
+			return err
+		}
+	}
 	asm, err := os.OpenFile(filepath.Join(tmp, "program.s"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
 	var plan linuxLinkPlan
-	genErr := runTargetWithWorkspace(fe, sema, "", src, target, stdlib, workspace, asm, opts, timings, &plan)
+	genErr := runTargetWithWorkspace(fe, sema, "", src, target, stdlib, workspace, asm, opts, timings, &plan, native)
 	closeErr := asm.Close()
 	if genErr != nil {
 		return genErr
@@ -133,10 +148,14 @@ func buildExecutableWithWorkspace(fe, sema, src, output, target, stdlib, workspa
 			}
 			args = append(args, obj, "-lm")
 		}
+		args = append(args, foreign...)
 		args = append(args, "-o", candidate)
 		cmd = exec.CommandContext(ctx, "/usr/bin/cc", args...)
 	} else {
-		cmd = exec.CommandContext(ctx, "/usr/bin/xcrun", "clang", "-arch", "arm64", "-Wl,-dead_strip", asm.Name(), runtimeObject, "-lm", "-o", candidate)
+		args := []string{"clang", "-arch", "arm64", "-Wl,-dead_strip", asm.Name(), runtimeObject}
+		args = append(args, foreign...)
+		args = append(args, "-lm", "-o", candidate)
+		cmd = exec.CommandContext(ctx, "/usr/bin/xcrun", args...)
 	}
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr

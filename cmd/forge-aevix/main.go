@@ -24,6 +24,7 @@ func main() {
 	enableRanges := flag.Bool("experimental-bool-ranges", false, "opt in to research-only signed range inlining")
 	out := flag.String("o", "", "link executable to this path (requires -program)")
 	workspace := flag.String("workspace", "", "absolute root for locally pinned packages; no registry or Git fetches")
+	manifest := flag.String("native-manifest", "", "explicit root aevix.toml for trusted native integer libraries")
 	stdlib := flag.String("stdlib", "", "absolute path to standard-library source from the matching Aevix toolchain")
 	target := flag.String("target", "darwin-arm64", "target: darwin-arm64 or scalar linux-x86_64 function module")
 	profile := flag.Bool("timings", false, "report compiler phase wall times as JSON on stderr")
@@ -50,11 +51,23 @@ func main() {
 	if *profile {
 		timings = make(compileTimings)
 	}
+	var native *nativeBuild
+	if *manifest != "" {
+		if !*program || !filepath.IsAbs(*manifest) {
+			fmt.Fprintln(os.Stderr, "forge-aevix: native manifest requires -program and an absolute path")
+			os.Exit(2)
+		}
+		native, err = loadNativeBuild(*manifest, flag.Arg(0))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "forge-aevix:", err)
+			os.Exit(1)
+		}
+	}
 	done := timings.track("total")
 	if *out != "" {
-		err = buildExecutableWithWorkspace(*fe, *sema, flag.Arg(0), *out, *target, *stdlib, *workspace, opts, timings)
+		err = buildExecutableWithWorkspace(*fe, *sema, flag.Arg(0), *out, *target, *stdlib, *workspace, opts, timings, native)
 	} else {
-		err = runTargetWithWorkspace(*fe, *sema, *fn, flag.Arg(0), *target, *stdlib, *workspace, os.Stdout, opts, timings, nil)
+		err = runTargetWithWorkspace(*fe, *sema, *fn, flag.Arg(0), *target, *stdlib, *workspace, os.Stdout, opts, timings, nil, native)
 	}
 	done()
 	if timings != nil {
@@ -135,7 +148,7 @@ func runTargetWithSources(fe, sema, fn, source, target, stdlib string, out io.Wr
 	return runTargetWithWorkspace(fe, sema, fn, source, target, stdlib, "", out, opts, timings, plan)
 }
 
-func runTargetWithWorkspace(fe, sema, fn, source, target, stdlib, workspace string, out io.Writer, opts forge.DarwinOptions, timings compileTimings, plan *linuxLinkPlan) error {
+func runTargetWithWorkspace(fe, sema, fn, source, target, stdlib, workspace string, out io.Writer, opts forge.DarwinOptions, timings compileTimings, plan *linuxLinkPlan, build ...*nativeBuild) error {
 
 	if target != "darwin-arm64" && target != "linux-x86_64" {
 		return fmt.Errorf("unknown target %q", target)
@@ -180,8 +193,21 @@ func runTargetWithWorkspace(fe, sema, fn, source, target, stdlib, workspace stri
 			return err
 		}
 	}
+	var native map[string]forge.NativeSignature
+	semaArgs := []string{ast, snapshot}
+	if len(build) > 0 && build[0] != nil {
+		if fn != "" {
+			return fmt.Errorf("native calls require a standalone program")
+		}
+		native = build[0].signatures
+		flags, err := writeNativeSemaInputs(dir, native)
+		if err != nil {
+			return err
+		}
+		semaArgs = append(semaArgs, flags...)
+	}
 	done = timings.track("semantic_check")
-	err = call(sema, ast, snapshot)
+	err = call(sema, semaArgs...)
 	done()
 	if err != nil {
 		return fmt.Errorf("native sema: %w", err)
@@ -194,7 +220,7 @@ func runTargetWithWorkspace(fe, sema, fn, source, target, stdlib, workspace stri
 	}
 	var flow forge.Module
 	if fn == "" {
-		flow, err = forge.LowerCheckedAevixProgramWithOptions(checked, forge.AevixLowerOptions{DisableByteEquality: opts.DisableByteEquality, DisableByteOrdinalMatch: opts.DisableByteOrdinalMatch, EnableBoolRanges: opts.EnableBoolRanges})
+		flow, err = forge.LowerCheckedAevixProgramWithOptions(checked, forge.AevixLowerOptions{DisableByteEquality: opts.DisableByteEquality, DisableByteOrdinalMatch: opts.DisableByteOrdinalMatch, EnableBoolRanges: opts.EnableBoolRanges, NativeSignatures: native})
 	} else {
 		flow, err = forge.LowerCheckedAevix(checked, fn)
 	}
