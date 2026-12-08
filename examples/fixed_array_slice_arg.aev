@@ -1,0 +1,13 @@
+func narrow(values: int[]): int {
+    values[0] = values[0] + values[1];
+    return values[0];
+}
+func wide(values: i64[]): i64 {
+    values[0] = values[0] + values[1];
+    return values[0];
+}
+let a: int[3] = [-7, 11, 100];
+let b: i64[2] = [5000000000, -6000000000];
+print narrow(a), a[0], wide(b), b[0];
+let alias: int[] = [-7, 11, 100];
+print narrow(alias), alias[0];

@@ -1087,3 +1087,7 @@ func TestDefaultIntegerLiteralPrint(t *testing.T) {
 func TestCheckedStringIndexPrint(t *testing.T) {
 	checkStandalone(t, "string_index_print.aev", "195 \xc3 \xa9 A\nA\n")
 }
+
+func TestFixedArraySliceArgumentCopies(t *testing.T) {
+	checkStandalone(t, "fixed_array_slice_arg.aev", "4 -7 -1000000000 5000000000\n4 4\n")
+}

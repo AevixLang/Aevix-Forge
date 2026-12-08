@@ -137,7 +137,8 @@ func (l *aevLower) assignArray(c *aevCursor, id int, raw json.RawMessage) error 
 		if l.isI32Array(id) {
 			values[i], err = l.i32Operand(c, el, 0)
 		} else if el.Type == "Number" {
-			values[i], err = l.defaultIntegerLiteral(c, el.Value)
+			// The declared element type supplies the literal width.
+			values[i], err = l.i64Literal(c, el.Value)
 		} else {
 			values[i], err = l.expr(c, el, 0)
 		}
@@ -312,4 +313,29 @@ func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw jso
 	}
 	_, err = l.append(c, Inst{Op: store, A: checked, B: value, Imm: int64(id)})
 	return err
+}
+
+// Converting a fixed array at a slice parameter copies the value to arena
+// storage. The callee may mutate that copy without changing the array.
+func (l *aevLower) fixedArraySliceArgument(c *aevCursor, arg *aevNode, want string) (int, bool, error) {
+	var name string
+	if arg.Type != "Variable" || json.Unmarshal(arg.Value, &name) != nil {
+		return 0, false, nil
+	}
+	ref, ok := c.cells[name]
+	if !ok || !l.isArray(ref) {
+		return 0, false, nil
+	}
+	array := l.arrayCells[ref.Index]
+	if l.flow.isTextArray(array) || l.isI32Array(array) != (want == "i32") {
+		return 0, false, nil
+	}
+	count := l.flow.Arrays[array]
+	n := &aevNode{Type: "Number", Value: json.RawMessage(strconv.Itoa(count))}
+	slice, err := l.allocateSlice(c, want, n, 0)
+	if err != nil {
+		return 0, false, err
+	}
+	_, err = l.append(c, Inst{Op: CopyFixedToSlice, A: array, Imm: int64(slice)})
+	return slice, err == nil, err
 }

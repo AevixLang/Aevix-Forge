@@ -881,6 +881,19 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					put("\tstr x11, [x10, x9, lsl #3]\n")
 				}
 				continue
+			case CopyFixedToSlice:
+				put("\tadd x9, sp, #%d\n", 8*arraySlots[v.A])
+				sliceLane(10, int(v.Imm), 0)
+				put("\tmov x11, #%d\n", f.Arrays[v.A])
+				label := fmt.Sprintf("Lforge_fixed_to_slice_%d_%d_%d", index, i, j)
+				put("%s:\n\tldr x12, [x9], #8\n", label)
+				if f.sliceElementBytes(int(v.Imm)) == 4 {
+					put("\tstr w12, [x10], #4\n")
+				} else {
+					put("\tstr x12, [x10], #8\n")
+				}
+				put("\tsubs x11, x11, #1\n\tb.ne %s\n", label)
+				continue
 			case CopyArray:
 				if v.A != v.B {
 					put("\tadd x9, sp, #%d\n\tadd x10, sp, #%d\n", 8*arraySlots[v.A], 8*arraySlots[v.B])

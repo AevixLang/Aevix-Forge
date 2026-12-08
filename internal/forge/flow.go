@@ -125,6 +125,7 @@ const (
 	MathUnaryF64          // A: f64 operand; Imm indexes the approved unary libm functions
 	PowF64                // A: f64 base; B: f64 exponent
 	PrintTextIndex        // A: live text slot; B: signed i32 index, traps on bounds
+	CopyFixedToSlice      // A: fixed array; Imm: immediately allocated numeric destination
 )
 
 // Both native emitters use these fixed symbols, never input-derived names.
@@ -590,6 +591,18 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if v.A < 0 || v.A >= here || kinds[v.A] != checkedIndex || arrayFor[v.A] != v.Imm || !f.isTextArray(int(v.Imm)) ||
 					!textCell(v.B) || arrayTextCells&(uint64(1)<<v.B) != 0 {
 					return fmt.Errorf("block %d value %d: text access needs a prior checked index and a separate text cell", i, here)
+				}
+				kinds[here] = unavailable
+			case CopyFixedToSlice:
+				if !allowPrint || j < 2 || v.A < 0 || v.A >= len(f.Arrays) || v.B != 0 ||
+					!validSlice(v.Imm) || f.isTextArray(v.A) || f.isBorrowedSlice(int(v.Imm)) ||
+					(f.sliceKind(int(v.Imm)) != sliceI32 && f.sliceKind(int(v.Imm)) != sliceI64) {
+					return fmt.Errorf("invalid fixed-array slice copy")
+				}
+				size, alloc := b.Values[j-2], b.Values[j-1]
+				if alloc.Op != AllocSlice || alloc.Imm != v.Imm || alloc.A != here-2 ||
+					size.Op != Const || size.Imm != int64(f.Arrays[v.A]) {
+					return fmt.Errorf("fixed-array slice copy requires a matching fresh allocation")
 				}
 				kinds[here] = unavailable
 			case CopyArray:

@@ -97,7 +97,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program {
 					return fmt.Errorf("checked Linux integer operations require a standalone program")
 				}
-			case CheckIndex, LoadElement, StoreElement, LoadTextElement, StoreTextElement, CopyArray, AllocSlice, SplitText, JoinText, InitSliceView, RebindSliceView, InitEmptySlice, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
+			case CheckIndex, LoadElement, StoreElement, LoadTextElement, StoreTextElement, CopyArray, CopyFixedToSlice, AllocSlice, SplitText, JoinText, InitSliceView, RebindSliceView, InitEmptySlice, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
 				if !program {
 					return fmt.Errorf("checked Linux arrays require a standalone program")
 				}
@@ -498,6 +498,16 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovq %d(%%rsp), %%rcx\n\tmovq %d(%%rsp,%%rcx,8), %%rax\n", slot(v.A), arrayOffsets[v.Imm])
 			case StoreElement:
 				put("\tmovq %d(%%rsp), %%rcx\n\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp,%%rcx,8)\n", slot(v.A), slot(v.B), arrayOffsets[v.Imm])
+				continue
+			case CopyFixedToSlice:
+				loadSlice("%rdi", v.Imm, 0)
+				put("\tleaq %d(%%rsp), %%rsi\n\tmovl $%d, %%ecx\n", arrayOffsets[v.A], f.Arrays[v.A])
+				if f.sliceElementBytes(int(v.Imm)) == 4 {
+					label := fmt.Sprintf(".Lforge_linux_fixed_to_slice_%d_%d_%d", index, i, j)
+					put("%s:\n\tmovl (%%rsi), %%eax\n\tmovl %%eax, (%%rdi)\n\taddq $8, %%rsi\n\taddq $4, %%rdi\n\tdecl %%ecx\n\tjne %s\n", label, label)
+				} else {
+					put("\trep movsq\n")
+				}
 				continue
 			case CopyArray:
 				if v.A != v.B {
