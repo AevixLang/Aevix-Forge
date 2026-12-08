@@ -1,0 +1,17 @@
+struct Row { values: string[] }
+func make_line(n: int): Row {
+    let a = new string[1];
+    if (n == 0) { a[0] = "first"; } else { a[0] = "雪"; }
+    return Row { a };
+}
+let x: int = 0;
+while (x < 4) {
+    epoch {
+        if (x != 1) {
+            let item = make_line(x);
+            print item.values[0], len(item.values);
+        }
+        print x;
+    }
+    x += 1;
+}

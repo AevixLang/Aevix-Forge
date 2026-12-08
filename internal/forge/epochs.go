@@ -27,13 +27,19 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 	queue := []int{0}
 	var seen [maxNativeBlocks]bool
 	var entry [maxNativeBlocks][]int
-	var initialized [maxNativeBlocks]uint8
+	// Definite initialization is required to read. Possible initialization
+	// excludes a second allocation along even one path of the activation.
+	// Once discovered, entries can only lose definite or gain possible bits.
+	var definite, possible [maxNativeBlocks]uint8
+	var pending [maxNativeBlocks]bool
 	seen[0] = true
+	pending[0] = true
 	for head := 0; head < len(queue); head++ {
 		id := queue[head]
 		b := f.Blocks[id]
 		stack := slices.Clone(entry[id])
-		live := initialized[id]
+		pending[id] = false
+		live, maybe := definite[id], possible[id]
 		depth := func(slot int) int {
 			owner := f.TextOwners[slot]
 			if owner == 0 {
@@ -58,10 +64,11 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 				}
 				if owner != 0 {
 					mask := uint8(1) << ins.Imm
-					if live&mask != 0 {
+					if maybe&mask != 0 {
 						return fmt.Errorf("block %d: slice allocated twice in one epoch activation", id)
 					}
 					live |= mask
+					maybe |= mask
 				}
 			case LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement:
 				if owner := f.SliceOwners[int(ins.Imm)]; owner != 0 &&
@@ -100,10 +107,11 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 					}
 					if active != 0 {
 						mask := uint8(1) << descriptor
-						if live&mask != 0 {
+						if maybe&mask != 0 {
 							return fmt.Errorf("block %d: slice result already initialized in this epoch", id)
 						}
 						live |= mask
+						maybe |= mask
 					}
 				}
 				for _, slot := range b.Calls[j].Texts {
@@ -139,6 +147,7 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 					return fmt.Errorf("block %d: unbalanced epoch end", id)
 				}
 				live &^= epochSlices[ins.Imm]
+				maybe &^= epochSlices[ins.Imm]
 				stack = stack[:len(stack)-1]
 			case SetText, SelectTextLiteral, LenText, ByteAt, PrintTextCell, FileOpen, FileOpenChecked, FileAtomicOpen, DirOpen, StderrLine, StdoutPut, ParseTextI32, StringHash:
 				if depth(ins.A) < 0 {
@@ -186,18 +195,23 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 			}
 		}
 		edge := func(to int) error {
+			changed := false
 			if seen[to] {
 				if !slices.Equal(entry[to], stack) {
 					return fmt.Errorf("block %d: inconsistent epoch stack at merge %d", id, to)
 				}
-				if initialized[to] != live {
-					return fmt.Errorf("block %d: inconsistent initialized epoch slices at merge %d", id, to)
-				}
+				all, some := definite[to]&live, possible[to]|maybe
+				changed = all != definite[to] || some != possible[to]
+				definite[to], possible[to] = all, some
 			} else {
 				seen[to] = true
 				entry[to] = slices.Clone(stack)
-				initialized[to] = live
+				definite[to], possible[to] = live, maybe
+				changed = true
+			}
+			if changed && !pending[to] {
 				queue = append(queue, to)
+				pending[to] = true
 			}
 			return nil
 		}

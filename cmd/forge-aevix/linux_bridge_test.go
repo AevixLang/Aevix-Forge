@@ -952,3 +952,7 @@ func TestPrivateSliceLiteralArguments(t *testing.T) {
 func TestFreshRecordSliceDescriptors(t *testing.T) {
 	checkStandalone(t, "fresh_record_slices.aev", "before true -7 9 3 231\n")
 }
+
+func TestNativeConditionalEpochSlice(t *testing.T) {
+	checkStandalone(t, "conditional_epoch_slice.aev", "first 1\n0\n1\n雪 1\n2\n雪 1\n3\n")
+}
