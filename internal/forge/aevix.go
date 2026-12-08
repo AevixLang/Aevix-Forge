@@ -1025,6 +1025,14 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			l.flow.Blocks[c.block].End = Term{Op: Ret, Value: v}
 			c = nil
 		case "Call":
+			if s.Callee == "assert" && len(s.Args) == 1 && len(s.RefArgs) == 0 {
+				var err error
+				c, err = l.lowerAssert(c, &s.Args[0])
+				if err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if s.Callee == "exit" && len(s.Args) == 1 && len(s.RefArgs) == 0 {
 				if !l.allowPrint {
 					return nil, fmt.Errorf("exit requires an Aevix program")

@@ -1,0 +1,15 @@
+func note(n: i64) { print n; }
+
+func check(n: u64) {
+    assert(n);
+}
+
+let cleanup: i64 = 88;
+defer note(cleanup);
+assert(1 != 2.0);
+assert(true);
+print "before";
+let wide: u64 = 4294967296;
+check(wide);
+assert(argc() > 0 && arg(0) == "ok");
+print "after";

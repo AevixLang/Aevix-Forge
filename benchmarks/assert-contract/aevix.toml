@@ -1,0 +1,3 @@
+name = "forge-assert"
+version = "0.1.0"
+entry = "main.aev"
