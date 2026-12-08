@@ -122,7 +122,11 @@ const (
 	SelectTextLiteral     // A: live destination, B: ordinal, Imm: choice table id
 	FloorF64              // A: f64 operand; round toward negative infinity
 	CeilF64               // A: f64 operand; round toward positive infinity
+	MathUnaryF64          // A: f64 operand; Imm indexes the approved unary libm functions
 )
+
+// Both native emitters use these fixed symbols, never input-derived names.
+var unaryMathSymbols = [...]string{"sin", "cos", "tan", "log", "exp"}
 
 func fpWidthOp(op Op) (Op, bool) {
 	if op >= F32Const && op <= PrintF32 {
@@ -461,6 +465,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if op == PrintF64 {
 					kinds[here] = unavailable
 				}
+			case MathUnaryF64:
+				if !isFP(v.A, here, floating64) || v.B != 0 || uint64(v.Imm) >= uint64(len(unaryMathSymbols)) {
+					return fmt.Errorf("invalid unary floating math operation")
+				}
+				kinds[here] = floating64
 			case WidenF32, NarrowF64, SignedToF32, SignedToF64, UnsignedToF32, UnsignedToF64:
 				if v.B != 0 || v.Imm != 0 ||
 					(op == WidenF32 && !isFP(v.A, here, floating32)) ||

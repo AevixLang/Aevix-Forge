@@ -88,7 +88,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 		for _, v := range b.Values {
 			switch v.Op {
 			case Const, Add, Sub, Mul, Eq, Ult, Slt, Slt32, ConditionWord, SignI32, ZeroU32, Call, LoadCell, StoreCell:
-			case F64Const, LoadF64, StoreF64, AddF64, SubF64, MulF64, DivF64, NegF64, SqrtF64, FloorF64, CeilF64, CmpF64, PrintF64,
+			case F64Const, LoadF64, StoreF64, AddF64, SubF64, MulF64, DivF64, NegF64, SqrtF64, FloorF64, CeilF64, MathUnaryF64, CmpF64, PrintF64,
 				F32Const, LoadF32, StoreF32, AddF32, SubF32, MulF32, DivF32, NegF32, CmpF32, PrintF32, WidenF32, NarrowF64, SignedToF32, SignedToF64, UnsignedToF32, UnsignedToF64, FloatToI32, FloatToU32:
 				if !program {
 					return fmt.Errorf("Linux floating operations require a standalone program")
@@ -135,7 +135,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		// A private Exit invokes libc even when the body contains no calls.
 		hasCall = hasCall || len(b.Calls) != 0 || (index != entry && b.End.Op == Exit)
 		for _, v := range b.Values {
-			hasCall = hasCall || v.Op == FloorF64 || v.Op == CeilF64 || v.Op == CheckIndex || v.Op == CheckSliceIndex || v.Op == EqText || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
+			hasCall = hasCall || v.Op == MathUnaryF64 || v.Op == FloorF64 || v.Op == CeilF64 || v.Op == CheckIndex || v.Op == CheckSliceIndex || v.Op == EqText || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
 		}
 	}
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
@@ -321,7 +321,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				continue
 			}
 			switch v.Op {
-			case F64Const, LoadF64, StoreF64, AddF64, SubF64, MulF64, DivF64, NegF64, SqrtF64, FloorF64, CeilF64, CmpF64, PrintF64,
+			case F64Const, LoadF64, StoreF64, AddF64, SubF64, MulF64, DivF64, NegF64, SqrtF64, FloorF64, CeilF64, MathUnaryF64, CmpF64, PrintF64,
 				F32Const, LoadF32, StoreF32, AddF32, SubF32, MulF32, DivF32, NegF32, CmpF32, PrintF32, WidenF32, NarrowF64, SignedToF32, SignedToF64, UnsignedToF32, UnsignedToF64, FloatToI32, FloatToU32:
 				if !emitLinuxLocalFloat(out, v, slot, cell, fmt.Sprintf(".Lforge_linux_fp_%d_%d_%d", index, i, j)) {
 					continue

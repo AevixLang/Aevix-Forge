@@ -16,24 +16,29 @@ func aevFloatWidth(typ string) int {
 	return 0
 }
 
-func floatUnaryBuiltin(n *aevNode) (Op, bool) {
+func floatUnaryBuiltin(n *aevNode) (Op, int64, bool) {
 	if n.Type != "Call" || len(n.Args) != 1 || len(n.RefArgs) != 0 {
-		return 0, false
+		return 0, 0, false
 	}
 	switch n.Callee {
 	case "sqrt":
-		return SqrtF64, true
+		return SqrtF64, 0, true
 	case "floor":
-		return FloorF64, true
+		return FloorF64, 0, true
 	case "ceil":
-		return CeilF64, true
+		return CeilF64, 0, true
 	default:
-		return 0, false
+		for i, name := range unaryMathSymbols {
+			if n.Callee == name {
+				return MathUnaryF64, int64(i), true
+			}
+		}
+		return 0, 0, false
 	}
 }
 
 func (l *aevLower) floatCallWidth(n *aevNode) int {
-	if _, ok := floatUnaryBuiltin(n); ok {
+	if _, _, ok := floatUnaryBuiltin(n); ok {
 		return 64
 	}
 	if width := floatConversionWidth(n); width != 0 {
@@ -107,7 +112,7 @@ func (l *aevLower) exprFloat(c *aevCursor, n *aevNode, depth, width int) (int, e
 	}
 	switch n.Type {
 	case "Call":
-		if op, ok := floatUnaryBuiltin(n); ok {
+		if op, mode, ok := floatUnaryBuiltin(n); ok {
 			if width != 64 || l.floatExprWidth(c, &n.Args[0], depth+1) == 0 {
 				return 0, fmt.Errorf("%s requires a floating argument and returns f64", n.Callee)
 			}
@@ -115,7 +120,7 @@ func (l *aevLower) exprFloat(c *aevCursor, n *aevNode, depth, width int) (int, e
 			if err != nil {
 				return 0, err
 			}
-			return l.append(c, Inst{Op: op, A: value})
+			return l.append(c, Inst{Op: op, A: value, Imm: mode})
 		}
 		if wanted := floatConversionWidth(n); wanted != 0 {
 			if wanted != width {

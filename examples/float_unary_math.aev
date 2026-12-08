@@ -1,0 +1,16 @@
+func trig(x: f64): f64 {
+    let a = sin(x);
+    let b = cos(x);
+    let c = tan(x);
+    return a + b + c;
+}
+let short: f32 = 0.5;
+let half: f64 = 0.5;
+let zero = 0.0;
+let negative = -0.0;
+let negative_infinity = -1.0 / zero;
+let invalid = log(-1.0);
+print sin(short), cos(half), tan(half);
+print trig(half), log(2.0), exp(1.0);
+print sin(negative), tan(negative), log(zero), exp(negative_infinity);
+print invalid == invalid, invalid != invalid;
