@@ -26,7 +26,7 @@ func main() {
 	enableRanges := flag.Bool("experimental-bool-ranges", false, "opt in to research-only signed range inlining")
 	out := flag.String("o", "", "link executable to this path (requires -program)")
 	workspace := flag.String("workspace", "", "absolute root for locally pinned packages; no registry or Git fetches")
-	manifest := flag.String("native-manifest", "", "explicit root aevix.toml for trusted native integer libraries")
+	manifest := flag.String("native-manifest", "", "explicit root aevix.toml for trusted native scalar libraries")
 	stdlib := flag.String("stdlib", "", "absolute path to standard-library source from the matching Aevix toolchain")
 	target := flag.String("target", "darwin-arm64", "target: darwin-arm64 or scalar linux-x86_64 function module")
 	profile := flag.Bool("timings", false, "report compiler phase wall times as JSON on stderr")

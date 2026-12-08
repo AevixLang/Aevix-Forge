@@ -1,4 +1,4 @@
-# Native integer calls in Forge
+# Native scalar calls in Forge
 
 The experimental driver can compile an Aevix program that explicitly uses
 trusted local C objects or self-contained static libraries. Build the archive
@@ -16,8 +16,8 @@ selected, not discovered implicitly. Forge snapshots trusted link inputs
 from the project before linking; it rejects symlinks, directory escapes,
 fake and thin archives. A failed link preserves the previous executable.
 
-The verified subset is at most six arguments of `i32/u32/i64/u64`, with one
-of those return types or `void`. No pointer, float, callback, variadic C call,
+The verified subset is at most six arguments of `i32/u32/i64/u64/f32/f64`, with one
+of those return types or `void`. No pointer, callback, variadic C call,
 or C struct ABI is supported through this path. The current native targets
 are macOS ARM64 and Linux x86-64 on their own execution environments.
 The Aevix toolchain's front end and semantic checker are required.
@@ -27,3 +27,6 @@ pinned Aevix/LLVM toolchain and a fixed-point integer oracle on both targets.
 The independent `benchmarks/native-integer-boundary` fixture checks a
 signed negative result, maximal unsigned returns, void state changes,
 all six System V integer registers, and preservation on a bad archive.
+
+The `benchmarks/native-floating-boundary` fixture checks mixed argument
+register order, both float return widths, negative zero and signed returns.

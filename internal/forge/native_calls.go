@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// NativeSignature describes the explicitly authorized, integer-only subset
+// NativeSignature describes the explicitly authorized scalar subset
 // of the platform C ABI supported by this bridge. No pointer crosses it.
 type NativeSignature struct {
 	Params []string `json:"params"`
@@ -27,12 +27,14 @@ func ValidateNativeSignature(name string, s NativeSignature) error {
 	if !nativeName.MatchString(name) || strings.HasPrefix(name, "aevix_") || strings.HasPrefix(name, "llvm_") || slices.Contains([]string{"main", "printf", "strlen", "memcpy", "memmove", "memcmp", "memset", "exit"}, name) {
 		return fmt.Errorf("invalid or reserved native symbol %q", name)
 	}
-	scalar := func(typ string) bool { return typ == "i32" || typ == "u32" || typ == "i64" || typ == "u64" }
+	scalar := func(typ string) bool {
+		return typ == "i32" || typ == "u32" || typ == "i64" || typ == "u64" || typ == "f32" || typ == "f64"
+	}
 	if s.Result != "void" && !scalar(s.Result) {
 		return fmt.Errorf("unsupported native result type %q", s.Result)
 	}
 	if len(s.Params) > 6 {
-		return fmt.Errorf("native call supports up to six integer register arguments")
+		return fmt.Errorf("native call supports up to six scalar arguments")
 	}
 	for _, typ := range s.Params {
 		if !scalar(typ) {
@@ -44,7 +46,7 @@ func ValidateNativeSignature(name string, s NativeSignature) error {
 
 func nativeThunkFlow(s NativeSignature) Flow {
 	f := Flow{I32Result: s.Result == "i32", U32Result: s.Result == "u32", U64Result: s.Result == "u64", Void: s.Result == "void",
-		Blocks: []Block{{Params: len(s.Params)}}}
+		FloatResult: aevFloatWidth(s.Result), Blocks: []Block{{Params: len(s.Params)}}}
 	for i, typ := range s.Params {
 		switch typ {
 		case "i32":
@@ -53,6 +55,10 @@ func nativeThunkFlow(s NativeSignature) Flow {
 			f.U32Args |= 1 << i
 		case "u64":
 			f.U64Args |= 1 << i
+		case "f32":
+			f.F32Args |= 1 << i
+		case "f64":
+			f.F64Args |= 1 << i
 		}
 	}
 	return f
@@ -109,7 +115,7 @@ func (m Module) verifyNativeThunks() error {
 			return err
 		}
 		if !reflect.DeepEqual(m.Functions[index], nativeThunkFlow(spec.Signature)) {
-			return fmt.Errorf("native adapter %q must have the verified integer-only signature", spec.Name)
+			return fmt.Errorf("native adapter %q must have the verified scalar signature", spec.Name)
 		}
 		seen[spec.Name] = true
 	}
@@ -117,16 +123,40 @@ func (m Module) verifyNativeThunks() error {
 }
 
 func emitDarwinNativeThunk(out *strings.Builder, index int, thunk NativeThunk) {
-	fmt.Fprintf(out, ".p2align 2\nLforge_function_%d:\n\tstp x29, x30, [sp, #-16]!\n\tmov x29, sp\n\tbl _%s\n", index, thunk.Name)
+	fmt.Fprintf(out, ".p2align 2\nLforge_function_%d:\n\tstp x29, x30, [sp, #-16]!\n\tmov x29, sp\n", index)
+	// Forge passes float bits in GP registers. C has separate FP and GP
+	// sequences. A forward pass only overwrites an already consumed lane.
+	word, fp := 0, 0
+	for i, typ := range thunk.Signature.Params {
+		switch typ {
+		case "f32":
+			fmt.Fprintf(out, "\tfmov s%d, w%d\n", fp, i)
+			fp++
+		case "f64":
+			fmt.Fprintf(out, "\tfmov d%d, x%d\n", fp, i)
+			fp++
+		default:
+			if word != i {
+				fmt.Fprintf(out, "\tmov x%d, x%d\n", word, i)
+			}
+			word++
+		}
+	}
+	fmt.Fprintf(out, "\tbl _%s\n", thunk.Name)
 	switch thunk.Signature.Result {
 	case "i32":
 		out.WriteString("\tsxtw x0, w0\n")
 	case "u32":
 		out.WriteString("\tmov w0, w0\n")
+	case "f32":
+		out.WriteString("\tfmov w0, s0\n")
+	case "f64":
+		out.WriteString("\tfmov x0, d0\n")
 	}
 	out.WriteString("\tldp x29, x30, [sp], #16\n\tret\n")
 }
 
+// Forge's private SysV caller already uses the C register banks.
 func emitLinuxNativeThunk(out *strings.Builder, index int, thunk NativeThunk) {
 	fmt.Fprintf(out, ".p2align 4\n.Lforge_linux_func_%d:\n\tsubq $8, %%rsp\n\tcall %s@PLT\n\taddq $8, %%rsp\n", index, thunk.Name)
 	switch thunk.Signature.Result {

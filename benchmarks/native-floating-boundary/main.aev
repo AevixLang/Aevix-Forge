@@ -1,0 +1,10 @@
+let a: f64 = 2.5;
+let b: i32 = -3;
+let c: f32 = to_f32(-1.25);
+let d: u32 = 7;
+let e: i64 = 4;
+let f: f64 = 0.125;
+let k: i32 = 3;
+let zero: f32 = to_f32(-0.0);
+print boundary_fp_mix(a, b, c, d, e, f), boundary_fp_short(c, k, a);
+print boundary_fp_zero(zero), boundary_fp_code(a, b, c);
