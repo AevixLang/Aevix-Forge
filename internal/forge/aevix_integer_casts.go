@@ -1,6 +1,9 @@
 package forge
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // The checked bridge can classify only widths it models. These helpers
 // return canonical sign-/zero-extended small widths or full 64-bit bits.
@@ -62,7 +65,21 @@ func (l *aevLower) isLegacyNumericToInt(c *aevCursor, n *aevNode) bool {
 // Infer a binding only when the checked AST and the known signature give
 // the width. Never infer i64 from an otherwise untyped integer literal.
 func (l *aevLower) knownI64Initializer(c *aevCursor, n *aevNode) bool {
+	if n == nil {
+		return false
+	}
 	switch n.Type {
+	case "Variable":
+		var id string
+		if json.Unmarshal(n.Value, &id) != nil {
+			return false
+		}
+		if ref, found := c.cells[id]; found {
+			return !l.isBool(ref) && !l.isText(ref) && !l.isI32(ref) && !l.isU32(ref) && !l.isU64(ref) &&
+				!l.isArray(ref) && !l.isSlice(ref) && !l.isStruct(ref) && l.enumType(ref) == "" && l.floatCellWidth(ref) == 0
+		}
+		_, ok := c.values[id]
+		return ok
 	case "Call":
 		if n.Callee == "to_i64" && len(n.Args) == 1 && len(n.RefArgs) == 0 {
 			return true
@@ -76,4 +93,32 @@ func (l *aevLower) knownI64Initializer(c *aevCursor, n *aevNode) bool {
 		return err == nil && typ == "i64"
 	}
 	return false
+}
+
+// The current Aevix backend generates bare comparison literals as signed
+// i32 values before promotion. Preserve its low bits rather than treating
+// the numeric token as if it were an explicitly typed i64 initializer.
+func aevComparisonLiteral(n *aevNode) (int64, bool) {
+	if n == nil {
+		return 0, false
+	}
+	negative := n.Type == "Neg"
+	if negative {
+		var inner aevNode
+		if json.Unmarshal(n.Value, &inner) != nil {
+			return 0, false
+		}
+		n = &inner
+	}
+	if n.Type != "Number" {
+		return 0, false
+	}
+	v, ok := negativeIntegerMagnitude(n.Value)
+	if !ok {
+		return 0, false
+	}
+	if negative {
+		v = 0 - v
+	}
+	return int64(int32(v)), true
 }

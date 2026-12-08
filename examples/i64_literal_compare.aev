@@ -1,0 +1,9 @@
+struct Entry { amount: i64 }
+let wide: i64 = 4294967297;
+let negative: i64 = -4294967297;
+let record = Entry {wide};
+let copy = record.amount;
+print record.amount > 512, 512 < record.amount, wide == 4294967297, copy != 4294967296, wide == to_i64(record.amount), to_i64(0) > 2147483648;
+print negative > 0, negative <= 0, negative < -2147483648, wide <= 4294967296;
+let small = 12;
+print small < 1, 0 < small, 15 > 14;

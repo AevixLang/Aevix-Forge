@@ -702,6 +702,13 @@ func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
 		integerExpr = l.i32Operand
 	} else if u32 {
 		integerExpr = l.exprU32
+	} else if l.knownI64Initializer(c, n.Left) || l.knownI64Initializer(c, n.Right) {
+		integerExpr = func(c *aevCursor, operand *aevNode, depth int) (int, error) {
+			if value, literal := aevComparisonLiteral(operand); literal {
+				return l.append(c, Inst{Op: Const, Imm: value})
+			}
+			return l.expr(c, operand, depth)
+		}
 	}
 	a, err := integerExpr(c, n.Left, 0)
 	if err != nil {

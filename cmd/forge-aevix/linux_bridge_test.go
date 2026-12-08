@@ -900,3 +900,7 @@ func TestInferredIntegerCasts(t *testing.T) {
 func TestNativeByteEquality(t *testing.T) {
 	checkStandalone(t, "byte_equality.aev", "true false true\ntrue false true 6\ntrue false true 8\n")
 }
+
+func TestContextualI64LiteralComparisons(t *testing.T) {
+	checkStandalone(t, "i64_literal_compare.aev", "true true false true true true\nfalse true true false\nfalse true true\n")
+}
