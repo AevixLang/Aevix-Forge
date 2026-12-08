@@ -17,8 +17,8 @@ parser.add_argument("--forge-sha", required=True)
 parser.add_argument("--llvm-sha", required=True)
 parser.add_argument("--seed", type=int, required=True)
 parser.add_argument("--rounds", default=11, type=int)
-parser.add_argument("--program", choices=("ledger","report"), default="ledger")
-parser.add_argument("--matrix", choices=("registers","byte-equality","byte-match"), default="registers")
+parser.add_argument("--program", choices=("ledger","report","join"), default="ledger")
+parser.add_argument("--matrix", choices=("registers","byte-equality","byte-match","default"), default="registers")
 parser.add_argument("--rows", default=100000, type=int)
 a = parser.parse_args()
 if a.rounds < 1 or a.rows < 161:
@@ -52,6 +52,8 @@ elif a.matrix == "byte-match":
         "both": "",
         "llvm": "",
     }
+if a.matrix == "default":
+    matrix = {"forge": "", "llvm": ""}
 keys = [f"cat-{(i*13+19)%161:03d}" for i in range(161)]
 totals = dict.fromkeys(keys, 0)
 counts = dict.fromkeys(keys, 0)
@@ -66,6 +68,12 @@ expected = b"".join(f"{key}\t{amount}\n".encode() for key, amount in totals.item
 if a.program == "report":
     groups = [{"category": key, "count": counts[key], "total_cents": totals[key]} for key in keys]
     expected = (json.dumps({"rows": a.rows, "groups": groups}, separators=(",", ":")) + "\n").encode()
+if a.program == "join":
+    lookup = {f"K{i:04d}": f"name-{i}-雪" for i in range(2048)}
+    pairs = [(f"K{(i*67+11)%2048:04d}", f"order-{i}") for i in range(a.rows)]
+    data = "".join(f"{key}\t{value}\n" for key,value in pairs).encode()
+    table = "".join(f"{key}\t{value}\n" for key,value in lookup.items()).encode()
+    expected = "".join(f"{key}\t{value}\t{lookup[key]}\n" for key,value in pairs).encode()
 result = {name: {"build": [], "run": []} for name in matrix}
 
 def run(command, cwd):
@@ -87,6 +95,9 @@ with tempfile.TemporaryDirectory(prefix=f"forge-{a.program}-matrix-") as directo
     source_data.write_bytes(data)
     config = work / "config.json"
     config.write_text('{"max_groups":512}\n')
+    lookup_file, joined = work / "lookup.tsv", work / "joined.tsv"
+    if a.program == "join":
+        lookup_file.write_bytes(table)
     binaries = {name: work/name for name in matrix}
     def invoke(phase, name):
         exe = binaries[name]
@@ -98,10 +109,16 @@ with tempfile.TemporaryDirectory(prefix=f"forge-{a.program}-matrix-") as directo
             if p.returncode or not exe.is_file():
                 raise RuntimeError((name,p.returncode,p.stdout,p.stderr))
         else:
-            argv = [exe, config, source_data] if a.program == "report" else [exe, source_data]
-            p, timing = run(argv,work)
-            if (p.returncode, p.stdout, p.stderr) != (0,expected,b""):
-                raise RuntimeError((name,p.returncode,p.stdout[:150],p.stderr))
+            if a.program == "join":
+                joined.unlink(missing_ok=True)
+                p, timing = run([exe, lookup_file, source_data, joined], work)
+                if (p.returncode, p.stdout, p.stderr) != (0,b"",b"") or joined.read_bytes()!=expected:
+                    raise RuntimeError((name,p.returncode,p.stdout[:150],p.stderr))
+            else:
+                argv = [exe, config, source_data] if a.program == "report" else [exe, source_data]
+                p, timing = run(argv, work)
+                if (p.returncode, p.stdout, p.stderr) != (0,expected,b""):
+                    raise RuntimeError((name,p.returncode,p.stdout[:150],p.stderr))
         return timing
     for phase in ("build","run"):
         for iteration in range(a.rounds+1):
