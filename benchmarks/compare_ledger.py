@@ -17,6 +17,8 @@ parser.add_argument("--forge-sha", required=True)
 parser.add_argument("--llvm-sha", required=True)
 parser.add_argument("--seed", type=int, required=True)
 parser.add_argument("--rounds", default=11, type=int)
+parser.add_argument("--program", choices=("ledger","report"), default="ledger")
+parser.add_argument("--matrix", choices=("registers","byte-equality","byte-match"), default="registers")
 parser.add_argument("--rows", default=100000, type=int)
 a = parser.parse_args()
 if a.rounds < 1 or a.rows < 161:
@@ -34,15 +36,36 @@ matrix = {
     "both": "",
     "llvm": "",
 }
+if a.matrix == "byte-equality":
+    matrix = {
+        "none": "cell-regs,word-temps,byte-equality",
+        "registers": "byte-equality",
+        "bytes": "cell-regs,word-temps",
+        "both": "",
+        "llvm": "",
+    }
+elif a.matrix == "byte-match":
+    matrix = {
+        "neither": "byte-equality,byte-match",
+        "compare": "byte-match",
+        "ordinal": "byte-equality",
+        "both": "",
+        "llvm": "",
+    }
 keys = [f"cat-{(i*13+19)%161:03d}" for i in range(161)]
 totals = dict.fromkeys(keys, 0)
+counts = dict.fromkeys(keys, 0)
 rows = []
 for i in range(a.rows):
     key, amount = keys[i % len(keys)], (i*7)%41-20
     rows.append(f"{key}\t{amount}\n".encode())
     totals[key] += amount
+    counts[key] += 1
 data = b"".join(rows)
 expected = b"".join(f"{key}\t{amount}\n".encode() for key, amount in totals.items())
+if a.program == "report":
+    groups = [{"category": key, "count": counts[key], "total_cents": totals[key]} for key in keys]
+    expected = (json.dumps({"rows": a.rows, "groups": groups}, separators=(",", ":")) + "\n").encode()
 result = {name: {"build": [], "run": []} for name in matrix}
 
 def run(command, cwd):
@@ -58,10 +81,12 @@ def order():
     rng.shuffle(names)
     return names
 
-with tempfile.TemporaryDirectory(prefix="forge-ledger-matrix-") as directory:
+with tempfile.TemporaryDirectory(prefix=f"forge-{a.program}-matrix-") as directory:
     work = Path(directory)
     source_data = work / "journal.tsv"
     source_data.write_bytes(data)
+    config = work / "config.json"
+    config.write_text('{"max_groups":512}\n')
     binaries = {name: work/name for name in matrix}
     def invoke(phase, name):
         exe = binaries[name]
@@ -73,7 +98,8 @@ with tempfile.TemporaryDirectory(prefix="forge-ledger-matrix-") as directory:
             if p.returncode or not exe.is_file():
                 raise RuntimeError((name,p.returncode,p.stdout,p.stderr))
         else:
-            p, timing = run([exe, source_data],work)
+            argv = [exe, config, source_data] if a.program == "report" else [exe, source_data]
+            p, timing = run(argv,work)
             if (p.returncode, p.stdout, p.stderr) != (0,expected,b""):
                 raise RuntimeError((name,p.returncode,p.stdout[:150],p.stderr))
         return timing
@@ -89,7 +115,7 @@ data_result = {
     "forge": a.forge_sha, "llvm": a.llvm_sha, "seed": a.seed,
     "rounds": a.rounds, "rows": a.rows, "input_bytes": len(data),
     "expected_sha256": hashlib.sha256(expected).hexdigest(),
-    "executables": sizes, "matrix": matrix, "metrics": {},
+    "executables": sizes, "program": a.program, "matrix": matrix, "metrics": {},
 }
 for name, phases in result.items():
     data_result["metrics"][name] = {}
