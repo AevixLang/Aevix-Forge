@@ -1,0 +1,14 @@
+struct SpanLike {
+    error: int,
+    first: int,
+    last: int,
+    kind: int
+}
+func make(a: int, b: int, c: int, d: int): SpanLike {
+    return SpanLike {a, b, c, d};
+}
+func shift(one: SpanLike): SpanLike { return make(one.error, one.first + 1, one.last + 2, one.kind); }
+let span = make(0, 3, 5, 9);
+let shifted = shift(span);
+print span.error, span.first, span.last, span.kind;
+print shifted.error, shifted.first, shifted.last, shifted.kind;

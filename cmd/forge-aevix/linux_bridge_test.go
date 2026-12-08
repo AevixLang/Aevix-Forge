@@ -840,3 +840,7 @@ func TestScalarTextRecords(t *testing.T) {
 func TestNativeStringHash(t *testing.T) {
 	checkStandalone(t, "string_hash.aev", "18652613 440920331 1347477477\n513665217 2057029407\n31\n")
 }
+
+func TestWiderRecordReturn(t *testing.T) {
+	checkStandalone(t, "wider_record_return.aev", "0 3 5 9\n0 4 7 9\n")
+}

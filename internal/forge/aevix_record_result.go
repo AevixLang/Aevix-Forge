@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-const maxPrivateRecordWords = 3
+const maxPrivateRecordWords = 4
 const maxPrivateSliceResults = 3
 
 // Use the checked private reference ABI for return destinations. The caller
@@ -14,7 +14,7 @@ const maxPrivateSliceResults = 3
 func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *aevNode, fresh bool) (*aevCursor, error) {
 	count := l.structs[typ].scalarWords()
 	if count > maxPrivateRecordWords {
-		return nil, fmt.Errorf("private record return supports up to three scalar fields")
+		return nil, fmt.Errorf("private record return supports up to four scalar fields")
 	}
 	out := dest
 	if !fresh {
