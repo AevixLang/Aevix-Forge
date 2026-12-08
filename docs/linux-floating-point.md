@@ -5,8 +5,10 @@ arithmetic, ordered comparisons, conversions between the two widths,
 and printing. SSE rounds each operation at the selected width. Narrow
 outputs are promoted to double when passed to the SysV variadic printf.
 Checked conversions support signed/unsigned integer inputs to float and
-truncating, range-checked conversion from float to i32/u32. Private
-floating argument/return ABI and floating arrays are separate work.
+truncating, range-checked conversion from float to i32/u32. Private Aevix calls
+use independent SysV integer and f32/f64 argument registers and return
+f32/f64 in xmm0. Exported C floating signatures and floating arrays are
+not enabled by this change.
 
 Run the shipped examples local_f64, local_f32 and linux_float_edges with
 the native Forge and pinned Aevix/LLVM toolchains and compare stdout,

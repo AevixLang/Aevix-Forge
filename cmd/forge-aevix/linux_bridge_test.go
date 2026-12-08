@@ -1022,3 +1022,21 @@ func TestLinuxFloatCastAssembly(t *testing.T) {
 		}
 	}
 }
+
+func TestLinuxPrivateFloatLanes(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	tools := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema"),
+		"", "../../examples/linux_float_private_lanes.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"%xmm7", "movd %xmm0, %eax", "movq %xmm0, %rax", "movq %rax, 0(%rsp)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing floating argument or return lane %q", want)
+		}
+	}
+}

@@ -78,11 +78,11 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 	textOK := program || len(f.Texts) == 0 && f.TextCells == 0
 
-	if (f.Void && (!program || entry)) || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 || ((!program || entry) && f.RefMask != 0) ||
+	if (f.Void && (!program || entry)) || ((!program || entry) && (f.F32Args|f.F64Args != 0 || f.FloatResult != 0)) || ((!program || entry) && f.RefMask != 0) ||
 		(!program && (f.I32Args|f.U32Args|f.U64Args != 0 || f.I32Result || f.U32Result || f.U64Result)) ||
 		(!program && (f.F32Cells|f.F64Cells != 0 || len(f.Arrays) != 0 || f.Epochs != 0 || f.Slices != 0)) || !textOK ||
 		(!program && len(f.TextParams) != 0) || ((!program || entry) && len(f.SliceParams) != 0) {
-		return fmt.Errorf("Linux x86-64 flow currently only supports scalar words and local word cells")
+		return fmt.Errorf("unsupported Linux x86-64 entry or private signature")
 	}
 	for _, b := range f.Blocks {
 		for _, v := range b.Values {
@@ -253,8 +253,20 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		}
 		put("\tmovq %%rax, %d(%%rsp)\n", dest)
 	}
-	lane := 0
+	// Private floating lanes use the independent SysV XMM bank;
+	// they do not consume integer lanes or their stack spill positions.
+	lane, floatingLane := 0, 0
 	for i := 0; i < f.Blocks[0].Params; i++ {
+		switch {
+		case f.F32Args&(1<<i) != 0:
+			put("\tmovd %%xmm%d, %%eax\n\tmovq %%rax, %d(%%rsp)\n", floatingLane, slot(i))
+			floatingLane++
+			continue
+		case f.F64Args&(1<<i) != 0:
+			put("\tmovq %%xmm%d, %d(%%rsp)\n", floatingLane, slot(i))
+			floatingLane++
+			continue
+		}
 		if x, ok := f.TextParams[i]; ok {
 			incoming(lane, cell(x), LoadCell)
 			if f.packedTextArguments() {
@@ -672,8 +684,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				continue
 			case Call:
 				call := b.Calls[j]
-				lane, textPair := 0, 8*textArgBase
-				packed := functions[call.Callee].packedTextArguments()
+				lane, floatingLane, textPair := 0, 0, 8*textArgBase
+				callee := functions[call.Callee]
+				packed := callee.packedTextArguments()
 				outgoing := func(src int, address bool) {
 					op := "movq"
 					if address {
@@ -704,11 +717,22 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 						} else {
 							outgoing(cell(ref.Index), true)
 						}
+					} else if callee.F32Args&(1<<i) != 0 {
+						put("\tmovss %d(%%rsp), %%xmm%d\n", slot(arg), floatingLane)
+						floatingLane++
+					} else if callee.F64Args&(1<<i) != 0 {
+						put("\tmovsd %d(%%rsp), %%xmm%d\n", slot(arg), floatingLane)
+						floatingLane++
 					} else {
 						outgoing(slot(arg), false)
 					}
 				}
 				put("\tcall .Lforge_linux_func_%d\n", call.Callee)
+				if callee.FloatResult == 32 {
+					put("\tmovd %%xmm0, %%eax\n")
+				} else if callee.FloatResult == 64 {
+					put("\tmovq %%xmm0, %%rax\n")
+				}
 				if call.TextOut != 0 {
 					out := call.TextOut - 1
 					if call.SliceOut != 0 {
@@ -764,6 +788,10 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 					fourth := int64(b.End.Slice4 - 1)
 					put("\tmovq %d(%%rsp), %%rsi\n\tmovq %d(%%rsp), %%rdi\n", slicePtr(fourth), sliceLen(fourth))
 				}
+			case f.FloatResult == 32:
+				put("\tmovss %d(%%rsp), %%xmm0\n", slot(b.End.Value))
+			case f.FloatResult == 64:
+				put("\tmovsd %d(%%rsp), %%xmm0\n", slot(b.End.Value))
 			case f.Void:
 				// No result is read for a verified private void return.
 			case f.I32Result:
