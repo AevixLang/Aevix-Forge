@@ -53,9 +53,6 @@ func readStructLayout(n aevNode) (structLayout, error) {
 			out.sliceIndices = append(out.sliceIndices, i)
 		}
 	}
-	if out.textField != 0 && out.hasSlice {
-		return out, fmt.Errorf("structure %q cannot yet mix scalar text and slices", n.name())
-	}
 	return out, nil
 }
 
@@ -125,11 +122,11 @@ func (l *aevLower) assignStruct(c *aevCursor, base int, typ string, body json.Ra
 	if json.Unmarshal(body, &rhs) != nil {
 		return nil, fmt.Errorf("invalid structure value")
 	}
-	if layout.textField != 0 {
-		return l.assignTextRecord(c, base, typ, &rhs, fresh)
-	}
 	if layout.hasSlice {
 		return l.assignSliceRecord(c, base, typ, &rhs, fresh)
+	}
+	if layout.textField != 0 {
+		return l.assignTextRecord(c, base, typ, &rhs, fresh)
 	}
 	if rhs.Type == "Call" {
 		return l.assignRecordCall(c, base, typ, &rhs, fresh)

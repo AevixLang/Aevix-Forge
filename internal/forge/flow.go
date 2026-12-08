@@ -153,6 +153,7 @@ type Edge struct {
 type Term struct {
 	Op      TermOp
 	Value   int
+	Text    int // mixed record text result cell, one-based
 	Slice2  int // second returned descriptor, one-based; zero when absent
 	Slice3  int // third returned descriptor, one-based; zero when absent
 	Yes, No Edge
@@ -921,6 +922,13 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			return nil
 		}
 		t := b.End
+		mixed := f.TextResult && f.SliceResult != 0
+		if t.Text != 0 && (t.Op != Ret || !mixed) {
+			return fmt.Errorf("block %d: unexpected mixed text result", i)
+		}
+		if t.Op == Ret && mixed && (t.Text <= 0 || !textCell(t.Text-1) || f.TextOwners[t.Text-1] != 0) {
+			return fmt.Errorf("block %d: mixed text result requires a root text cell", i)
+		}
 		if t.Slice2 != 0 && (t.Op != Ret || f.SliceResult2 == 0) {
 			return fmt.Errorf("block %d: unexpected second slice result", i)
 		}
@@ -929,7 +937,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		}
 		switch t.Op {
 		case Ret:
-			if f.TextResult {
+			if f.TextResult && !mixed {
 				if !textCell(t.Value) || f.TextOwners[t.Value] != 0 {
 					return fmt.Errorf("block %d: private string return needs a root text cell", i)
 				}

@@ -1110,9 +1110,15 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				put("\tbl Lforge_function_%d\n", call.Callee)
 				if call.TextOut != 0 {
 					out := call.TextOut - 1
-					store(0, slots+out)
-					store(1, textLenBase+out)
-				} else if call.SliceOut != 0 {
+					if call.SliceOut != 0 {
+						store(6, slots+out)
+						store(7, textLenBase+out)
+					} else {
+						store(0, slots+out)
+						store(1, textLenBase+out)
+					}
+				}
+				if call.SliceOut != 0 {
 					base := sliceBase + 2*(call.SliceOut-1)
 					store(0, base)
 					store(1, base+1)
@@ -1126,7 +1132,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 						store(4, third)
 						store(5, third+1)
 					}
-				} else if !functions[call.Callee].Void {
+				} else if call.TextOut == 0 && !functions[call.Callee].Void {
 					store(0, b.Params+j)
 				}
 				continue
@@ -1293,7 +1299,11 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			read(0, b.End.Value)
 			put("\tbl _exit\n\tbrk #0\n")
 		case Ret:
-			if f.TextResult {
+			if f.TextResult && f.SliceResult != 0 {
+				load(6, slots+b.End.Text-1)
+				load(7, textLenBase+b.End.Text-1)
+			}
+			if f.TextResult && f.SliceResult == 0 {
 				load(0, slots+b.End.Value)
 				load(1, textLenBase+b.End.Value)
 			} else if f.SliceResult != 0 {

@@ -1,0 +1,19 @@
+struct Mixed { code: int, token: string, a: string[], b: bool[], c: int[] }
+func build(seed: string, n: int): Mixed {
+    let a = new string[n];
+    let b = new bool[n];
+    let c = new int[n];
+    a[0] = seed + "!";
+    b[0] = true;
+    c[0] = n;
+    return Mixed { -19, "@" + seed, a, b, c };
+}
+func print_second() {
+    let z = build("é", 3);
+    print z.code, z.token, z.a[0], z.b[0], z.c[0];
+}
+let x = build("雪", 2);
+let y = x;
+print x.code, x.token, x.a[0], x.b[0], x.c[0], len(x.a), len(x.b), len(x.c);
+print y.code, y.token, y.a[0], y.b[0], y.c[0];
+print_second();

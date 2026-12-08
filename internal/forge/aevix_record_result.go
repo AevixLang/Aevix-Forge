@@ -103,7 +103,15 @@ func (l *aevLower) returnRecord(c *aevCursor, value json.RawMessage) error {
 	}
 	end := Term{Op: Ret, Value: -1}
 	if l.flow.TextResult {
-		end.Value = l.structTextFields[l.recordBase]
+		slot, ok := l.structTextFields[l.recordBase]
+		if !ok {
+			return fmt.Errorf("record result lacks its scalar string")
+		}
+		if l.flow.SliceResult != 0 {
+			end.Text = slot + 1
+		} else {
+			end.Value = slot
+		}
 	}
 	for i, field := range l.structs[l.recordResult].sliceIndices {
 		id, ok := l.structSliceFields[[2]int{l.recordBase, field}]

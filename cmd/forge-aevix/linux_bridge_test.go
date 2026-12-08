@@ -920,3 +920,7 @@ func TestTextAssignmentScratch(t *testing.T) {
 func TestPackedBooleanSlices(t *testing.T) {
 	checkStandalone(t, "bool_slice.aev", "false true true é 3\nfalse true\n")
 }
+
+func TestMixedPrivateRecordResults(t *testing.T) {
+	checkStandalone(t, "mixed_results.aev", "-19 @雪 雪! true 2 2 2 2\n-19 @雪 雪! true 2\n-19 @é é! true 3\n")
+}

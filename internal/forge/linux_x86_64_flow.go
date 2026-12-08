@@ -673,8 +673,12 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tcall .Lforge_linux_func_%d\n", call.Callee)
 				if call.TextOut != 0 {
 					out := call.TextOut - 1
-					put("\tmovq %%rax, %d(%%rsp)\n\tmovq %%rdx, %d(%%rsp)\n", cell(out), textLen(out))
-					continue
+					if call.SliceOut != 0 {
+						put("\tmovq %%rsi, %d(%%rsp)\n\tmovq %%rdi, %d(%%rsp)\n", cell(out), textLen(out))
+					} else {
+						put("\tmovq %%rax, %d(%%rsp)\n\tmovq %%rdx, %d(%%rsp)\n", cell(out), textLen(out))
+						continue
+					}
 				}
 				if call.SliceOut != 0 {
 					id := int64(call.SliceOut - 1)
@@ -697,8 +701,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		}
 		switch b.End.Op {
 		case Ret:
+			if f.TextResult && f.SliceResult != 0 {
+				put("\tmovq %d(%%rsp), %%rsi\n\tmovq %d(%%rsp), %%rdi\n", cell(b.End.Text-1), textLen(b.End.Text-1))
+			}
 			switch {
-			case f.TextResult:
+			case f.TextResult && f.SliceResult == 0:
 				put("\tmovq %d(%%rsp), %%rax\n\tmovq %d(%%rsp), %%rdx\n", cell(b.End.Value), textLen(b.End.Value))
 			case f.SliceResult != 0:
 				id := int64(b.End.Value)

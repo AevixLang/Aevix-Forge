@@ -40,6 +40,20 @@ func (l *aevLower) assignSliceRecord(c *aevCursor, base int, typ string, rhs *ae
 			l.recordSliceField(base, field, id)
 		}
 		for field, fieldType := range layout.types {
+			if fieldType == "string" {
+				from, found := l.structTextFields[source.Index]
+				if !found {
+					return nil, fmt.Errorf("source record lacks a text field")
+				}
+				to, err := l.recordTextSlot(c, base)
+				if err != nil {
+					return nil, err
+				}
+				if _, err = l.append(c, Inst{Op: CopyText, A: to, B: from}); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if aevSliceParamType(fieldType) != "" {
 				continue
 			}
@@ -60,6 +74,16 @@ func (l *aevLower) assignSliceRecord(c *aevCursor, base int, typ string, rhs *ae
 	}
 	for field := range layout.order {
 		node := &rhs.Args[order[field]]
+		if layout.types[field] == "string" {
+			to, err := l.recordTextSlot(c, base)
+			if err != nil {
+				return nil, err
+			}
+			if err = l.setText(c, to, node); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if element := aevSliceParamType(layout.types[field]); element != "" {
 			id, ok := l.localSlice(c, node)
 			baseType := node.Base

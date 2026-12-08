@@ -108,7 +108,7 @@ func (m Module) Verify() error {
 		if f.SliceResult != 0 && (!m.Program || f.Void || f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0) {
 			return fmt.Errorf("function %d: incompatible private slice return", i)
 		}
-		if f.TextResult && (!m.Program || f.Void || f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0 || f.SliceResult != 0) {
+		if f.TextResult && (!m.Program || f.Void || f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0) {
 			return fmt.Errorf("function %d: incompatible private string result", i)
 		}
 		sig := callSig{arity: arity, packedRecordWords: f.PackedRecordWords, refs: f.RefMask, void: f.Void, f32: f.F32Args, f64: f.F64Args, floatResult: f.FloatResult, sliceResult: f.SliceResult, sliceResult2: f.SliceResult2, sliceResult3: f.SliceResult3, textResult: f.TextResult}
