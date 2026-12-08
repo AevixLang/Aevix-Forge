@@ -56,3 +56,33 @@ func TestDarwinFloatCellsUsePreservedRegisters(t *testing.T) {
 		}
 	}
 }
+
+func TestDarwinFloatForwardingRespectsCellWritesAndEdges(t *testing.T) {
+	b := Block{Values: []Inst{
+		{Op: LoadF64, A: 0},
+		{Op: F64Const, Imm: 0x3ff0000000000000},
+		{Op: StoreF64, A: 0, B: 1},
+		{Op: AddF64, A: 0, B: 1},
+		{Op: LoadF64, A: 0},
+		{Op: AddF64, A: 4, B: 3},
+		{Op: StoreF64, A: 0, B: 5},
+		{Op: LoadF64, A: 0},
+		{Op: StoreF64, A: 0, B: 7},
+	}, End: Term{Op: Ret, Value: 5}}
+	regs := darwinFloatTemps(b, false)
+	prior := regs[0]
+	if prior == 0 || regs[4] == 0 || regs[7] == 0 {
+		t.Fatal("test requires three ordinary temporaries")
+	}
+	cells := [64]int{8}
+	darwinForwardFloatLoads(b, &regs, &cells)
+	if regs[0] != prior || regs[4] != 8 || regs[7] != 8 {
+		t.Fatalf("unexpected temporaries: %v", regs[:9])
+	}
+	b.End = Term{Op: Jump, Yes: Edge{Args: []int{4}}}
+	regs = darwinFloatTemps(b, false)
+	darwinForwardFloatLoads(b, &regs, &cells)
+	if regs[4] == 8 {
+		t.Fatal("edge operand must not alias a mutable register")
+	}
+}

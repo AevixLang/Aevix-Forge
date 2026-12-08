@@ -3,6 +3,7 @@ package main
 import (
 	"aevixforge/internal/forge"
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,23 +42,27 @@ print state, total, small;
 	}
 	tools := filepath.Join(root, "backend", "build")
 	fe, sema := filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema")
-	opts := forge.DarwinOptions{EnableFloatCellRegisters: true}
-	var asm bytes.Buffer
-	if err := runTargetProfile(fe, sema, "", src, "darwin-arm64", &asm, opts, nil); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Count(asm.String(), "str d8,") < 2 || strings.Count(asm.String(), "ldr d8,") < 2 {
-		t.Fatalf("want independent save/restore in caller and callee:\n%s", asm.String())
-	}
-	bin := filepath.Join(d, "fp-cells")
-	if err := buildExecutableWithOptions(fe, sema, src, bin, opts); err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	cmd := exec.Command(bin)
-	cmd.Stderr = &stderr
-	got, err := cmd.Output()
-	if err != nil || stderr.Len() != 0 || string(got) != "7.000000 174.000000 16777216.000000\n" {
-		t.Fatalf("output %q, stderr %q, error %v", got, stderr.String(), err)
+	for _, forward := range []bool{false, true} {
+		opts := forge.DarwinOptions{EnableFloatCellRegisters: true, EnableFloatCellForwarding: forward}
+		t.Run(fmt.Sprintf("forward=%v", forward), func(t *testing.T) {
+			var asm bytes.Buffer
+			if err := runTargetProfile(fe, sema, "", src, "darwin-arm64", &asm, opts, nil); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(asm.String(), "str d8,") < 2 || strings.Count(asm.String(), "ldr d8,") < 2 {
+				t.Fatalf("want independent save/restore in caller and callee:\n%s", asm.String())
+			}
+			bin := filepath.Join(d, "fp-cells")
+			if err := buildExecutableWithOptions(fe, sema, src, bin, opts); err != nil {
+				t.Fatal(err)
+			}
+			var stderr bytes.Buffer
+			cmd := exec.Command(bin)
+			cmd.Stderr = &stderr
+			got, err := cmd.Output()
+			if err != nil || stderr.Len() != 0 || string(got) != "7.000000 174.000000 16777216.000000\n" {
+				t.Fatalf("output %q, stderr %q, error %v", got, stderr.String(), err)
+			}
+		})
 	}
 }

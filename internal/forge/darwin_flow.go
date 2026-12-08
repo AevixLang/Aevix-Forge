@@ -15,6 +15,7 @@ type DarwinOptions struct {
 	DisableByteEquality       bool
 	DisableCellRegisters      bool
 	EnableFloatCellRegisters  bool
+	EnableFloatCellForwarding bool
 	DisableWordTemps          bool
 	DisableReciprocalI64      bool
 	DisableReciprocalHoisting bool
@@ -425,6 +426,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		var fpTemps [256]int
 		if f.F32Cells|f.F64Cells != 0 {
 			fpTemps = darwinFloatTemps(b, f.Void || f.TextResult || f.SliceResult != 0)
+			if opts.EnableFloatCellForwarding && savedFPRegs > 0 {
+				darwinForwardFloatLoads(b, &fpTemps, &fpCellRegs)
+			}
 		}
 		i32Positives := flowI32PositiveLoads(b, i32PositiveEntries[i])
 		read := func(reg, v int) {
@@ -482,10 +486,12 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				if reg := fpCellRegs[v.A]; reg != 0 {
 					id := b.Params + j
 					if dest := fpTemps[id]; dest != 0 {
-						if narrow {
-							put("\tfmov s%d, s%d\n", dest, reg)
-						} else {
-							put("\tfmov d%d, d%d\n", dest, reg)
+						if dest != reg {
+							if narrow {
+								put("\tfmov s%d, s%d\n", dest, reg)
+							} else {
+								put("\tfmov d%d, d%d\n", dest, reg)
+							}
 						}
 					} else if narrow {
 						put("\tfmov w9, s%d\n", reg)
@@ -521,7 +527,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 						prefix = "s"
 					}
 					if src := fpTemps[v.B]; src != 0 {
-						put("\tfmov %s%d, %s%d\n", prefix, dest, prefix, src)
+						if src != dest {
+							put("\tfmov %s%d, %s%d\n", prefix, dest, prefix, src)
+						}
 					} else {
 						put("\tldr %s%d, [sp, #%d]\n", prefix, dest, 8*v.B)
 					}
