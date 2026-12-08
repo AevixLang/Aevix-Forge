@@ -916,3 +916,7 @@ func TestNativeByteOrdinalMatch(t *testing.T) {
 func TestTextAssignmentScratch(t *testing.T) {
 	checkStandalone(t, "text_assignment_scratch.aev", "82 p雪 雪 / p\nppp雪0\n82 p雪\n")
 }
+
+func TestPackedBooleanSlices(t *testing.T) {
+	checkStandalone(t, "bool_slice.aev", "false true true é 3\nfalse true\n")
+}

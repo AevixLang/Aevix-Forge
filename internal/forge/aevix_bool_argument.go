@@ -12,6 +12,10 @@ func (l *aevLower) boolArgument(c *aevCursor, n *aevNode, depth int) (int, error
 		return 0, fmt.Errorf("boolean argument nesting limit reached")
 	}
 	switch n.Type {
+	case "Index":
+		if l.indexedSliceType(c, n) == "bool" {
+			return l.loadIndexed(c, n, depth+1)
+		}
 	case "Bool":
 		switch string(n.Value) {
 		case "true":

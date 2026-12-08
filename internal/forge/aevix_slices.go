@@ -39,7 +39,7 @@ func sliceAllocation(n aevNode) (*aevNode, string, bool) {
 	if declared == "int[]" {
 		declared = "i32[]"
 	}
-	if (typ != "i64" && typ != "i32" && typ != "u32" && typ != "u8" && typ != "string") || (declared != "" && declared != typ+"[]") {
+	if (typ != "i64" && typ != "i32" && typ != "u32" && typ != "u8" && typ != "bool" && typ != "string") || (declared != "" && declared != typ+"[]") {
 		return nil, "", false
 	}
 	return v.Size, typ, true
@@ -55,6 +55,8 @@ func aevSliceParamType(typ string) string {
 		return "u32"
 	case "u8[]":
 		return "u8"
+	case "bool[]":
+		return "bool"
 	case "string[]":
 		return "string"
 	}
@@ -71,6 +73,8 @@ func aevSliceElementKind(element string) uint8 {
 		return sliceU32
 	case "u8":
 		return sliceU8
+	case "bool":
+		return sliceBool
 	case "string":
 		return sliceString
 	default:
@@ -86,6 +90,8 @@ func (l *aevLower) addBorrowedSlice(pos int, typ string) (int, error) {
 	l.flow.Slices++
 	if typ == "string" {
 		l.flow.SliceText |= 1 << id
+	} else if typ == "bool" {
+		l.flow.SliceBool |= 1 << id
 	} else if typ == "u8" {
 		l.flow.SliceByte |= 1 << id
 	} else if typ != "i64" {
@@ -110,6 +116,9 @@ func (l *aevLower) bindBorrowedSlice(c *aevCursor, pos int, name, typ string) er
 }
 
 func (l *aevLower) sliceType(id int) string {
+	if l.flow.sliceKind(id) == sliceBool {
+		return "bool"
+	}
 	if l.flow.SliceByte&(1<<id) != 0 {
 		return "u8"
 	}
@@ -236,7 +245,7 @@ func (l *aevLower) allocateSlice(c *aevCursor, typ string, size *aevNode, depth 
 	bytes := 8
 	if typ == "string" {
 		bytes = 16
-	} else if typ == "u8" {
+	} else if typ == "u8" || typ == "bool" {
 		bytes = 1
 	} else if typ != "i64" {
 		bytes = 4
@@ -265,6 +274,8 @@ func (l *aevLower) allocateSlice(c *aevCursor, typ string, size *aevNode, depth 
 	l.flow.Slices++
 	if typ == "string" {
 		l.flow.SliceText |= 1 << id
+	} else if typ == "bool" {
+		l.flow.SliceBool |= 1 << id
 	} else if typ == "u8" {
 		l.flow.SliceByte |= 1 << id
 	} else if typ != "i64" {

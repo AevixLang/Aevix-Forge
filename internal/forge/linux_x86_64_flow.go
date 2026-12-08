@@ -414,7 +414,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 					}
 				} else {
 					if width == 1 {
-						put("\tmovq %d(%%rsp), %%rax\n\tmovb %%al, (%%rdx,%%rcx)\n", slot(v.B))
+						put("\tmovq %d(%%rsp), %%rax\n", slot(v.B))
+						if f.sliceKind(int(v.Imm)) == sliceBool {
+							put("\ttestq %%rax, %%rax\n\tsetne %%al\n")
+						}
+						put("\tmovb %%al, (%%rdx,%%rcx)\n")
 					} else if width == 8 {
 						put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, (%%rdx,%%rcx,8)\n", slot(v.B))
 					} else {

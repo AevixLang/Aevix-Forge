@@ -45,6 +45,8 @@ func (l *aevLower) reserveSliceResult(c *aevCursor, element string) (int, error)
 	case sliceU32:
 		l.flow.SliceNarrow |= 1 << id
 		l.flow.SliceUnsigned |= 1 << id
+	case sliceBool:
+		l.flow.SliceBool |= 1 << id
 	case sliceU8:
 		l.flow.SliceByte |= 1 << id
 	case sliceI64:

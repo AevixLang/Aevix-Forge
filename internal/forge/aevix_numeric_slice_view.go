@@ -32,6 +32,9 @@ func (l *aevLower) snapshotSliceView(c *aevCursor, source int) (int, error) {
 	if l.flow.isTextSlice(source) {
 		l.flow.SliceText |= mask
 	}
+	if l.flow.SliceBool&(1<<source) != 0 {
+		l.flow.SliceBool |= mask
+	}
 	if l.flow.SliceByte&(1<<source) != 0 {
 		l.flow.SliceByte |= mask
 	}

@@ -200,6 +200,7 @@ type Flow struct {
 	MutableTextParams uint8       // borrowed string descriptors allowed to receive caller-lifetime strings
 	SliceText         uint8       // descriptors with pointer/length pairs; local only
 	SliceScratch      uint8       // nested root u8 buffers restricted to nonescaping operations
+	SliceBool         uint8       // packed one-byte canonical booleans
 	SliceByte         uint8       // packed one-byte unsigned elements
 	SliceUnsigned     uint8       // unsigned subset of the 32-bit elements
 	RefMask           uint8
@@ -211,9 +212,13 @@ const (
 	sliceU32
 	sliceString
 	sliceU8
+	sliceBool
 )
 
 func (f Flow) sliceKind(id int) uint8 {
+	if f.SliceBool&(1<<id) != 0 {
+		return sliceBool
+	}
 	if f.SliceByte&(1<<id) != 0 {
 		return sliceU8
 	}
@@ -251,7 +256,7 @@ func (f Flow) canWriteTextSlice(id int) bool {
 func (f Flow) isTextSlice(id int) bool { return f.SliceText&(1<<id) != 0 }
 
 func (f Flow) sliceElementBytes(id int) int {
-	if f.SliceByte&(1<<id) != 0 {
+	if (f.SliceByte|f.SliceBool)&(1<<id) != 0 {
 		return 1
 	}
 	if f.isTextSlice(id) {
@@ -297,7 +302,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if f.Slices < 0 || f.Slices > 8 {
 		return fmt.Errorf("expected at most eight slice descriptors")
 	}
-	if (f.SliceNarrow|f.SliceByte|f.SliceText|f.SliceViews|f.SliceRefParams)>>f.Slices != 0 || f.SliceByte&(f.SliceText|f.SliceNarrow) != 0 || f.SliceScratch&^f.SliceByte != 0 || f.SliceScratch&(f.SliceRefParams|f.SliceViews) != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 || f.SliceText&f.SliceNarrow != 0 || (!allowPrint && f.SliceText != 0) {
+	if (f.SliceNarrow|f.SliceByte|f.SliceBool|f.SliceText|f.SliceViews|f.SliceRefParams)>>f.Slices != 0 || f.SliceBool&(f.SliceByte|f.SliceText|f.SliceNarrow) != 0 || f.SliceByte&(f.SliceText|f.SliceNarrow) != 0 || f.SliceScratch&^f.SliceByte != 0 || f.SliceScratch&(f.SliceRefParams|f.SliceViews) != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 || f.SliceText&f.SliceNarrow != 0 || (!allowPrint && f.SliceText != 0) {
 		return fmt.Errorf("invalid slice element widths")
 	}
 	validSlice := func(id int64) bool { return id >= 0 && id < int64(f.Slices) }

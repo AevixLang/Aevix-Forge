@@ -218,6 +218,18 @@ func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw jso
 		_, err = l.append(c, Inst{Op: store, A: checked, B: text, Imm: int64(id)})
 		return err
 	}
+	if l.indexedSliceType(c, node) == "bool" {
+		var rhs aevNode
+		if op != "=" || json.Unmarshal(raw, &rhs) != nil {
+			return fmt.Errorf("boolean slice elements require a plain boolean assignment")
+		}
+		value, err := l.boolArgument(c, &rhs, 0)
+		if err != nil {
+			return err
+		}
+		_, err = l.append(c, Inst{Op: store, A: checked, B: value, Imm: int64(id)})
+		return err
+	}
 	if l.indexedSliceType(c, node) == "u8" {
 		var rhs aevNode
 		if op != "=" || json.Unmarshal(raw, &rhs) != nil {

@@ -1,0 +1,23 @@
+struct Flags { items: bool[], name: string[] }
+func flags(size: int): Flags {
+    let a = new bool[size];
+    let b = new string[size];
+    a[1] = true;
+    b[1] = "é";
+    return Flags {a,b};
+}
+func enabled(values: bool[], i: int): bool {
+    return values[i];
+}
+func set_flag(values: bool[], index: int, v: bool) {
+    values[index] = v;
+}
+let a = flags(3);
+let before = a.items[0];
+let initial = enabled(a.items, 1);
+set_flag(a.items, 2, !before);
+if (a.items[2]) {
+    print before, initial, a.items[2], a.name[1], len(a.items);
+}
+set_flag(a.items, 1, false);
+print enabled(a.items, 1), a.items[2];

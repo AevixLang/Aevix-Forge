@@ -779,6 +779,17 @@ func (l *aevLower) branchCondition(c *aevCursor, cond *aevNode, yes, no *aevCurs
 			return fmt.Errorf("invalid logical negation")
 		}
 		return l.branchCondition(c, &operand, no, yes, depth+1)
+	case "Index":
+		word, e := l.boolArgument(c, cond, depth+1)
+		if e != nil {
+			return e
+		}
+		zero, e := l.append(c, Inst{Op: Const})
+		if e != nil {
+			return e
+		}
+		v, err = l.append(c, Inst{Op: Eq, A: word, B: zero})
+		yes, no = no, yes
 	case "Variable", "MemberAccess":
 		var ref CellRef
 		if cond.Type == "MemberAccess" {
@@ -1896,6 +1907,8 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 // shapes our branch lowerer knows how to materialize as a bool.
 func (l *aevLower) isBooleanSource(c *aevCursor, n *aevNode) bool {
 	switch n.Type {
+	case "Index":
+		return l.indexedSliceType(c, n) == "bool"
 	case "Bool", "CmpOp", "And", "Or", "Not":
 		return true
 	case "Call":
@@ -1927,6 +1940,8 @@ func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
 	}
 	isBool := false
 	switch n.Type {
+	case "Index":
+		isBool = l.indexedSliceType(c, n) == "bool"
 	case "String":
 		var value string
 		if err := json.Unmarshal(n.Value, &value); err != nil {

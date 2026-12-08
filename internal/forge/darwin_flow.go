@@ -695,6 +695,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				} else {
 					read(11, v.B)
 					if width == 1 {
+						if f.sliceKind(int(v.Imm)) == sliceBool {
+							put("\tcmp x11, #0\n\tcset w11, ne\n")
+						}
 						put("\tstrb w11, [x10, x9]\n")
 					} else if width == 8 {
 						put("\tstr x11, [x10, x9, lsl #3]\n")

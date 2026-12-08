@@ -96,7 +96,7 @@ func (m Module) Verify() error {
 		if m.Program && i == m.Entry && arity != 0 {
 			return fmt.Errorf("program entry must take no arguments")
 		}
-		if f.SliceResult > sliceU8 || f.SliceResult2 > sliceU8 || f.SliceResult3 > sliceU8 {
+		if f.SliceResult > sliceBool || f.SliceResult2 > sliceBool || f.SliceResult3 > sliceBool {
 			return fmt.Errorf("function %d: invalid slice result element kind", i)
 		}
 		if f.SliceResult2 != 0 && f.SliceResult == 0 {
