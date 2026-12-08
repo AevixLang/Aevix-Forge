@@ -1048,3 +1048,26 @@ func TestInferredFloatLocals(t *testing.T) {
 func TestFloatingSqrt(t *testing.T) {
 	checkStandalone(t, "float_sqrt.aev", "2.000000 3.000000 -0.000000 inf\nfalse false false\n")
 }
+
+func TestFloatingRounding(t *testing.T) {
+	checkStandalone(t, "float_rounding.aev", "1.000000 2.000000 -3.000000 -2.000000\n-0.000000 -0.000000 0.000000 0.000000\n-1.000000 -0.000000 0.000000 1.000000\n4503599627370495.000000 4503599627370496.000000 -inf inf\nfalse false\n")
+}
+
+func TestLinuxFloatingRoundingLinkPlan(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	tools := filepath.Join(root, "backend", "build")
+	for _, file := range []string{"float_rounding.aev", "float_sqrt.aev"} {
+		var out bytes.Buffer
+		var plan linuxLinkPlan
+		if err := runTargetWithLinkPlan(filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema"), "", "../../examples/"+file, "linux-x86_64", &out, forge.DarwinOptions{}, nil, &plan); err != nil {
+			t.Fatal(err)
+		}
+		rounding := file == "float_rounding.aev"
+		if plan.requireRuntime || plan.requireMath != rounding || strings.Contains(out.String(), "call floor@PLT") != rounding || strings.Contains(out.String(), "call ceil@PLT") != rounding {
+			t.Fatalf("%s: wrong plan %+v", file, plan)
+		}
+	}
+}

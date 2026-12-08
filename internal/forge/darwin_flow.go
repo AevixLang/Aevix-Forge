@@ -555,7 +555,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					store(9, slots+v.A)
 				}
 				continue
-			case AddF64, SubF64, MulF64, DivF64, NegF64, SqrtF64, CmpF64:
+			case AddF64, SubF64, MulF64, DivF64, NegF64, SqrtF64, FloorF64, CeilF64, CmpF64:
 				reg := "d"
 				if narrow {
 					reg = "s"
@@ -563,8 +563,15 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				a, dest := fpOperand(v.A, 0, reg), fpTemps[b.Params+j]
 				if op == NegF64 {
 					put("\tfneg %s%d, %s%d\n", reg, dest, reg, a)
-				} else if op == SqrtF64 {
-					put("\tfsqrt d%d, d%d\n", dest, a)
+				} else if op == SqrtF64 || op == FloorF64 || op == CeilF64 {
+					ins := "fsqrt"
+					if op == FloorF64 {
+						ins = "frintm"
+					}
+					if op == CeilF64 {
+						ins = "frintp"
+					}
+					put("\t%s d%d, d%d\n", ins, dest, a)
 				} else {
 					rhs := fpOperand(v.B, 1, reg)
 					if op == CmpF64 {

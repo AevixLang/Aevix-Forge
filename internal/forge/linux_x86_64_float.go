@@ -36,6 +36,13 @@ func emitLinuxLocalFloat(out *strings.Builder, v Inst, slot, cell func(int) int,
 		}
 	case SqrtF64:
 		put("\tsqrtsd %d(%%rsp), %%xmm0\n\tmovq %%xmm0, %%rax\n", slot(v.A))
+	case FloorF64, CeilF64:
+		name := "floor"
+		if op == CeilF64 {
+			name = "ceil"
+		}
+		// Baseline Linux x86-64 does not require SSE4.1.
+		put("\tmovsd %d(%%rsp), %%xmm0\n\tcall %s@PLT\n\tmovq %%xmm0, %%rax\n", slot(v.A), name)
 	case CmpF64:
 		// x86 reports unordered as ZF=PF=CF=1. Mask every predicate with
 		// !PF so the language's ordered != is false for NaN too.

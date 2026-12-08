@@ -1,0 +1,20 @@
+func low(x: f64): f64 {
+    return floor(x);
+}
+func high(x: f64): f64 {
+    return ceil(x);
+}
+let short: f32 = 1.75;
+let neg: f64 = -2.25;
+let minus_zero: f64 = -0.0;
+let plus_zero: f64 = 0.0;
+let infinity = 1.0 / plus_zero;
+let nan = sqrt(-1.0);
+let below = -0.25;
+let above = 0.25;
+let edge = 4503599627370495.5;
+print floor(short), ceil(short), low(neg), high(neg);
+print low(minus_zero), high(minus_zero), low(plus_zero), high(plus_zero);
+print low(below), high(below), low(above), high(above);
+print low(edge), high(edge), low(-infinity), high(infinity);
+print floor(nan) == nan, ceil(nan) == nan;

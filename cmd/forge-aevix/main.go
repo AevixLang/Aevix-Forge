@@ -146,6 +146,7 @@ func runTargetProfile(fe, sema, fn, source, target string, out io.Writer, opts f
 
 type linuxLinkPlan struct {
 	requireRuntime bool
+	requireMath    bool
 }
 
 func runTargetWithLinkPlan(fe, sema, fn, source, target string, out io.Writer, opts forge.DarwinOptions, timings compileTimings, plan *linuxLinkPlan) error {
@@ -241,6 +242,7 @@ func runTargetWithWorkspace(fe, sema, fn, source, target, stdlib, workspace stri
 	if target == "linux-x86_64" {
 		if plan != nil {
 			plan.requireRuntime = forge.LinuxX8664NeedsRuntime(flow)
+			plan.requireMath = forge.LinuxX8664NeedsMathLibrary(flow)
 		}
 		return forge.EmitLinuxX8664Module(out, flow)
 	}

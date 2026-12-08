@@ -120,6 +120,8 @@ const (
 	SplitText             // A: source string slot, B: separator slot, Imm: fresh string slice descriptor
 	SqrtF64               // A: f64 operand; correctly rounded square root
 	SelectTextLiteral     // A: live destination, B: ordinal, Imm: choice table id
+	FloorF64              // A: f64 operand; round toward negative infinity
+	CeilF64               // A: f64 operand; round toward positive infinity
 )
 
 func fpWidthOp(op Op) (Op, bool) {
@@ -451,7 +453,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if op == CmpF64 {
 					kinds[here] = condition
 				}
-			case NegF64, SqrtF64, PrintF64:
+			case NegF64, SqrtF64, FloorF64, CeilF64, PrintF64:
 				if !isFP(v.A, here, fpKind) || v.B != 0 || v.Imm != 0 || (op == PrintF64 && !allowPrint) {
 					return fmt.Errorf("invalid floating unary operation")
 				}

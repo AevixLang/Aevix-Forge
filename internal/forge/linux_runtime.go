@@ -89,3 +89,18 @@ func LinuxX8664NeedsRuntime(m Module) bool {
 	}
 	return false
 }
+
+// LinuxX8664NeedsMathLibrary identifies standalone calls to libm that do
+// not require the Aevix runtime object.
+func LinuxX8664NeedsMathLibrary(m Module) bool {
+	for _, f := range m.Functions {
+		for _, b := range f.Blocks {
+			for _, v := range b.Values {
+				if v.Op == FloorF64 || v.Op == CeilF64 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}

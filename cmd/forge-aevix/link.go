@@ -146,9 +146,12 @@ func buildExecutableWithWorkspace(fe, sema, src, output, target, stdlib, workspa
 			if err := verifyLinuxRuntimeObject(obj); err != nil {
 				return err
 			}
-			args = append(args, obj, "-lm")
+			args = append(args, obj)
 		}
 		args = append(args, foreign...)
+		if plan.requireRuntime || plan.requireMath {
+			args = append(args, "-lm")
+		}
 		args = append(args, "-o", candidate)
 		cmd = exec.CommandContext(ctx, "/usr/bin/cc", args...)
 	} else {

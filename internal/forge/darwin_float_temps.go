@@ -14,7 +14,7 @@ func darwinFloatTemps(b Block, void bool) (regs [256]int) {
 			last[v.B] = at
 		case AddF64, SubF64, MulF64, DivF64, CmpF64:
 			last[v.A], last[v.B] = at, at
-		case NegF64, SqrtF64:
+		case NegF64, SqrtF64, FloorF64, CeilF64:
 			last[v.A] = at
 		case F64Const, LoadF64, Const, LoadCell, StoreCell,
 			Add, Sub, Mul, Eq, Ult, Slt, SignI32, ZeroU32, Slt32:
@@ -31,7 +31,7 @@ func darwinFloatTemps(b Block, void bool) (regs [256]int) {
 		}
 		op, _ := fpWidthOp(v.Op)
 		switch op {
-		case F64Const, LoadF64, AddF64, SubF64, MulF64, DivF64, NegF64, SqrtF64:
+		case F64Const, LoadF64, AddF64, SubF64, MulF64, DivF64, NegF64, SqrtF64, FloorF64, CeilF64:
 			for reg, until := range busy {
 				if until <= at {
 					regs[id], busy[reg] = 2+reg, last[id]
@@ -74,7 +74,7 @@ func darwinForwardFloatLoads(b Block, regs *[256]int, cells *[64]int) {
 		case AddF64, SubF64, MulF64, DivF64, CmpF64:
 			mark(v.A)
 			mark(v.B)
-		case NegF64, SqrtF64:
+		case NegF64, SqrtF64, FloorF64, CeilF64:
 			mark(v.A)
 		case LoadF64:
 			if regs[id] != 0 && cells[v.A] != 0 && last[id] > at && last[id] <= len(b.Values) &&
