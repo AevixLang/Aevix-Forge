@@ -133,7 +133,7 @@ func (l *aevLower) assignStruct(c *aevCursor, base int, typ string, body json.Ra
 			return c, nil
 		}
 		for i := 0; i < width; i++ {
-			word, err := l.memory(c, LoadCell, CellRef{Index: source.Index + i}, 0)
+			word, err := l.memory(c, LoadCell, l.recordScalarCell(source.Index, layout, i), 0)
 			if err != nil {
 				return nil, err
 			}
@@ -294,7 +294,7 @@ func (l *aevLower) structField(c *aevCursor, n *aevNode) (CellRef, string, error
 	if aevSliceParamType(fieldType) != "" {
 		return CellRef{Index: -1}, fieldType, nil
 	}
-	return CellRef{Index: base.Index + layout.scalarPosition(offset)}, fieldType, nil
+	return l.recordScalarCell(base.Index, layout, offset), fieldType, nil
 }
 
 func (l *aevLower) assignField(c *aevCursor, dst *aevNode, op string, raw json.RawMessage) (*aevCursor, error) {

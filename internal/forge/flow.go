@@ -152,38 +152,39 @@ type Block struct {
 	End    Term
 }
 type Flow struct {
-	I32Args          uint8 // private call boundary: arguments sign-extended from low 32 bits
-	I32Result        bool  // returned word is sign-extended from low 32 bits
-	U32Args          uint8 // private call boundary: arguments zero-extended from low 32 bits
-	U32Result        bool  // returned word is zero-extended from low 32 bits
-	U64Args          uint8 // private call boundary: unsigned machine words, without extension
-	U64Result        bool
-	Void             bool
-	TextResult       bool     // Ret.Value refers to a root text cell, not a word
-	SliceResult2     uint8    // a second owned descriptor in Term.Slice2
-	SliceResult      uint8    // element kind of the owned descriptor returned in Ret.Value, or zero
-	Texts            []string // function-local interned UTF-8 bytes, for program modules
-	TextChoiceTables [][]int  // each table maps finite ordinals to interned literal IDs
-	TextCells        uint64
-	TextParams       map[int]int // logical entry parameter to incoming string slot
-	F64Cells         uint64      // floating cells have no word or reference access
-	F32Args, F64Args uint8       // private call boundary: checked floating bits
-	FloatResult      int         // zero for non-floating signatures, otherwise 32 or 64
-	F32Cells         uint64
-	Epochs           int         // syntactic epoch sites, numbered from one
-	TextOwners       map[int]int // cell to owner site; missing means root
-	Blocks           []Block
-	Cells            int
-	TextArrayBases   map[int]int // array id to first of its consecutive text slots
-	Arrays           []int       // lengths of separate, non-addressable i64 arrays
-	Slices           int         // separately stored, non-addressable i64 slice descriptors
-	SliceParams      map[int]int // logical entry parameter to incoming descriptor
-	SliceOwners      map[int]int // descriptor to local epoch site; missing means root
-	SliceViews       uint8       // writable numeric root descriptors; backing allocations stay owned
-	SliceNarrow      uint8       // descriptors with 32-bit elements
-	SliceText        uint8       // descriptors with pointer/length pairs; local only
-	SliceUnsigned    uint8       // unsigned subset of the 32-bit elements
-	RefMask          uint8
+	I32Args           uint8 // private call boundary: arguments sign-extended from low 32 bits
+	I32Result         bool  // returned word is sign-extended from low 32 bits
+	U32Args           uint8 // private call boundary: arguments zero-extended from low 32 bits
+	U32Result         bool  // returned word is zero-extended from low 32 bits
+	U64Args           uint8 // private call boundary: unsigned machine words, without extension
+	U64Result         bool
+	Void              bool
+	TextResult        bool     // Ret.Value refers to a root text cell, not a word
+	SliceResult2      uint8    // a second owned descriptor in Term.Slice2
+	SliceResult       uint8    // element kind of the owned descriptor returned in Ret.Value, or zero
+	Texts             []string // function-local interned UTF-8 bytes, for program modules
+	TextChoiceTables  [][]int  // each table maps finite ordinals to interned literal IDs
+	TextCells         uint64
+	TextParams        map[int]int // logical entry parameter to incoming string slot
+	F64Cells          uint64      // floating cells have no word or reference access
+	F32Args, F64Args  uint8       // private call boundary: checked floating bits
+	FloatResult       int         // zero for non-floating signatures, otherwise 32 or 64
+	F32Cells          uint64
+	Epochs            int         // syntactic epoch sites, numbered from one
+	TextOwners        map[int]int // cell to owner site; missing means root
+	Blocks            []Block
+	Cells             int
+	TextArrayBases    map[int]int // array id to first of its consecutive text slots
+	Arrays            []int       // lengths of separate, non-addressable i64 arrays
+	Slices            int         // separately stored, non-addressable i64 slice descriptors
+	SliceParams       map[int]int // logical entry parameter to incoming descriptor
+	SliceOwners       map[int]int // descriptor to local epoch site; missing means root
+	SliceViews        uint8       // writable numeric root descriptors; backing allocations stay owned
+	SliceNarrow       uint8       // descriptors with 32-bit elements
+	MutableTextParams uint8       // borrowed string descriptors allowed to receive caller-lifetime strings
+	SliceText         uint8       // descriptors with pointer/length pairs; local only
+	SliceUnsigned     uint8       // unsigned subset of the 32-bit elements
+	RefMask           uint8
 }
 
 const (
@@ -215,6 +216,10 @@ func (f Flow) isBorrowedSlice(id int) bool {
 	return false
 }
 
+func (f Flow) canWriteTextSlice(id int) bool {
+	return !f.isBorrowedSlice(id) || f.MutableTextParams&(1<<id) != 0
+}
+
 func (f Flow) isTextSlice(id int) bool { return f.SliceText&(1<<id) != 0 }
 
 func (f Flow) sliceElementBytes(id int) int {
@@ -231,7 +236,7 @@ func (f Flow) sliceElementBytes(id int) int {
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
 func (f Flow) Verify() error {
-	if f.TextResult || f.SliceResult != 0 || f.SliceResult2 != 0 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
+	if f.MutableTextParams != 0 || f.TextResult || f.SliceResult != 0 || f.SliceResult2 != 0 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
 		return fmt.Errorf("standalone flow requires word return and by-value parameters")
 	}
 	return f.verify(nil, false)
@@ -450,7 +455,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				}
 			case LoadTextSliceElement, StoreTextSliceElement:
 				if !validSlice(v.Imm) || !f.isTextSlice(int(v.Imm)) || v.A < 0 || v.A >= here ||
-					kinds[v.A] != checkedSliceIndex || arrayFor[v.A] != v.Imm || !textCell(v.B) || arrayTextCells&(uint64(1)<<v.B) != 0 || (v.Op == StoreTextSliceElement && f.isBorrowedSlice(int(v.Imm))) {
+					kinds[v.A] != checkedSliceIndex || arrayFor[v.A] != v.Imm || !textCell(v.B) || arrayTextCells&(uint64(1)<<v.B) != 0 || (v.Op == StoreTextSliceElement && !f.canWriteTextSlice(int(v.Imm))) {
 					return fmt.Errorf("block %d value %d: text slice access needs a prior checked index and a text cell", i, here)
 				}
 				kinds[here] = unavailable
@@ -636,6 +641,9 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 						id, ok := target.Slices[pos]
 						if arg != -1 || !ok || !validSlice(int64(id)) || f.sliceKind(id) != kind {
 							return fmt.Errorf("block %d value %d: borrowed slice argument requires a descriptor with matching element type", i, here)
+						}
+						if sig.mutableText&(1<<pos) != 0 && !f.canWriteTextSlice(id) {
+							return fmt.Errorf("block %d value %d: writable text slice needs writable backing", i, here)
 						}
 						borrowed++
 					} else if sig.texts&(1<<pos) != 0 {
@@ -841,7 +849,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if err := f.verifySliceLifetimes(); err != nil {
 		return err
 	}
-	return f.verifyEpochs()
+	return f.verifyEpochs(signatures)
 }
 
 // ParseFlow reads Forge IR v1. The input is capped before tokenization.

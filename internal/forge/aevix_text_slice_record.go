@@ -20,7 +20,6 @@ func (l *aevLower) assignSliceRecord(c *aevCursor, base int, typ string, rhs *ae
 		return l.assignRecordCall(c, base, typ, rhs, true)
 	}
 	layout := l.structs[typ]
-	words := layout.scalarWords()
 	if rhs.Type == "Variable" {
 		source, sourceType, ok := l.findStruct(c, rhs)
 		if !ok || sourceType != typ {
@@ -40,8 +39,12 @@ func (l *aevLower) assignSliceRecord(c *aevCursor, base int, typ string, rhs *ae
 			}
 			l.recordSliceField(base, field, id)
 		}
-		for i := 0; i < words; i++ {
-			value, err := l.memory(c, LoadCell, CellRef{Index: source.Index + i}, 0)
+		for field, fieldType := range layout.types {
+			if aevSliceParamType(fieldType) != "" {
+				continue
+			}
+			i := layout.scalarPosition(field)
+			value, err := l.memory(c, LoadCell, l.recordScalarCell(source.Index, layout, field), 0)
 			if err != nil {
 				return nil, err
 			}

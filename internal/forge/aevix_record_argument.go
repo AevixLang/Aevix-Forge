@@ -5,7 +5,7 @@ import "fmt"
 // A private by-value record is flattened into scalar word operands and
 // checked borrowed slice descriptors in declared field order. The destination
 // frame owns the scalar copies; only the underlying slice storage is shared.
-func (l *aevLower) bindRecordArgument(c *aevCursor, pos int, name, typ string, record structLayout) error {
+func (l *aevLower) bindRecordArgument(c *aevCursor, pos int, name, typ string, record structLayout, byRef bool) error {
 	width := max(1, record.scalarWords())
 	if l.flow.Cells+width > 64 {
 		return fmt.Errorf("no slots for by-value record parameter")
@@ -24,7 +24,18 @@ func (l *aevLower) bindRecordArgument(c *aevCursor, pos int, name, typ string, r
 			if err != nil {
 				return err
 			}
+			if byRef && element == "string" {
+				l.flow.MutableTextParams |= 1 << id
+			}
 			l.recordSliceField(base, field, id)
+			continue
+		}
+		if byRef {
+			if l.structRefFields == nil {
+				l.structRefFields = make(map[[2]int]CellRef)
+			}
+			l.flow.RefMask |= 1 << lane
+			l.structRefFields[[2]int{base, field}] = CellRef{Index: lane, Incoming: true}
 			continue
 		}
 		if fieldType == "i32" {
@@ -40,10 +51,10 @@ func (l *aevLower) bindRecordArgument(c *aevCursor, pos int, name, typ string, r
 	return nil
 }
 
-func (l *aevLower) recordCallOperands(c *aevCursor, expr *aevNode, typ string, record structLayout, pos int, args []int, borrowed map[int]int) error {
+func (l *aevLower) recordCallOperands(c *aevCursor, expr *aevNode, typ string, record structLayout, pos int, args []int, borrowed map[int]int, refs map[int]CellRef, byRef bool) error {
 	base, actual, ok := l.findStruct(c, expr)
 	if !ok || actual != typ {
-		return fmt.Errorf("by-value record argument requires a matching local structure")
+		return fmt.Errorf("record argument requires a matching addressable structure")
 	}
 	for field, fieldType := range record.types {
 		lane := pos + field
@@ -53,8 +64,10 @@ func (l *aevLower) recordCallOperands(c *aevCursor, expr *aevNode, typ string, r
 				return fmt.Errorf("invalid borrowed record slice field")
 			}
 			args[lane], borrowed[lane] = -1, id
+		} else if byRef {
+			args[lane], refs[lane] = -1, l.recordScalarCell(base.Index, record, field)
 		} else {
-			value, err := l.memory(c, LoadCell, CellRef{Index: base.Index + record.scalarPosition(field)}, 0)
+			value, err := l.memory(c, LoadCell, l.recordScalarCell(base.Index, record, field), 0)
 			if err != nil {
 				return err
 			}
@@ -62,4 +75,22 @@ func (l *aevLower) recordCallOperands(c *aevCursor, expr *aevNode, typ string, r
 		}
 	}
 	return nil
+}
+
+// A borrowed record has no writable whole-record slot. Its scalar fields
+// resolve directly to typed incoming addresses, including when forwarded.
+func (l *aevLower) hasRecordRefs(base int) bool {
+	for key := range l.structRefFields {
+		if key[0] == base {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *aevLower) recordScalarCell(base int, layout structLayout, field int) CellRef {
+	if ref, ok := l.structRefFields[[2]int{base, field}]; ok {
+		return ref
+	}
+	return CellRef{Index: base + layout.scalarPosition(field)}
 }

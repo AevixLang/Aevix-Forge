@@ -8,7 +8,7 @@ import (
 // Verify structured lifetime against the complete CFG, independently of the
 // source lowerer. Each join must agree on the active stack, and a text cell
 // cannot outlive its owner, even when reused by a later iteration.
-func (f Flow) verifyEpochs() error {
+func (f Flow) verifyEpochs(signatures []callSig) error {
 	for cell, owner := range f.TextOwners {
 		if cell < 0 || cell >= f.Cells || f.TextCells&(uint64(1)<<cell) == 0 || owner < 1 || owner > f.Epochs {
 			return fmt.Errorf("invalid text cell owner")
@@ -111,9 +111,17 @@ func (f Flow) verifyEpochs() error {
 						return fmt.Errorf("block %d: borrowed string used outside its epoch", id)
 					}
 				}
-				for _, descriptor := range b.Calls[j].Slices {
-					if owner := f.SliceOwners[descriptor]; owner != 0 &&
-						(live&(1<<descriptor) == 0 || !slices.Contains(stack, owner)) {
+				call := b.Calls[j]
+				for pos, descriptor := range call.Slices {
+					owner := f.SliceOwners[descriptor]
+					active := 0
+					if len(stack) != 0 {
+						active = stack[len(stack)-1]
+					}
+					if signatures[call.Callee].mutableText&(1<<pos) != 0 && owner != active {
+						return fmt.Errorf("block %d: writable text slice must belong to active epoch", id)
+					}
+					if owner != 0 && (live&(1<<descriptor) == 0 || !slices.Contains(stack, owner)) {
 						return fmt.Errorf("block %d: borrowed slice used outside its initialized epoch activation", id)
 					}
 				}

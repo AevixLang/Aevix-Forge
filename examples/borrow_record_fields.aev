@@ -1,0 +1,26 @@
+struct Buffer {
+    keys: string[],
+    values: string[],
+    count: int,
+    total: i64
+}
+
+func set_data(data: ref Buffer, suffix: string) {
+    data.keys[data.count] = "key " + suffix;
+    data.values[data.count] = suffix + "!";
+    data.count += 1;
+    let delta: i64 = 5000000000;
+    data.total = data.total + delta;
+}
+func populate(data: ref Buffer, suffix: string) {
+    set_data(data, suffix);
+    let copy = data;
+    let bonus: i64 = 100;
+    copy.total = copy.total + bonus;
+    print copy.total, data.total;
+}
+let zero: i64 = 0;
+let buf = Buffer {new string[3], new string[3], 0, zero};
+populate(buf, "雪");
+populate(buf, "two");
+print buf.count, buf.total, buf.keys[0], buf.values[0], buf.keys[1], buf.values[1];

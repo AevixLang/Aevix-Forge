@@ -212,8 +212,9 @@ type aevLower struct {
 	recordResult      string
 	recordBase        int
 	recordArgs        int
-	structScratch     []CellRef      // private per-function staging slots for replacement literals
-	structCells       map[int]string // lexical base cell ID to nominal structure name
+	structScratch     []CellRef          // private per-function staging slots for replacement literals
+	structRefFields   map[[2]int]CellRef // record base and declared field to incoming scalar address
+	structCells       map[int]string     // lexical base cell ID to nominal structure name
 	i32Cells          uint64
 	flow              Flow
 	symbols           map[string]int
@@ -271,11 +272,12 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		isSlice := aevSliceParamType(p.VarType) != ""
 		isText := allowPrint && p.VarType == "string"
 		record, hasRecord := structs[p.VarType]
-		isRecord := hasRecord && allowPrint && !p.IsRef
+		isRecord := hasRecord && allowPrint
+		isReference := p.IsRef && p.VarType != "i64" && !isRecord
 		positions[i] = len(names)
-		if p.Type != "Param" || id == "" || (p.VarType != "i64" && (p.IsRef ||
+		if p.Type != "Param" || id == "" || (p.VarType != "i64" && (isReference ||
 			(p.VarType != "i32" && p.VarType != "u32" && p.VarType != "u64" && !isSlice && !isText && !isRecord && aevFloatWidth(p.VarType) == 0))) || seen[id] {
-			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected scalar, ref i64, borrowed string/slice or by-value record")
+			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected scalar, ref i64, borrowed string/slice or a supported record")
 		}
 		seen[id] = true
 		if isRecord {
@@ -346,8 +348,8 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 	if cellMode {
 		for index, param := range fn.Params {
 			i, name := positions[index], param.name()
-			if record, ok := structs[param.VarType]; ok && !param.IsRef {
-				if err := l.bindRecordArgument(entry, i, name, param.VarType, record); err != nil {
+			if record, ok := structs[param.VarType]; ok {
+				if err := l.bindRecordArgument(entry, i, name, param.VarType, record, param.IsRef); err != nil {
 					return Flow{}, err
 				}
 				continue
@@ -1207,6 +1209,9 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				continue
 			}
 			if addressable && l.isStruct(ref) {
+				if l.hasRecordRefs(ref.Index) {
+					return nil, fmt.Errorf("cannot replace a borrowed record")
+				}
 				if s.Op != "=" {
 					return nil, fmt.Errorf("whole-structure assignment supports only =")
 				}
@@ -2036,7 +2041,7 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 	argumentWords := 0
 	for i, p := range params {
 		positions[i] = argumentWords
-		if record, ok := l.structs[p.VarType]; ok && !p.IsRef {
+		if record, ok := l.structs[p.VarType]; ok {
 			argumentWords += len(record.order)
 		} else {
 			argumentWords++
@@ -2050,11 +2055,14 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 	var borrowed, texts map[int]int
 	for i, p := range params {
 		pos := positions[i]
-		if record, ok := l.structs[p.VarType]; ok && !p.IsRef {
+		if record, ok := l.structs[p.VarType]; ok {
 			if len(record.sliceIndices) != 0 && borrowed == nil {
 				borrowed = make(map[int]int)
 			}
-			if err := l.recordCallOperands(c, &n.Args[i], p.VarType, record, pos, argv, borrowed); err != nil {
+			if p.IsRef && refs == nil {
+				refs = make(map[int]CellRef)
+			}
+			if err := l.recordCallOperands(c, &n.Args[i], p.VarType, record, pos, argv, borrowed, refs, p.IsRef); err != nil {
 				return 0, err
 			}
 		} else if p.IsRef {

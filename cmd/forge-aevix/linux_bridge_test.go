@@ -812,3 +812,7 @@ func TestInferredBooleanExpressions(t *testing.T) {
 func TestRebindNumericSliceFields(t *testing.T) {
 	checkStandalone(t, "rebind_numeric_slice_fields.aev", "2 3 7 9\n3 2 9 7\n")
 }
+
+func TestBorrowRecordFields(t *testing.T) {
+	checkStandalone(t, "borrow_record_fields.aev", "5000000100 5000000000\n10000000100 10000000000\n2 10000000000 key 雪 雪! key two two!\n")
+}

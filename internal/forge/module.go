@@ -26,6 +26,7 @@ type callSig struct {
 	arity        int
 	refs         uint8
 	slices       [8]uint8 // one-based element kind at each borrowed argument
+	mutableText  uint8    // logical positions receiving writable borrowed string slices
 	texts        uint8
 	void         bool
 	f32, f64     uint8
@@ -96,6 +97,12 @@ func (m Module) Verify() error {
 			}
 			borrowed |= 1 << descriptor
 			sig.slices[pos] = f.sliceKind(descriptor)
+			if f.MutableTextParams&(1<<descriptor) != 0 {
+				sig.mutableText |= 1 << pos
+			}
+		}
+		if f.MutableTextParams&^(borrowed&f.SliceText) != 0 {
+			return fmt.Errorf("function %d: writable text slice must be an incoming string descriptor", i)
 		}
 		var textSlots uint64
 		for pos, slot := range f.TextParams {
