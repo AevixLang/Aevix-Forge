@@ -94,6 +94,10 @@ func (l *aevLower) floatExprWidth(c *aevCursor, n *aevNode, depth int) int {
 	switch n.Type {
 	case "Call":
 		return l.floatCallWidth(n)
+	case "Index":
+		if l.indexedSliceType(c, n) == "f64" {
+			return 64
+		}
 	case "Float":
 		return 64
 	case "Variable":
@@ -151,6 +155,10 @@ func (l *aevLower) exprFloat(c *aevCursor, n *aevNode, depth, width int) (int, e
 		}
 		if l.floatCallWidth(n) == width {
 			return l.lowerCall(c, n, depth, true)
+		}
+	case "Index":
+		if width == 64 && l.indexedSliceType(c, n) == "f64" {
+			return l.loadIndexed(c, n, depth+1)
 		}
 	case "Float":
 		var v float64

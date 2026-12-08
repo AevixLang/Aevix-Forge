@@ -1091,3 +1091,7 @@ func TestCheckedStringIndexPrint(t *testing.T) {
 func TestFixedArraySliceArgumentCopies(t *testing.T) {
 	checkStandalone(t, "fixed_array_slice_arg.aev", "4 -7 -1000000000 5000000000\n4 4\n")
 }
+
+func TestF64FixedArray(t *testing.T) {
+	checkStandalone(t, "f64_fixed_array.aev", "0.500000 1.500000\n[2.500000, -2.000000]\n[3.000000, -0.000000]\n")
+}

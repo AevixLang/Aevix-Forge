@@ -164,8 +164,11 @@ func (l *aevLower) indexedSliceType(c *aevCursor, n *aevNode) string {
 	if n.Object != nil && n.Object.Type == "Variable" {
 		var name string
 		if json.Unmarshal(n.Object.Value, &name) == nil {
-			if ref, found := c.cells[name]; found && l.isArray(ref) && l.isI32Array(l.arrayCells[ref.Index]) {
-				return "i32"
+			if ref, found := c.cells[name]; found && l.isArray(ref) {
+				id := l.arrayCells[ref.Index]
+				if !l.flow.isTextArray(id) {
+					return l.fixedNumericElement(id)
+				}
 			}
 		}
 	}

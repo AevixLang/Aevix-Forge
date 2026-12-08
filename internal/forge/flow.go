@@ -206,7 +206,8 @@ type Flow struct {
 	Blocks            []Block
 	Cells             int
 	TextArrayBases    map[int]int // array id to first of its consecutive text slots
-	Arrays            []int       // lengths of separate, non-addressable i64 arrays
+	Arrays            []int       // lengths of fixed arrays
+	F64Arrays         uint64      // fixed arrays whose slots contain verified f64 values
 	Slices            int         // separately stored, non-addressable i64 slice descriptors
 	SliceParams       map[int]int // logical entry parameter to incoming descriptor
 	SliceOwners       map[int]int // descriptor to local epoch site; missing means root
@@ -324,7 +325,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	}
 	validSlice := func(id int64) bool { return id >= 0 && id < int64(f.Slices) }
 	words := 0
-	if len(f.Arrays) > 64 {
+	if len(f.Arrays) > 64 || f.F64Arrays>>len(f.Arrays) != 0 {
 		return fmt.Errorf("too many local arrays")
 	}
 	for _, size := range f.Arrays {
@@ -354,7 +355,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	}
 	var arrayTextCells uint64
 	for id, base := range f.TextArrayBases {
-		if id < 0 || id >= len(f.Arrays) || base < 0 || base > f.Cells || f.Arrays[id] > f.Cells-base {
+		if id < 0 || id >= len(f.Arrays) || f.F64Arrays&(1<<id) != 0 || base < 0 || base > f.Cells || f.Arrays[id] > f.Cells-base {
 			return fmt.Errorf("invalid local text array range")
 		}
 		for cell := base; cell < base+f.Arrays[id]; cell++ {
@@ -581,11 +582,17 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				kinds[here], arrayFor[here] = checkedIndex, v.Imm
 			case LoadElement, StoreElement:
 				if v.A < 0 || v.A >= here || kinds[v.A] != checkedIndex || arrayFor[v.A] != v.Imm || f.isTextArray(int(v.Imm)) ||
-					(v.Op == StoreElement && !isWord(v.B, here)) || (v.Op == LoadElement && v.B != 0) {
+					(v.Op == LoadElement && v.B != 0) {
 					return fmt.Errorf("block %d value %d: access needs a prior checked index for the same array", i, here)
 				}
+				fp := f.F64Arrays&(1<<v.Imm) != 0
 				if v.Op == StoreElement {
+					if !fp && !isWord(v.B, here) || fp && !isFP(v.B, here, floating64) {
+						return fmt.Errorf("invalid fixed-array element type")
+					}
 					kinds[here] = unavailable
+				} else if fp {
+					kinds[here] = floating64
 				}
 			case LoadTextElement, StoreTextElement:
 				if v.A < 0 || v.A >= here || kinds[v.A] != checkedIndex || arrayFor[v.A] != v.Imm || !f.isTextArray(int(v.Imm)) ||
@@ -595,7 +602,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				kinds[here] = unavailable
 			case CopyFixedToSlice:
 				if !allowPrint || j < 2 || v.A < 0 || v.A >= len(f.Arrays) || v.B != 0 ||
-					!validSlice(v.Imm) || f.isTextArray(v.A) || f.isBorrowedSlice(int(v.Imm)) ||
+					!validSlice(v.Imm) || f.isTextArray(v.A) || f.F64Arrays&(1<<v.A) != 0 || f.isBorrowedSlice(int(v.Imm)) ||
 					(f.sliceKind(int(v.Imm)) != sliceI32 && f.sliceKind(int(v.Imm)) != sliceI64) {
 					return fmt.Errorf("invalid fixed-array slice copy")
 				}
@@ -607,7 +614,8 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				kinds[here] = unavailable
 			case CopyArray:
 				if v.A < 0 || v.A >= len(f.Arrays) || v.B < 0 || v.B >= len(f.Arrays) ||
-					v.Imm != 0 || f.Arrays[v.A] != f.Arrays[v.B] || f.isTextArray(v.A) || f.isTextArray(v.B) {
+					v.Imm != 0 || f.Arrays[v.A] != f.Arrays[v.B] || f.isTextArray(v.A) || f.isTextArray(v.B) ||
+					(f.F64Arrays>>v.A)&1 != (f.F64Arrays>>v.B)&1 {
 					return fmt.Errorf("block %d value %d: array copy requires equally sized arrays", i, here)
 				}
 				kinds[here] = unavailable

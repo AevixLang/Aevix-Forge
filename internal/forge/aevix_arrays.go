@@ -7,29 +7,34 @@ import (
 	"strings"
 )
 
-func fixedArrayType(typ string) (int, bool) {
+func fixedArrayType(typ string) (int, string) {
 	element, dim, ok := strings.Cut(typ, "[")
-	if !ok || (element != "i64" && element != "i32" && element != "int") {
-		return 0, false
+	if element == "int" {
+		element = "i32"
+	} else if element == "float" {
+		element = "f64"
+	}
+	if !ok || (element != "i64" && element != "i32" && element != "f64") {
+		return 0, ""
 	}
 	dim, ok = strings.CutSuffix(dim, "]")
 	if !ok {
-		return 0, false
+		return 0, ""
 	}
 	n, err := strconv.Atoi(dim)
 	if err != nil || n < 1 || n > 64 || strconv.Itoa(n) != dim {
-		return 0, false
+		return 0, ""
 	}
-	return n, element != "i64"
+	return n, element
 }
 
-func (l *aevLower) fixedArrayDeclaration(c *aevCursor, n aevNode) (int, bool) {
+func (l *aevLower) fixedArrayDeclaration(c *aevCursor, n aevNode) (int, string) {
 	if n.VarType != "" {
 		return fixedArrayType(n.VarType)
 	}
 	var value aevNode
 	if json.Unmarshal(n.Value, &value) != nil {
-		return 0, false
+		return 0, ""
 	}
 	if value.Type == "Variable" {
 		var name string
@@ -37,21 +42,80 @@ func (l *aevLower) fixedArrayDeclaration(c *aevCursor, n aevNode) (int, bool) {
 			if ref, ok := c.cells[name]; ok && l.isArray(ref) {
 				id := l.arrayCells[ref.Index]
 				if !l.flow.isTextArray(id) {
-					return l.flow.Arrays[id], l.isI32Array(id)
+					return l.flow.Arrays[id], l.fixedNumericElement(id)
 				}
 			}
 		}
-		return 0, false
+		return 0, ""
 	}
 	if value.Type != "ArrayLit" || len(value.Elements) == 0 || len(value.Elements) > 64 {
+		return 0, ""
+	}
+	allI32, allF64 := true, true
+	for i := range value.Elements {
+		element := &value.Elements[i]
+		allI32 = allI32 && (fitsI32Literal(element) || l.isI32Expr(c, element, 0))
+		allF64 = allF64 && l.floatExprWidth(c, element, 0) == 64
+	}
+	if allF64 {
+		return len(value.Elements), "f64"
+	}
+	if allI32 {
+		return len(value.Elements), "i32"
+	}
+	return 0, ""
+}
+
+func (l *aevLower) fixedNumericElement(id int) string {
+	if l.flow.F64Arrays&(1<<id) != 0 {
+		return "f64"
+	}
+	if l.isI32Array(id) {
+		return "i32"
+	}
+	return "i64"
+}
+
+func (l *aevLower) f64ArrayName(c *aevCursor, n *aevNode) (int, bool) {
+	var name string
+	if n == nil || n.Type != "Variable" || json.Unmarshal(n.Value, &name) != nil {
 		return 0, false
 	}
-	for _, element := range value.Elements {
-		if !fitsI32Literal(&element) && !l.isI32Expr(c, &element, 0) {
-			return 0, false
+	ref, ok := c.cells[name]
+	if !ok || !l.isArray(ref) {
+		return 0, false
+	}
+	id := l.arrayCells[ref.Index]
+	return id, l.flow.F64Arrays&(1<<id) != 0
+}
+
+func (l *aevLower) printF64Array(c *aevCursor, id int) error {
+	if err := l.printText(c, "["); err != nil {
+		return err
+	}
+	for i := 0; i < l.flow.Arrays[id]; i++ {
+		if i != 0 {
+			if err := l.printText(c, ", "); err != nil {
+				return err
+			}
+		}
+		word, err := l.append(c, Inst{Op: Const, Imm: int64(i)})
+		if err != nil {
+			return err
+		}
+		checked, err := l.append(c, Inst{Op: CheckIndex, A: word, Imm: int64(id)})
+		if err != nil {
+			return err
+		}
+		value, err := l.append(c, Inst{Op: LoadElement, A: checked, Imm: int64(id)})
+		if err != nil {
+			return err
+		}
+		if _, err := l.append(c, Inst{Op: PrintF64, A: value}); err != nil {
+			return err
 		}
 	}
-	return len(value.Elements), true
+	return l.printText(c, "]")
 }
 
 func (l *aevLower) isI32Array(id int) bool { return l.i32Arrays&(1<<id) != 0 }
@@ -78,13 +142,16 @@ func (l *aevLower) fixedArrayLength(c *aevCursor, n *aevNode) (int, bool) {
 	return l.flow.Arrays[l.arrayCells[ref.Index]], true
 }
 
-func (l *aevLower) declareArray(c *aevCursor, name string, n int, narrow bool, raw json.RawMessage) error {
+func (l *aevLower) declareArray(c *aevCursor, name string, n int, element string, raw json.RawMessage) error {
 	if l.flow.Cells >= 64 || l.arrayWords+n > 64 {
 		return fmt.Errorf("too many array elements or local bindings")
 	}
 	id := len(l.flow.Arrays)
-	if narrow {
+	switch element {
+	case "i32":
 		l.i32Arrays |= 1 << id
+	case "f64":
+		l.flow.F64Arrays |= 1 << id
 	}
 	l.flow.Arrays = append(l.flow.Arrays, n)
 	l.arrayWords += n
@@ -119,7 +186,7 @@ func (l *aevLower) assignArray(c *aevCursor, id int, raw json.RawMessage) error 
 			return fmt.Errorf("invalid source array binding")
 		}
 		ref, ok := c.cells[name]
-		if !ok || !l.isArray(ref) || l.flow.isTextArray(l.arrayCells[ref.Index]) || l.flow.Arrays[l.arrayCells[ref.Index]] != n || l.isI32Array(l.arrayCells[ref.Index]) != l.isI32Array(id) {
+		if !ok || !l.isArray(ref) || l.flow.isTextArray(l.arrayCells[ref.Index]) || l.flow.Arrays[l.arrayCells[ref.Index]] != n || l.fixedNumericElement(l.arrayCells[ref.Index]) != l.fixedNumericElement(id) {
 			return fmt.Errorf("fixed array copy needs a local array of the same element type and size")
 		}
 		_, err := l.append(c, Inst{Op: CopyArray, A: id, B: l.arrayCells[ref.Index]})
@@ -136,6 +203,8 @@ func (l *aevLower) assignArray(c *aevCursor, id int, raw json.RawMessage) error 
 		var err error
 		if l.isI32Array(id) {
 			values[i], err = l.i32Operand(c, el, 0)
+		} else if l.flow.F64Arrays&(1<<id) != 0 {
+			values[i], err = l.toFloat(c, el, 0, 64)
 		} else if el.Type == "Number" {
 			// The declared element type supplies the literal width.
 			values[i], err = l.i64Literal(c, el.Value)
@@ -257,6 +326,32 @@ func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw jso
 		_, err = l.append(c, Inst{Op: store, A: checked, B: text, Imm: int64(id)})
 		return err
 	}
+	if l.indexedSliceType(c, node) == "f64" {
+		var old int
+		if op != "=" {
+			old, err = l.append(c, Inst{Op: load, A: checked, Imm: int64(id)})
+			if err != nil {
+				return err
+			}
+		}
+		var rhs aevNode
+		if json.Unmarshal(raw, &rhs) != nil {
+			return fmt.Errorf("invalid floating array element")
+		}
+		value, err := l.toFloat(c, &rhs, 0, 64)
+		if err != nil {
+			return err
+		}
+		if op != "=" {
+			binary := map[Op]Op{Add: AddF64, Sub: SubF64, Mul: MulF64, SDiv: DivF64}[arithmetic]
+			value, err = l.append(c, Inst{Op: binary, A: old, B: value})
+			if err != nil {
+				return err
+			}
+		}
+		_, err = l.append(c, Inst{Op: store, A: checked, B: value, Imm: int64(id)})
+		return err
+	}
 	if l.indexedSliceType(c, node) == "bool" {
 		var rhs aevNode
 		if op != "=" || json.Unmarshal(raw, &rhs) != nil {
@@ -327,7 +422,7 @@ func (l *aevLower) fixedArraySliceArgument(c *aevCursor, arg *aevNode, want stri
 		return 0, false, nil
 	}
 	array := l.arrayCells[ref.Index]
-	if l.flow.isTextArray(array) || l.isI32Array(array) != (want == "i32") {
+	if l.flow.isTextArray(array) || l.fixedNumericElement(array) != want {
 		return 0, false, nil
 	}
 	count := l.flow.Arrays[array]

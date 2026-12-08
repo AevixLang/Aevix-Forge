@@ -64,15 +64,12 @@ func (l *aevLower) lowerForIn(c *aevCursor, s aevNode, depth int) (*aevCursor, e
 		inside.cells[sequenceName] = slot
 	} else {
 		raw := loopRaw(s.Iterable)
-		n, narrow := l.fixedArrayDeclaration(inside, aevNode{Value: raw})
+		n, kind := l.fixedArrayDeclaration(inside, aevNode{Value: raw})
 		if n == 0 {
 			return nil, fmt.Errorf("for-in requires a supported fixed array or local slice, got %s", s.Iterable.Type)
 		}
-		element = "i64"
-		if narrow {
-			element = "i32"
-		}
-		if err := l.declareArray(inside, sequenceName, n, narrow, raw); err != nil {
+		element = kind
+		if err := l.declareArray(inside, sequenceName, n, element, raw); err != nil {
 			return nil, err
 		}
 	}

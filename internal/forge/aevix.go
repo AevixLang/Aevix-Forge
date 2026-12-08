@@ -915,7 +915,9 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					}
 				}
 				var err error
-				if l.program || l.isPrintedStringIndex(c, &s.Args[i]) || l.isBooleanSource(c, &s.Args[i]) || l.isTextExpr(c, &s.Args[i]) || l.floatExprWidth(c, &s.Args[i], 0) != 0 || l.isU64Expr(c, &s.Args[i], 0) {
+				if id, ok := l.f64ArrayName(c, &s.Args[i]); ok {
+					err = l.printF64Array(c, id)
+				} else if l.program || l.isPrintedStringIndex(c, &s.Args[i]) || l.isBooleanSource(c, &s.Args[i]) || l.isTextExpr(c, &s.Args[i]) || l.floatExprWidth(c, &s.Args[i], 0) != 0 || l.isU64Expr(c, &s.Args[i], 0) {
 					c, err = l.printValue(c, &s.Args[i])
 				} else {
 					// Keep the scalar fast path for internal procedures.
@@ -1208,11 +1210,11 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				}
 				continue
 			}
-			if n, narrow := l.fixedArrayDeclaration(c, s); n > 0 {
+			if n, element := l.fixedArrayDeclaration(c, s); n > 0 {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported array local declaration")
 				}
-				if err := l.declareArray(c, name, n, narrow, s.Value); err != nil {
+				if err := l.declareArray(c, name, n, element, s.Value); err != nil {
 					return nil, err
 				}
 				continue
