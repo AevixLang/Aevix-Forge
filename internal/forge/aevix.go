@@ -22,6 +22,8 @@ type aevNode struct {
 	Left, Right, Condition *aevNode
 	Object, Index          *aevNode
 	Scrutinee              *aevNode
+	Iterable               *aevNode
+	LoopVar                string `json:"var"`
 	Cases                  []aevMatchCase
 	DefaultBody            json.RawMessage `json:"default_body"`
 	Elements               []aevNode
@@ -1464,6 +1466,12 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 		case "Epoch":
 			var err error
 			c, err = l.lowerEpoch(c, s.Body, loop, depth)
+			if err != nil {
+				return nil, err
+			}
+		case "ForIn":
+			var err error
+			c, err = l.lowerForIn(c, s, depth)
 			if err != nil {
 				return nil, err
 			}

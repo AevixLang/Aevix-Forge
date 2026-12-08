@@ -964,3 +964,7 @@ func TestFixedI32ArrayLiterals(t *testing.T) {
 func TestHotBlockCleanup(t *testing.T) {
 	checkStandalone(t, "hot_blocks.aev", "15\n0\nloop\n1\n2\nfallthrough\n80\n90\n1\n80\n90\n9\n")
 }
+
+func TestForInArrayAndSliceSnapshot(t *testing.T) {
+	checkStandalone(t, "for_in_snapshot.aev", "1\n2\n3\n3 90\n1\n8\n8\n3\n8 4\none\ntwo\ntwo\n")
+}

@@ -1,0 +1,38 @@
+func note(n: i64) { print n; }
+
+let source = [1, 2, 3];
+let iterations = 0;
+for item in source {
+    iterations += 1;
+    source[1] = 90;
+    print item;
+    item = 50;
+}
+print iterations, source[1];
+
+let items = new int[4];
+items[0] = 1;
+items[1] = 2;
+items[2] = 3;
+items[3] = 4;
+for value in items {
+    defer note(to_i64(value));
+    if (value == 1) {
+        items[1] = 8;
+        continue;
+    }
+    if (value == 3) {
+        break;
+    }
+    print value;
+}
+print items[1], items[3];
+
+let labels = new string[2];
+labels[0] = "one";
+labels[1] = "two";
+for label in labels {
+    print label;
+    label = "local";
+}
+print labels[1];
