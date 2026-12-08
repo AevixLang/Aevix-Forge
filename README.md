@@ -1,162 +1,17 @@
 # Aevix Forge
 
-Forge — отдельный экспериментальный компилятор для [Aevix](https://github.com/AevixLang/Aevix). Ближайшая цель: собирать и запускать существующие программы Aevix без изменений на macOS ARM64 и Linux x86-64. Оптимизации идут после совместимости. В текущем релизе Aevix по умолчанию остаётся LLVM.
+**English** · [Русский](README.ru.md)
 
-## Что уже работает
+Forge is an experimental native backend for the [Aevix programming language](https://github.com/AevixLang/Aevix). The goal is to compile existing Aevix programs without source changes on macOS ARM64 and Linux x86-64. Compatibility comes first; optimization comes after it.
 
-`forge-aevix` берёт проверенный AST от нативного фронтенда и семантического
-анализатора Aevix, переводит его в собственное промежуточное представление (IR) и проверяет его
-перед генерацией ассемблера для Darwin ARM64 или Linux x86-64. Системные
-ассемблер и линкер выпускают Mach-O или ELF. Forge не использует LLVM IR,
-opt или llc для генерации этого кода.
+Forge reuses Aevix's parser, semantic checker, and the matching runtime where needed. It lowers checked programs to its own verified intermediate representation, emits assembly, and uses the system toolchain to link Mach-O or ELF executables. It does not generate LLVM IR or run `opt` or `llc`. **LLVM remains the default backend in Aevix.**
 
-На macOS ARM64 проверены условные переходы, циклы, приватные вызовы,
-локальные импорты, целые `i32/u32/i64/u64`, базовая арифметика `f32/f64`,
-фиксированные массивы, простые структуры и заимствованные срезы. Поддержаны
-проверенные варианты `epoch` и `defer`, локальные строки, передача строк
-в приватные функции, операции с байтами и потоковое чтение файлов.
-`file_replace` позволяет атомарно заменить содержимое отчёта, а `stdout_put`
-пишет строку без добавления перевода строки.
+## Start here
 
-Текущее покрытие — подмножество языка. Самостоятельно проверены сценарии
-многомодульного TSV, JSON Config, Catalog, Ledger, Report и Join.
-В официальном небольшом корпусе Aevix проходят эталоны basics, control и
-strings; остальные ещё требуют работы. Это не оценка покрытия всего языка.
-Полная совместимость стандартной библиотеки, семейства типов и вызовов C
-с указателями, структурами и переменным числом аргументов пока не заявлена.
+- [Build and run your first program](docs/getting-started.md), with commands for both platforms.
+- [How Forge works](docs/architecture.md), including the source-to-executable pipeline.
+- [What works today](docs/compatibility.md), with supported scenarios and known gaps.
+- [Testing and contributing](docs/contributing.md), with verification commands and branch rules.
+- [Documentation index](docs/README.md), including technical references and research notes.
 
-Структура репозитория: драйверы в **cmd/**, разбор проверенного AST, IR и
-генераторы кода в **internal/forge/**, [примеры](examples/) и
-[проверки](benchmarks/) отдельно. [Документация](docs/) объясняет устройство,
-ограничения и подход к проверке результатов.
-
-## Запуск на macOS ARM64
-
-Нужны Go 1.25 или новее, Xcode и собранный Aevix 0.13.0 с его `aevix-frontend`,
-`aevix-sema` и `runtime.o` в `backend/build`. Из каталога Forge:
-
-```sh
-R=/absolute/path/to/built/aevix
-W=$(mktemp -d)
-go build -o "$W/forge-aevix" ./cmd/forge-aevix
-"$W/forge-aevix" -program -frontend "$R/backend/build/aevix-frontend" \
-  -sema "$R/backend/build/aevix-sema" -o "$W/tsv-summary" examples/tsv_modules/main.aev
-printf '17\t2\n31\t4\n' > "$W/input.tsv"
-"$W/tsv-summary" "$W/input.tsv"
-# 2 158
-```
-
-В примере чтение файла и разбор строк лежат в разных модулях. Для сверки с
-обычной сборкой Aevix запусти `FORGE_AEVIX_REFERENCE="$R" go test ./...`.
-Добавь `-timings` к `forge-aevix`, чтобы получить времена фаз сборки на stderr
-(это не замер производительности полученной программы).
-
-## Экспериментальный Linux x86-64
-
-На Linux можно собрать числовые программы с `i64`, ветками, циклами,
-вызовами функций, `print` и `exit`. Для этого нужны Go, системный
-`/usr/bin/cc` и распакованный Linux-бандл Aevix 0.13.0. Сборка использует
-фронтенд и семантический анализатор из бандла, генерирует x86-64 assembly
-и проверяет тип результата ELF перед заменой выходного файла.
-
-```sh
-R=/absolute/path/to/unpacked/linux/aevix
-W=$(mktemp -d)
-go build -o "$W/forge-aevix" ./cmd/forge-aevix
-"$W/forge-aevix" -target linux-x86_64 -program \
-  -frontend "$R/libexec/aevix/aevix-frontend" \
-  -sema "$R/libexec/aevix/aevix-sema" \
-  -o "$W/triangle" examples/linux_numeric_program.aev
-"$W/triangle"
-# 55 10
-```
-
-На другой платформе тот же `-target linux-x86_64` без `-o` выводит
-ассемблер для Linux; для получения ELF команда `-o` пока выполняется
-только на Linux x86-64. `-function имя` выводит ассемблер экспортируемого
-скалярного входа `aevix_forge_entry`, пригодного для связывания с C.
-
-Linux также поддерживает проверенное подмножество для многомодульной
-обработки TSV: аргументы CLI, UTF-8-строки и их побайтовое чтение,
-ограниченный построчный ввод, `epoch`, преобразование целых в текст,
-конкатенацию и запись файла с атомарной заменой. Для операций рантайма
-Forge связывает `runtime.o` из того же бандла. Чисто числовой пример
-выше обходится без этого объекта.
-
-На Linux x86-64 можно сверить один исходник с Aevix/LLVM. Скрипт проверяет
-тип ELF, вывод, ошибки, коды выхода и итог на миллионе строк по
-независимому расчёту. Требуется Python 3.
-
-```sh
-python3 benchmarks/check_linux_tsv.py --forge "$W/forge-aevix" --reference "$R"
-```
-
-В поддерживаемых программах Linux также работают фиксированные массивы
-i64, локальные динамические массивы i64, i32 и u32, и плоские
-структуры с полями i64, i32, u32 и bool. Приватные функции могут принимать
-заимствованные i64[], i32[] и u32[] без копирования элементов.
-В приватных функциях также работают ref i64 и вызовы без возвращаемого
-значения, включая проверенный порядок defer внутри epoch.
-Проверка передачи и копирования,
-вложенного epoch и диагностик размера и границ:
-
-```sh
-python3 benchmarks/check_linux_aggregates.py --forge "$W/forge-aevix" --reference "$R"
-```
-
-Это всё ещё экспериментальное подмножество: общий ABI структур,
-публичный ABI срезов, произвольный FFI и вся стандартная библиотека пока не покрыты. Результаты проверок
-на Apple Silicon с Linux x86-64 под эмуляцией подтверждают корректность,
-но не скорость на физическом x86-64.
-
-## Импорты стандартной библиотеки и локальных пакетов
-
-Экспериментальный драйвер может собрать реальный `std:math` из Aevix
-и брать локальные зависимости из `aevix.lock`, не скачивая их.
-Укажи абсолютный путь к `stdlib` той же сборки, откуда взяты фронтенд
-и семантический анализатор. Для пакетов укажи `-workspace`: локальные
-пути из lock-файла должны оставаться внутри этой папки. Без этих
-флагов по-прежнему разрешаются только импорты рядом с исходником.
-
-```sh
-"$W/forge-aevix" -program -target linux-x86_64 \
-  -frontend "$R/libexec/aevix/aevix-frontend" \
-  -sema "$R/libexec/aevix/aevix-sema" \
-  -stdlib "$R/libexec/aevix/stdlib" \
-  -o "$W/stdlib-math" examples/stdlib_math.aev
-"$W/stdlib-math" 54 24
-# 6
-```
-
-Проверенный пример локального пакета:
-`-workspace "$PWD/examples/locked_workspace"` с входом
-`examples/locked_workspace/app/main.aev`. Он вызывает две функции в
-соседнем пакете и печатает 42. Для подтверждённых сценариев
-[Join](benchmarks/check_join.py), [Report](benchmarks/check_report.py),
-[Catalog](benchmarks/check_catalog.py) и [Ledger](benchmarks/check_ledger.py)
-есть отдельные сравнения с Aevix/LLVM. Эти проверки не означают, что Forge
-собирает произвольный пакет.
-
-## Самостоятельный IR Forge v0
-
-`go run ./cmd/forge examples/scale.fir` остаётся отдельной демонстрацией
-минимального целочисленного IR. Для сырого IR v0 и v1 можно указать
-`--target linux-x86_64`. Его `--opt` включает свёртку констант
-и удаление неиспользуемых значений. Это не интерфейс для файлов Aevix.
-
-## Откуда берём идеи
-
-[Полный каталог и решения для Forge](docs/README.md), включая протокол сравнения скорости и качества кода.
-
-- [LLVM IR](https://llvm.org/docs/LangRef.html): строгая типизация и явные SSA-инварианты. Не переносим LLVM IR целиком.
-- [Cranelift IR](https://github.com/bytecodealliance/wasmtime/blob/main/cranelift/docs/ir.md): явная проверка IR перед генерацией и простое представление низкоуровневых операций.
-- [QBE IL](https://c9x.me/compile/doc/il.html): маленький набор операций с чётким назначением.
-- [GCC internals](https://gcc.gnu.org/onlinedocs/gccint/Tree-SSA.html): отделять оптимизации над значениями от преобразований, зависящих от архитектуры.
-
-Результаты оцениваем на одинаковых входах, отдельно для сборки и запуска.
-Совпадение машинного кода с LLVM не нужно: важны наблюдаемый результат,
-ошибки и повторяемость замеров.
-
-## Git
-
-Каждая фича в отдельной ветке от `dev`, небольшие тематические коммиты, интеграция через `git merge --ff-only`. `main` создаётся для проверенного релиза; обычные разработки туда не попадают.
+The repository contains `cmd/` for CLI tools, `internal/forge/` for lowering, verification and code generation, [examples](examples/) for runnable programs, and [benchmarks](benchmarks/) for correctness and performance checks. The public development branch is `dev`. `main` is reserved for releases.
