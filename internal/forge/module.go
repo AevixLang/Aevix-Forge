@@ -1,9 +1,8 @@
 package forge
 
-import (
-	"fmt"
-	"math/bits"
-)
+import "fmt"
+
+const maxPrivateArgumentLanes = 9
 
 // DirectCall identifies a module-local function and its checked operands.
 type DirectCall struct {
@@ -129,8 +128,8 @@ func (m Module) Verify() error {
 			textSlots |= uint64(1) << slot
 			sig.texts |= 1 << pos
 		}
-		if arity+len(f.SliceParams)+len(f.TextParams)-bits.OnesCount8(f.SliceRefParams) > 8 {
-			return fmt.Errorf("function %d: private ABI permits at most eight argument lanes", i)
+		if arity+len(f.TextParams) > maxPrivateArgumentLanes {
+			return fmt.Errorf("function %d: private ABI permits at most nine argument lanes", i)
 		}
 		signatures[i] = sig
 	}

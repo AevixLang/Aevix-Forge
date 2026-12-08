@@ -506,7 +506,7 @@ func TestLinuxBorrowedSliceCalls(t *testing.T) {
 				"", filepath.Join("../../examples", source), "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
 				t.Fatal(err)
 			}
-			for _, instruction := range []string{"(%rsp), %r9", "movq %rax, 8(%rsp)", "call .Lforge_linux_func_"} {
+			for _, instruction := range []string{"(%rsp), %r9", "movq %rax, 0(%rsp)", "movq 8(%rax), %r11", "call .Lforge_linux_func_"} {
 				if !strings.Contains(out.String(), instruction) {
 					t.Fatalf("missing %q", instruction)
 				}
@@ -762,8 +762,8 @@ func TestReadonlyStringSliceParameters(t *testing.T) {
 		"", "../../examples/readonly_string_slice_parameters.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "movq %rax, 8(%rsp)") {
-		t.Fatal("private slice stack length missing")
+	if !strings.Contains(out.String(), "movq %rax, 0(%rsp)") || !strings.Contains(out.String(), "movq 8(%rax), %r11") {
+		t.Fatal("stack descriptor argument and callee length snapshot missing")
 	}
 	checkStandalone(t, "readonly_string_slice_parameters.aev", "雪\n24\n")
 }
@@ -855,4 +855,8 @@ func TestBorrowedTextRebind(t *testing.T) {
 
 func TestNativeCharAt(t *testing.T) {
 	checkStandalone(t, "native_char_at.aev", "e 0 0\n233 155 170\no 0\n")
+}
+
+func TestPackedSliceArguments(t *testing.T) {
+	checkStandalone(t, "packed_slice_arguments.aev", "true 18 false 0\n")
 }

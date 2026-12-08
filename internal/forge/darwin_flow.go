@@ -311,12 +311,15 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			continue
 		}
 		if id, ok := f.SliceParams[i]; ok {
-			store(lane, sliceBase+2*id)
-			lane++
-			if !f.isSliceRef(id) {
-				store(lane, sliceBase+2*id+1)
-				lane++
+			base := sliceBase + 2*id
+			if f.isSliceRef(id) {
+				store(lane, base)
+			} else {
+				put("\tldp x9, x10, [x%d]\n", lane)
+				store(9, base)
+				store(10, base+1)
 			}
+			lane++
 			continue
 		}
 		if f.I32Args&(1<<i) != 0 {
@@ -1003,20 +1006,13 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 						continue
 					}
 					if id, ok := call.Slices[arg]; ok {
-						callee := functions[call.Callee]
-						if callee.isSliceRef(callee.SliceParams[arg]) {
-							base := sliceBase + 2*id
-							if f.isSliceRef(id) {
-								load(lane, base)
-							} else {
-								put("\tadd x%d, sp, #%d\n", lane, 8*base)
-							}
-							lane++
+						base := sliceBase + 2*id
+						if f.isSliceRef(id) {
+							load(lane, base)
 						} else {
-							sliceLane(lane, id, 0)
-							sliceLane(lane+1, id, 1)
-							lane += 2
+							put("\tadd x%d, sp, #%d\n", lane, 8*base)
 						}
+						lane++
 						continue
 					}
 					if ref, ok := call.Refs[arg]; ok {

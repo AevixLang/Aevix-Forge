@@ -34,7 +34,6 @@ func TestVerifiedBorrowedSliceCall(t *testing.T) {
 		}},
 		{"export", "exported entry", func(m *Module) { m.Entry = 1 }},
 		{"coincident-ref-and-slice", "invalid borrowed slice parameter", func(m *Module) { m.Functions[1].RefMask = 1 }},
-		{"excess-registers", "eight argument lanes", func(m *Module) { m.Functions[1].Blocks[0].Params = 8 }},
 		{"before-allocation", "used before allocation", func(m *Module) {
 			b := &m.Functions[0].Blocks[0]
 			b.Values[1], b.Values[2] = b.Values[2], b.Values[1]

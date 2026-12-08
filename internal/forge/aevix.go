@@ -288,9 +288,6 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 				names = append(names, fmt.Sprintf("#argument%d.%d", i, field))
 			}
 			lanes += len(record.order)
-			if !p.IsRef {
-				lanes += len(record.sliceIndices)
-			}
 			if record.textField != 0 {
 				lanes++
 			}
@@ -298,7 +295,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		}
 		lanes++
 		cellMode = cellMode || isSlice || isText || isBool || p.VarType == "i32" || p.VarType == "u32" || p.VarType == "u64" || aevFloatWidth(p.VarType) != 0
-		if isSlice || isText {
+		if isText {
 			lanes++
 		}
 		names = append(names, id)
@@ -316,8 +313,8 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		lanes += resultWords
 		cellMode = true
 	}
-	if lanes > 8 {
-		return Flow{}, fmt.Errorf("private ABI permits at most eight argument lanes")
+	if lanes > maxPrivateArgumentLanes {
+		return Flow{}, fmt.Errorf("private ABI permits at most nine argument lanes")
 	}
 	l := aevLower{symbols: symbols, decls: decls, structs: structs, enums: enums, cellMode: cellMode, program: program, allowPrint: allowPrint}
 	l.flow.Void = !program && (fn.isVoid() || (resultWords != 0 && !layout.hasSlice && layout.textField == 0))

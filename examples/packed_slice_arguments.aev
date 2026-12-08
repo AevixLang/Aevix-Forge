@@ -1,0 +1,15 @@
+struct Table { keys: string[], vals: int[], order: int[], used: int, cap: int }
+struct Entry { found: bool, value: int }
+func fetch(table: Table, key: string): Entry {
+    if (table.keys[1] == key && table.used == 2 && table.cap == 3) {
+        return Entry {true, table.vals[table.order[1]]};
+    }
+    return Entry {false, 0};
+}
+let table = Table {new string[3], new int[3], new int[3], 2, 3};
+table.keys[1] = "雪";
+table.vals[2] = 18;
+table.order[1] = 2;
+let found = fetch(table, "雪");
+let missing = fetch(table, "あ");
+print found.found, found.value, missing.found, missing.value;

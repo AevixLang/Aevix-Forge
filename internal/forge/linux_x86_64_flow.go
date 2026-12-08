@@ -129,7 +129,12 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
 	argSlots := 0
 	if hasCall {
-		argSlots = 2 // most arguments in registers; at most two on the stack
+		argSlots = 2 // preserve the usual frame size for existing layouts
+		for _, b := range f.Blocks {
+			for _, call := range b.Calls {
+				argSlots = max(argSlots, len(call.Args)+len(call.Texts)-len(x8664ArgRegs))
+			}
+		}
 	}
 	textSlots := 0
 	if f.TextCells != 0 {
@@ -237,12 +242,12 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			continue
 		}
 		if id, ok := f.SliceParams[i]; ok {
-			incoming(lane, slicePtr(int64(id)), LoadCell)
-			lane++
+			base := slicePtr(int64(id))
+			incoming(lane, base, LoadCell)
 			if !f.isSliceRef(id) {
-				incoming(lane, sliceLen(int64(id)), LoadCell)
-				lane++
+				put("\tmovq %d(%%rsp), %%rax\n\tmovq (%%rax), %%r10\n\tmovq 8(%%rax), %%r11\n\tmovq %%r10, %d(%%rsp)\n\tmovq %%r11, %d(%%rsp)\n", base, base, base+8)
 			}
+			lane++
 			continue
 		}
 		if f.RefMask&(1<<i) != 0 {
@@ -602,23 +607,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 						outgoing(cell(x), false)
 						outgoing(textLen(x), false)
 					} else if id, ok := call.Slices[i]; ok {
-						callee := functions[call.Callee]
-						if callee.isSliceRef(callee.SliceParams[i]) {
-							outgoing(slicePtr(int64(id)), !f.isSliceRef(id))
-						} else if f.isSliceRef(id) {
-							for member := 0; member < 2; member++ {
-								loadSlice("%rax", int64(id), member)
-								if lane < len(x8664ArgRegs) {
-									put("\tmovq %%rax, %s\n", x8664ArgRegs[lane])
-								} else {
-									put("\tmovq %%rax, %d(%%rsp)\n", 8*(lane-len(x8664ArgRegs)))
-								}
-								lane++
-							}
-						} else {
-							outgoing(slicePtr(int64(id)), false)
-							outgoing(sliceLen(int64(id)), false)
-						}
+						outgoing(slicePtr(int64(id)), !f.isSliceRef(id))
 					} else if ref, ok := call.Refs[i]; ok {
 						if ref.Incoming {
 							outgoing(refSlot(ref.Index), false)
