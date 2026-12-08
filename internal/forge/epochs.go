@@ -86,7 +86,7 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 				if out := b.Calls[j].TextOut; out != 0 && depth(out-1) != len(stack) {
 					return fmt.Errorf("block %d: private string result must belong to active epoch", id)
 				}
-				for _, output := range [...]int{b.Calls[j].SliceOut, b.Calls[j].SliceOut2, b.Calls[j].SliceOut3} {
+				for _, output := range b.Calls[j].sliceOutputs() {
 					if output == 0 {
 						continue
 					}

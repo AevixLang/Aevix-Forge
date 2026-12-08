@@ -22,8 +22,13 @@ type DirectCall struct {
 	Texts             map[int]int // argument position to caller-owned string slot
 	TextOut           int         // one-based caller text destination, or zero
 	SliceOut2         int         // second result, one-based; zero when absent
+	SliceOut4         int         // fourth result, one-based; zero when absent
 	SliceOut3         int         // third result, one-based; zero when absent
 	SliceOut          int         // zero or one plus the caller-owned returned descriptor
+}
+
+func (c DirectCall) sliceOutputs() [maxPrivateSliceResults]int {
+	return [...]int{c.SliceOut, c.SliceOut2, c.SliceOut3, c.SliceOut4}
 }
 
 // Module has one exported entry, bounded functions, and no undefined/imported
@@ -49,6 +54,7 @@ type callSig struct {
 	sliceResult       uint8
 	textResult        bool
 	sliceResult2      uint8
+	sliceResult4      uint8
 	sliceResult3      uint8
 }
 
@@ -96,7 +102,7 @@ func (m Module) Verify() error {
 		if m.Program && i == m.Entry && arity != 0 {
 			return fmt.Errorf("program entry must take no arguments")
 		}
-		if f.SliceResult > sliceBool || f.SliceResult2 > sliceBool || f.SliceResult3 > sliceBool {
+		if f.SliceResult > sliceBool || f.SliceResult2 > sliceBool || f.SliceResult3 > sliceBool || f.SliceResult4 > sliceBool {
 			return fmt.Errorf("function %d: invalid slice result element kind", i)
 		}
 		if f.SliceResult2 != 0 && f.SliceResult == 0 {
@@ -105,13 +111,16 @@ func (m Module) Verify() error {
 		if f.SliceResult3 != 0 && f.SliceResult2 == 0 {
 			return fmt.Errorf("function %d: third slice requires a second result", i)
 		}
+		if f.SliceResult4 != 0 && (f.SliceResult3 == 0 || f.TextResult) {
+			return fmt.Errorf("function %d: fourth slice requires three earlier outputs and no text output", i)
+		}
 		if f.SliceResult != 0 && (!m.Program || f.Void || f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0) {
 			return fmt.Errorf("function %d: incompatible private slice return", i)
 		}
 		if f.TextResult && (!m.Program || f.Void || f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0) {
 			return fmt.Errorf("function %d: incompatible private string result", i)
 		}
-		sig := callSig{arity: arity, packedRecordWords: f.PackedRecordWords, refs: f.RefMask, void: f.Void, f32: f.F32Args, f64: f.F64Args, floatResult: f.FloatResult, sliceResult: f.SliceResult, sliceResult2: f.SliceResult2, sliceResult3: f.SliceResult3, textResult: f.TextResult}
+		sig := callSig{arity: arity, packedRecordWords: f.PackedRecordWords, refs: f.RefMask, void: f.Void, f32: f.F32Args, f64: f.F64Args, floatResult: f.FloatResult, sliceResult: f.SliceResult, sliceResult2: f.SliceResult2, sliceResult3: f.SliceResult3, sliceResult4: f.SliceResult4, textResult: f.TextResult}
 		var borrowed uint8
 		for pos, descriptor := range f.SliceParams {
 			if pos < 0 || pos >= arity || (f.RefMask|narrow|floats|f.U64Args)&(1<<pos) != 0 ||

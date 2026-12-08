@@ -936,3 +936,7 @@ func TestByteTextContains(t *testing.T) {
 func TestInlineBooleanRanges(t *testing.T) {
 	checkStandalone(t, "inline_bool_ranges.aev", "in 1\nfalse true true true false true false false 3\n")
 }
+
+func TestFourPrivateSliceResults(t *testing.T) {
+	checkStandalone(t, "four_slice_results.aev", "3 2 1 4\nlast雪 true -51 231\n")
+}

@@ -1133,6 +1133,11 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 						store(4, third)
 						store(5, third+1)
 					}
+					if call.SliceOut4 != 0 {
+						fourth := sliceBase + 2*(call.SliceOut4-1)
+						store(6, fourth)
+						store(7, fourth+1)
+					}
 				} else if call.TextOut == 0 && !functions[call.Callee].Void {
 					store(0, b.Params+j)
 				}
@@ -1320,6 +1325,11 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					third := sliceBase + 2*(b.End.Slice3-1)
 					load(4, third)
 					load(5, third+1)
+				}
+				if f.SliceResult4 != 0 {
+					fourth := sliceBase + 2*(b.End.Slice4-1)
+					load(6, fourth)
+					load(7, fourth+1)
 				}
 			} else if !f.Void {
 				read(0, b.End.Value)

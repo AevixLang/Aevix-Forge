@@ -342,8 +342,10 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 			l.flow.SliceResult = kind
 		} else if i == 1 {
 			l.flow.SliceResult2 = kind
-		} else {
+		} else if i == 2 {
 			l.flow.SliceResult3 = kind
+		} else {
+			l.flow.SliceResult4 = kind
 		}
 	}
 	if fn.ReturnType == "string" {
@@ -2327,7 +2329,7 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 	if b.Calls == nil {
 		b.Calls = make(map[int]DirectCall)
 	}
-	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed, Texts: texts, SliceOut: sliceOut[0], SliceOut2: sliceOut[1], SliceOut3: sliceOut[2], TextOut: textOut, PackedRecordWords: packedWords}
+	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed, Texts: texts, SliceOut: sliceOut[0], SliceOut2: sliceOut[1], SliceOut3: sliceOut[2], SliceOut4: sliceOut[3], TextOut: textOut, PackedRecordWords: packedWords}
 	b.Values = append(b.Values, Inst{Op: Call})
 	return b.Params + j, nil
 }

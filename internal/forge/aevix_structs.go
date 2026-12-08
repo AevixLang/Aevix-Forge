@@ -10,7 +10,7 @@ type structLayout struct {
 	types        []string
 	offsets      map[string]int
 	hasBool      bool
-	hasSlice     bool // at most three typed slice fields
+	hasSlice     bool // at most four typed slice fields
 	sliceIndices []int
 	textField    int // one-based scalar string field; zero when absent
 }
@@ -39,7 +39,7 @@ func readStructLayout(n aevNode) (structLayout, error) {
 			typ = element + "[]"
 		}
 		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32" && typ != "bool" && !(typ == "string" && out.textField == 0) && (aevSliceParamType(typ) == "" || len(out.sliceIndices) >= maxPrivateSliceResults)) {
-			return out, fmt.Errorf("structure %q requires unique named i64, i32, u32 or bool fields, one string, or up to three supported slice fields", n.name())
+			return out, fmt.Errorf("structure %q requires unique named i64, i32, u32 or bool fields, one string, or up to four supported slice fields", n.name())
 		}
 		out.offsets[name] = i
 		out.order = append(out.order, name)
@@ -52,6 +52,9 @@ func readStructLayout(n aevNode) (structLayout, error) {
 			out.hasSlice = true
 			out.sliceIndices = append(out.sliceIndices, i)
 		}
+	}
+	if out.textField != 0 && len(out.sliceIndices) == maxPrivateSliceResults {
+		return out, fmt.Errorf("structure %q cannot return four slices and a scalar string together", n.name())
 	}
 	return out, nil
 }

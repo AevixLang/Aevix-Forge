@@ -6,7 +6,7 @@ import (
 )
 
 const maxPrivateRecordWords = 5
-const maxPrivateSliceResults = 3
+const maxPrivateSliceResults = 4
 
 // Keep the familiar per-cell ABI while it fits. Wider signatures get one
 // hidden destination pointer to a verified contiguous frame span.
@@ -122,8 +122,10 @@ func (l *aevLower) returnRecord(c *aevCursor, value json.RawMessage) error {
 			end.Value = id
 		} else if i == 1 {
 			end.Slice2 = id + 1
-		} else {
+		} else if i == 2 {
 			end.Slice3 = id + 1
+		} else {
+			end.Slice4 = id + 1
 		}
 	}
 	l.flow.Blocks[tail.block].End = end

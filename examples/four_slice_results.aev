@@ -1,0 +1,16 @@
+struct Outputs { a: string[], b: bool[], c: int[], d: u8[] }
+func build_all(size: int): Outputs {
+    let a = new string[size];
+    let b = new bool[2];
+    let c = new int[1];
+    let d = new u8[4];
+    a[size-1] = "last雪";
+    b[1] = true;
+    c[0] = -51;
+    d[3] = to_u8(231);
+    return Outputs {a,b,c,d};
+}
+let result = build_all(3);
+let snapshot = result;
+print len(result.a), len(result.b), len(result.c), len(result.d);
+print snapshot.a[2], snapshot.b[1], snapshot.c[0], to_i32(snapshot.d[3]);
