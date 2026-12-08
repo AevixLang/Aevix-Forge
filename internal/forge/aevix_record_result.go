@@ -41,7 +41,15 @@ func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *ae
 			sliceOut[i] = id + 1
 		}
 	}
-	if _, err := l.lowerCallWithRecord(c, call, 0, false, typ, out, sliceOut, 0); err != nil {
+	textOut := 0
+	if l.structs[typ].textField != 0 {
+		slot, err := l.recordTextSlot(c, dest)
+		if err != nil {
+			return nil, err
+		}
+		textOut = slot + 1
+	}
+	if _, err := l.lowerCallWithRecord(c, call, 0, false, typ, out, sliceOut, textOut); err != nil {
 		return nil, err
 	}
 	if out != dest {
@@ -61,6 +69,9 @@ func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *ae
 func (l *aevLower) returnRecord(c *aevCursor, value json.RawMessage) error {
 	// Capture every scalar before defer/epoch cleanup, just like by-value
 	// scalar returns. Only verified root-owned string slice descriptors escape.
+	if l.flow.TextResult && len(c.scopes) != 0 {
+		return fmt.Errorf("cannot return a computed text record from inside a callee epoch")
+	}
 	tail, err := l.assignStruct(c, l.recordBase, l.recordResult, value, true)
 	if err != nil {
 		return err
@@ -78,6 +89,9 @@ func (l *aevLower) returnRecord(c *aevCursor, value json.RawMessage) error {
 		}
 	}
 	end := Term{Op: Ret, Value: -1}
+	if l.flow.TextResult {
+		end.Value = l.structTextFields[l.recordBase]
+	}
 	for i, field := range l.structs[l.recordResult].sliceIndices {
 		id, ok := l.structSliceFields[[2]int{l.recordBase, field}]
 		if !ok || l.flow.SliceOwners[id] != 0 || l.flow.isBorrowedSlice(id) || len(c.scopes) != 0 {

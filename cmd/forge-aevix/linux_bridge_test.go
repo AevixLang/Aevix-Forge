@@ -832,3 +832,7 @@ func TestLoopSliceResults(t *testing.T) {
 func TestThreeSliceRecord(t *testing.T) {
 	checkStandalone(t, "three_slice_record.aev", "2 3 4\n雪 -9 5000000000 7\n-8 -8\n")
 }
+
+func TestScalarTextRecords(t *testing.T) {
+	checkStandalone(t, "scalar_text_records.aev", "data 雪\n0 data 雪 updated 7 false\n")
+}

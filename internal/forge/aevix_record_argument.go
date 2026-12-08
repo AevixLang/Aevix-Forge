@@ -6,6 +6,9 @@ import "fmt"
 // checked borrowed slice descriptors in declared field order. The destination
 // frame owns the scalar copies; only the underlying slice storage is shared.
 func (l *aevLower) bindRecordArgument(c *aevCursor, pos int, name, typ string, record structLayout, byRef bool) error {
+	if byRef && record.textField != 0 {
+		return fmt.Errorf("cannot borrow a record with scalar text by reference yet")
+	}
 	width := max(1, record.scalarWords())
 	if l.flow.Cells+width > 64 {
 		return fmt.Errorf("no slots for by-value record parameter")
@@ -19,6 +22,17 @@ func (l *aevLower) bindRecordArgument(c *aevCursor, pos int, name, typ string, r
 	c.cells[name] = CellRef{Index: base}
 	for field, fieldType := range record.types {
 		lane := pos + field
+		if fieldType == "string" {
+			slot, err := l.recordTextSlot(c, base)
+			if err != nil {
+				return err
+			}
+			if l.flow.TextParams == nil {
+				l.flow.TextParams = make(map[int]int)
+			}
+			l.flow.TextParams[lane] = slot
+			continue
+		}
 		if element := aevSliceParamType(fieldType); element != "" {
 			id, err := l.addBorrowedSlice(lane, element)
 			if err != nil {
@@ -51,13 +65,21 @@ func (l *aevLower) bindRecordArgument(c *aevCursor, pos int, name, typ string, r
 	return nil
 }
 
-func (l *aevLower) recordCallOperands(c *aevCursor, expr *aevNode, typ string, record structLayout, pos int, args []int, borrowed map[int]int, refs map[int]CellRef, byRef bool) error {
+func (l *aevLower) recordCallOperands(c *aevCursor, expr *aevNode, typ string, record structLayout, pos int, args []int, borrowed, texts map[int]int, refs map[int]CellRef, byRef bool) error {
 	base, actual, ok := l.findStruct(c, expr)
 	if !ok || actual != typ {
 		return fmt.Errorf("record argument requires a matching addressable structure")
 	}
 	for field, fieldType := range record.types {
 		lane := pos + field
+		if fieldType == "string" {
+			slot, ok := l.structTextFields[base.Index]
+			if !ok || byRef {
+				return fmt.Errorf("text field must belong to a by-value record")
+			}
+			args[lane], texts[lane] = -1, slot
+			continue
+		}
 		if element := aevSliceParamType(fieldType); element != "" {
 			id, ok := l.structSliceFields[[2]int{base.Index, field}]
 			if !ok || l.sliceType(id) != element {

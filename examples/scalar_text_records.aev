@@ -1,0 +1,19 @@
+struct FieldResult { code: int, value: string, ready: bool }
+func decode(raw: string, errorcase: bool): FieldResult {
+    if (errorcase) { return FieldResult {7, "", false}; }
+    return FieldResult {0, "data " + raw, true};
+}
+func observe(payload: FieldResult): int {
+    if (payload.ready && startswith(payload.value, "data")) {
+        print payload.value;
+        payload.value = "private";
+    }
+    return payload.code;
+}
+func roundtrip(payload: FieldResult): FieldResult { return payload; }
+let row = decode("雪", false);
+let other = roundtrip(row);
+let result: int = observe(other);
+other.value = "updated";
+let bad = decode("", true);
+print result, row.value, other.value, bad.code, bad.ready;

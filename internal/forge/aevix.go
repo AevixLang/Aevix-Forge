@@ -200,6 +200,7 @@ type cleanupFrame struct {
 
 type aevLower struct {
 	textDepth         int
+	structTextFields  map[int]int
 	structSliceFields map[[2]int]int // local record base and declared field to string slice descriptor
 	u32Cells          uint64
 	u64Cells          uint64
@@ -287,6 +288,9 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 				names = append(names, fmt.Sprintf("#argument%d.%d", i, field))
 			}
 			lanes += len(record.order) + len(record.sliceIndices)
+			if record.textField != 0 {
+				lanes++
+			}
 			continue
 		}
 		lanes++
@@ -313,7 +317,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		return Flow{}, fmt.Errorf("private ABI permits at most eight argument lanes")
 	}
 	l := aevLower{symbols: symbols, decls: decls, structs: structs, enums: enums, cellMode: cellMode, program: program, allowPrint: allowPrint}
-	l.flow.Void = !program && (fn.isVoid() || (resultWords != 0 && !layout.hasSlice))
+	l.flow.Void = !program && (fn.isVoid() || (resultWords != 0 && !layout.hasSlice && layout.textField == 0))
 	l.boolResult = fn.ReturnType == "bool"
 	if fn.ReturnType == "string[]" {
 		l.flow.SliceResult = sliceString
@@ -333,6 +337,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		l.flow.TextResult = l.textResults == nil
 	}
 	if returnsRecord {
+		l.flow.TextResult = layout.textField != 0
 		l.recordResult = fn.ReturnType
 		l.recordArgs = argumentWords
 		l.flow.RefMask = uint8(((1 << resultWords) - 1) << l.recordArgs)
@@ -869,7 +874,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				c = nil
 				continue
 			}
-			if l.flow.TextResult {
+			if l.flow.TextResult && l.recordResult == "" {
 				if err := l.returnPrivateText(c, s.Value); err != nil {
 					return nil, err
 				}
@@ -1624,6 +1629,10 @@ func (l *aevLower) isTextExprDepth(c *aevCursor, n *aevNode, depth int) bool {
 	if n.Type == "String" || isArgText(n) || isFileNext(n) || isFormatText(n) || isSubstrText(n) {
 		return true
 	}
+	if n.Type == "MemberAccess" {
+		_, typ, err := l.structField(c, n)
+		return err == nil && typ == "string"
+	}
 	if n.Type == "Index" {
 		return l.isTextArrayIndex(c, n)
 	}
@@ -1714,6 +1723,15 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 	}
 	if n != nil && isSubstrText(n) {
 		return l.substrText(c, n)
+	}
+	if n != nil && n.Type == "MemberAccess" {
+		ref, typ, err := l.structField(c, n)
+		if err != nil {
+			return 0, err
+		}
+		if typ == "string" {
+			return ref.Index, nil
+		}
 	}
 	if n != nil && n.Type == "Variable" && l.isTextExpr(c, n) {
 		var name string
@@ -2021,10 +2039,11 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 	if !ok || (requireValue && l.decls[callee].isVoid()) || len(n.Args) != len(l.decls[callee].Params) {
 		return 0, fmt.Errorf("unsupported Aevix call to %q", n.Callee)
 	}
-	if (textOut != 0) != privateTextIsDynamic(l.decls[callee]) {
+	recordType := l.decls[callee].ReturnType
+	wantsText := privateTextIsDynamic(l.decls[callee]) || l.structs[recordType].textField != 0
+	if (textOut != 0) != wantsText {
 		return 0, fmt.Errorf("call to %q requires a matching string result destination", n.Callee)
 	}
-	recordType := l.decls[callee].ReturnType
 	count := len(l.structs[recordType].sliceIndices)
 	if recordType == "string[]" {
 		count = 1
@@ -2070,7 +2089,10 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 			if p.IsRef && refs == nil {
 				refs = make(map[int]CellRef)
 			}
-			if err := l.recordCallOperands(c, &n.Args[i], p.VarType, record, pos, argv, borrowed, refs, p.IsRef); err != nil {
+			if record.textField != 0 && texts == nil {
+				texts = make(map[int]int)
+			}
+			if err := l.recordCallOperands(c, &n.Args[i], p.VarType, record, pos, argv, borrowed, texts, refs, p.IsRef); err != nil {
 				return 0, err
 			}
 		} else if p.IsRef {
