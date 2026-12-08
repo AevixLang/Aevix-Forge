@@ -71,6 +71,9 @@ func (l *aevLower) boolArgument(c *aevCursor, n *aevNode, depth int) (int, error
 			return l.append(c, Inst{Op: ConditionWord, A: v})
 		}
 		if l.isBoolCall(n) {
+			if v, matched, err := l.inlineI32RangePredicate(c, n, depth+1); matched {
+				return v, err
+			}
 			return l.lowerCall(c, n, depth+1, true)
 		}
 	case "And", "Or":

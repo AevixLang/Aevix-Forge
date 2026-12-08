@@ -56,6 +56,7 @@ const MaxCheckedAevixBytes = 1 << 20
 
 // AevixLowerOptions controls optional checked-source transformations.
 type AevixLowerOptions struct {
+	DisableBoolRanges       bool
 	DisableByteOrdinalMatch bool
 	DisableByteEquality     bool
 }
@@ -830,7 +831,10 @@ func (l *aevLower) branchCondition(c *aevCursor, cond *aevNode, yes, no *aevCurs
 		if !l.isBoolCall(cond) {
 			return fmt.Errorf("unsupported boolean call %q", cond.Callee)
 		}
-		word, e := l.lowerCall(c, cond, depth+1, true)
+		word, matched, e := l.inlineI32RangePredicate(c, cond, depth+1)
+		if !matched {
+			word, e = l.lowerCall(c, cond, depth+1, true)
+		}
 		if e != nil {
 			return e
 		}

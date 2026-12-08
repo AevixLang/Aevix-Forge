@@ -1,0 +1,15 @@
+func hit(b: int): bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) ||
+        (b >= 48 && b <= 57) || b == 45 || b == 95;
+}
+func next(count: ref i64, v: int): int {
+    let one: i64 = 1;
+    count += one;
+    return v;
+}
+func reflect(b: bool): bool { return b; }
+let count: i64 = 0;
+if (hit(next(count, 97))) { print "in", count; }
+let n = hit(next(count, 255));
+let yes = reflect(hit(next(count, 45)));
+print n, yes, hit(65), hit(90), hit(91), hit(122), hit(123), hit(-1), count;

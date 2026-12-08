@@ -20,7 +20,7 @@ func main() {
 	sema := flag.String("sema", "", "absolute path to the matching trusted Aevix semantic checker")
 	fn := flag.String("function", "", "name of the exported entry function")
 	program := flag.Bool("program", false, "emit a standalone program entry instead of an exported function")
-	disable := flag.String("no-opt", "", "experiment only: comma-separated cell-regs,word-temps,reciprocal-i64,hoist-reciprocal-i64,byte-equality,byte-match")
+	disable := flag.String("no-opt", "", "experiment only: comma-separated cell-regs,word-temps,reciprocal-i64,hoist-reciprocal-i64,byte-equality,byte-match,bool-ranges")
 	out := flag.String("o", "", "link executable to this path (requires -program)")
 	workspace := flag.String("workspace", "", "absolute root for locally pinned packages; no registry or Git fetches")
 	stdlib := flag.String("stdlib", "", "absolute path to standard-library source from the matching Aevix toolchain")
@@ -71,6 +71,8 @@ func parseDisabledOptimizations(raw string) (forge.DarwinOptions, error) {
 	}
 	for _, name := range strings.Split(raw, ",") {
 		switch name {
+		case "bool-ranges":
+			opts.DisableBoolRanges = true
 		case "byte-match":
 			opts.DisableByteOrdinalMatch = true
 		case "byte-equality":
@@ -190,7 +192,7 @@ func runTargetWithWorkspace(fe, sema, fn, source, target, stdlib, workspace stri
 	}
 	var flow forge.Module
 	if fn == "" {
-		flow, err = forge.LowerCheckedAevixProgramWithOptions(checked, forge.AevixLowerOptions{DisableByteEquality: opts.DisableByteEquality, DisableByteOrdinalMatch: opts.DisableByteOrdinalMatch})
+		flow, err = forge.LowerCheckedAevixProgramWithOptions(checked, forge.AevixLowerOptions{DisableByteEquality: opts.DisableByteEquality, DisableByteOrdinalMatch: opts.DisableByteOrdinalMatch, DisableBoolRanges: opts.DisableBoolRanges})
 	} else {
 		flow, err = forge.LowerCheckedAevix(checked, fn)
 	}

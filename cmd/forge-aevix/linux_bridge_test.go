@@ -932,3 +932,7 @@ func TestPrivateArgumentReads(t *testing.T) {
 func TestByteTextContains(t *testing.T) {
 	checkStandalone(t, "text_contains.aev", "true true false false\ntrue true false true\n")
 }
+
+func TestInlineBooleanRanges(t *testing.T) {
+	checkStandalone(t, "inline_bool_ranges.aev", "in 1\nfalse true true true false true false false 3\n")
+}
