@@ -940,3 +940,7 @@ func TestInlineBooleanRanges(t *testing.T) {
 func TestFourPrivateSliceResults(t *testing.T) {
 	checkStandalone(t, "four_slice_results.aev", "3 2 1 4\nlast雪 true -51 231\n")
 }
+
+func TestNestedSliceRecord(t *testing.T) {
+	checkStandalone(t, "nested_record.aev", "3 last雪 true 97 231\n46 46\n")
+}

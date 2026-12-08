@@ -100,6 +100,13 @@ func lowerCheckedAevix(data []byte, name string, program bool, opts AevixLowerOp
 	if err != nil {
 		return Module{}, err
 	}
+	structDecls := make(map[string]aevNode)
+	for _, fn := range typedBody {
+		if fn.Type == "StructDecl" {
+			structDecls[fn.name()] = fn
+		}
+	}
+	resolving := make(map[string]bool)
 	for _, fn := range typedBody {
 		if fn.Type == "EnumDecl" {
 			if err := addEnum(enums, fn); err != nil {
@@ -111,15 +118,9 @@ func lowerCheckedAevix(data []byte, name string, program bool, opts AevixLowerOp
 			if program && !live["structure:"+fn.name()] {
 				continue
 			}
-			layout, err := readStructLayout(fn)
-			if err != nil {
+			if _, err := lowerStructLayout(fn.name(), structDecls, structs, resolving); err != nil {
 				return Module{}, err
 			}
-			name := fn.name()
-			if _, duplicate := structs[name]; duplicate || len(structs) >= 16 {
-				return Module{}, fmt.Errorf("duplicate structure or structure limit exceeded")
-			}
-			structs[name] = layout
 			continue
 		}
 	}

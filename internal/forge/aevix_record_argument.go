@@ -70,10 +70,18 @@ func (l *aevLower) bindRecordArgument(c *aevCursor, pos int, name, typ string, r
 
 func (l *aevLower) recordCallOperands(c *aevCursor, expr *aevNode, typ string, record structLayout, pos int, args []int, borrowed, texts map[int]int, refs map[int]CellRef, byRef bool) error {
 	base, actual, ok := l.findStruct(c, expr)
+	physical := record
+	first := 0
+	if !ok && !byRef {
+		if outer, layout, child, found := l.nestedProjection(c, expr); found {
+			base, actual, physical, first, ok = outer, child.typ, layout, child.first, true
+		}
+	}
 	if !ok || actual != typ {
 		return fmt.Errorf("record argument requires a matching addressable structure")
 	}
 	for field, fieldType := range record.types {
+		physicalField := first + field
 		lane := pos + field
 		if fieldType == "string" {
 			slot, ok := l.structTextFields[base.Index]
@@ -84,15 +92,15 @@ func (l *aevLower) recordCallOperands(c *aevCursor, expr *aevNode, typ string, r
 			continue
 		}
 		if element := aevSliceParamType(fieldType); element != "" {
-			id, ok := l.structSliceFields[[2]int{base.Index, field}]
+			id, ok := l.structSliceFields[[2]int{base.Index, physicalField}]
 			if !ok || l.sliceType(id) != element {
 				return fmt.Errorf("invalid borrowed record slice field")
 			}
 			args[lane], borrowed[lane] = -1, id
 		} else if byRef {
-			args[lane], refs[lane] = -1, l.recordScalarCell(base.Index, record, field)
+			args[lane], refs[lane] = -1, l.recordScalarCell(base.Index, physical, physicalField)
 		} else {
-			value, err := l.memory(c, LoadCell, l.recordScalarCell(base.Index, record, field), 0)
+			value, err := l.memory(c, LoadCell, l.recordScalarCell(base.Index, physical, physicalField), 0)
 			if err != nil {
 				return err
 			}

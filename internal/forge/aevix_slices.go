@@ -136,12 +136,7 @@ func (l *aevLower) sliceType(id int) string {
 
 func (l *aevLower) localSlice(c *aevCursor, n *aevNode) (int, bool) {
 	if n != nil && n.Type == "MemberAccess" {
-		base, typ, ok := l.findStruct(c, n.Object)
-		if !ok {
-			return 0, false
-		}
-		layout := l.structs[typ]
-		offset, ok := layout.offsets[n.Member]
+		base, layout, offset, ok := l.flattenedField(c, n)
 		if !ok || aevSliceParamType(layout.types[offset]) == "" {
 			return 0, false
 		}

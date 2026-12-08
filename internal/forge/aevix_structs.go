@@ -6,6 +6,8 @@ import (
 )
 
 type structLayout struct {
+	logicalOrder []string // source fields; only populated when a child is flattened
+	nested       map[string]nestedStructField
 	order        []string
 	types        []string
 	offsets      map[string]int
@@ -292,12 +294,7 @@ func (l *aevLower) findStruct(c *aevCursor, node *aevNode) (CellRef, string, boo
 }
 
 func (l *aevLower) structField(c *aevCursor, n *aevNode) (CellRef, string, error) {
-	base, typ, ok := l.findStruct(c, n.Object)
-	if !ok {
-		return CellRef{}, "", fmt.Errorf("structure field access needs a local structure variable")
-	}
-	layout := l.structs[typ]
-	offset, ok := layout.offsets[n.Member]
+	base, layout, offset, ok := l.flattenedField(c, n)
 	if !ok {
 		return CellRef{}, "", fmt.Errorf("unknown structure field %q", n.Member)
 	}

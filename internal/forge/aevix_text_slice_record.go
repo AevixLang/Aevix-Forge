@@ -68,12 +68,12 @@ func (l *aevLower) assignSliceRecord(c *aevCursor, base int, typ string, rhs *ae
 		}
 		return c, nil
 	}
-	order, err := structLiteralOrder(layout, typ, rhs)
+	arguments, err := l.flattenStructArguments(c, layout, typ, rhs)
 	if err != nil {
 		return nil, err
 	}
 	for field := range layout.order {
-		node := &rhs.Args[order[field]]
+		node := &arguments[field]
 		if layout.types[field] == "string" {
 			to, err := l.recordTextSlot(c, base)
 			if err != nil {

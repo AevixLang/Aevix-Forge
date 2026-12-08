@@ -1,0 +1,24 @@
+struct Inner { key: string[], flag: bool[], codes: int[], tag: int }
+struct Outer { header: Inner, bytes: u8[] }
+func build_nested(n: int): Outer {
+    let a = new string[n];
+    let b = new bool[2];
+    let c = new int[1];
+    let d = new u8[4];
+    a[n-1] = "last雪";
+    b[1] = true;
+    c[0] = -51;
+    d[3] = to_u8(231);
+    let node = Inner {a,b,c,97};
+    return Outer {node,d};
+}
+func read_inner(v: Inner): int {
+    if (v.flag[1]) { return v.codes[0] + v.tag; }
+    return 0;
+}
+func read_outer(v: Outer): int {
+    return read_inner(v.header);
+}
+let value = build_nested(3);
+print len(value.header.key), value.header.key[2], value.header.flag[1], value.header.tag, to_i32(value.bytes[3]);
+print read_outer(value), read_inner(value.header);
