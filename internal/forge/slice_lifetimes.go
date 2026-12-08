@@ -22,6 +22,15 @@ func (f Flow) verifySliceLifetimes() error {
 	for _, id := range f.SliceParams {
 		incoming |= 1 << id
 	}
+	scratch := func(id int) bool { return f.SliceScratch&(1<<id) != 0 }
+	if f.SliceScratch&incoming != 0 {
+		return fmt.Errorf("local byte scratch cannot be a borrowed descriptor")
+	}
+	for id := 0; id < f.Slices; id++ {
+		if scratch(id) && f.SliceOwners[id] != 0 {
+			return fmt.Errorf("local byte scratch needs a root owner")
+		}
+	}
 	for id, b := range f.Blocks {
 		for j, v := range b.Values {
 			outputs := [maxPrivateSliceResults]int{}
@@ -35,6 +44,9 @@ func (f Flow) verifySliceLifetimes() error {
 					continue
 				}
 				descriptor := output - 1
+				if scratch(descriptor) && v.Op != AllocSlice {
+					return fmt.Errorf("local byte scratch needs a direct allocation")
+				}
 				if incoming&(1<<descriptor) != 0 {
 					return fmt.Errorf("cannot allocate incoming slice %d", descriptor)
 				}
@@ -89,7 +101,7 @@ func (f Flow) verifySliceLifetimes() error {
 		if f.SliceOwners[id] != 0 {
 			continue
 		}
-		if f.Blocks[alloc.block].Values[alloc.inst].Op == AllocSlice && walk(alloc.block, -1, true).has(alloc.block) {
+		if !scratch(id) && f.Blocks[alloc.block].Values[alloc.inst].Op == AllocSlice && walk(alloc.block, -1, true).has(alloc.block) {
 			return fmt.Errorf("slice %d allocation cannot be revisited in a loop", id)
 		}
 		bypass[id] = walk(0, alloc.block, false)
@@ -118,6 +130,9 @@ func (f Flow) verifySliceLifetimes() error {
 					return err
 				}
 			case InitSliceView, RebindSliceView:
+				if scratch(v.A) || scratch(int(v.Imm)) {
+					return fmt.Errorf("local byte scratch cannot escape through a view")
+				}
 				if err := check(v.A); err != nil {
 					return err
 				}
@@ -128,6 +143,9 @@ func (f Flow) verifySliceLifetimes() error {
 				}
 			case Call:
 				for _, descriptor := range b.Calls[j].Slices {
+					if scratch(descriptor) {
+						return fmt.Errorf("local byte scratch cannot escape through a call")
+					}
 					if err := check(descriptor); err != nil {
 						return err
 					}
@@ -140,6 +158,9 @@ func (f Flow) verifySliceLifetimes() error {
 					continue
 				}
 				descriptor := output - 1
+				if scratch(descriptor) {
+					return fmt.Errorf("local byte scratch cannot escape as a returned slice")
+				}
 				alloc := sites[descriptor]
 				if id != alloc.block && bypass[descriptor].has(id) {
 					return fmt.Errorf("block %d: returned slice has no dominating allocation", id)

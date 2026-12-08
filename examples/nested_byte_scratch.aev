@@ -1,0 +1,11 @@
+let position: int = 0;
+let saved = "";
+while (position < 24) {
+    let count = position + 1;
+    let bytes = new u8[count];
+    bytes[position] = to_u8(65 + position);
+    let text = string_from_bytes(bytes, count);
+    if (position == 0) { saved = text; }
+    if (position == 23) { print len(text), byte_at(text, 0), byte_at(text, position), saved; }
+    position += 1;
+}

@@ -199,6 +199,7 @@ type Flow struct {
 	SliceNarrow       uint8       // descriptors with 32-bit elements
 	MutableTextParams uint8       // borrowed string descriptors allowed to receive caller-lifetime strings
 	SliceText         uint8       // descriptors with pointer/length pairs; local only
+	SliceScratch      uint8       // nested root u8 buffers restricted to nonescaping operations
 	SliceByte         uint8       // packed one-byte unsigned elements
 	SliceUnsigned     uint8       // unsigned subset of the 32-bit elements
 	RefMask           uint8
@@ -296,7 +297,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if f.Slices < 0 || f.Slices > 8 {
 		return fmt.Errorf("expected at most eight slice descriptors")
 	}
-	if (f.SliceNarrow|f.SliceByte|f.SliceText|f.SliceViews|f.SliceRefParams)>>f.Slices != 0 || f.SliceByte&(f.SliceText|f.SliceNarrow) != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 || f.SliceText&f.SliceNarrow != 0 || (!allowPrint && f.SliceText != 0) {
+	if (f.SliceNarrow|f.SliceByte|f.SliceText|f.SliceViews|f.SliceRefParams)>>f.Slices != 0 || f.SliceByte&(f.SliceText|f.SliceNarrow) != 0 || f.SliceScratch&^f.SliceByte != 0 || f.SliceScratch&(f.SliceRefParams|f.SliceViews) != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 || f.SliceText&f.SliceNarrow != 0 || (!allowPrint && f.SliceText != 0) {
 		return fmt.Errorf("invalid slice element widths")
 	}
 	validSlice := func(id int64) bool { return id >= 0 && id < int64(f.Slices) }
@@ -475,6 +476,13 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("block %d value %d: slice allocation requires a valid descriptor and a prior length word", i, here)
 				}
 				kinds[here] = unavailable
+				// Repeated allocation reinitializes this descriptor; an
+				// old index proof must not cross its allocation site.
+				for id := range kinds[:here] {
+					if kinds[id] == checkedSliceIndex && arrayFor[id] == v.Imm {
+						kinds[id] = unavailable
+					}
+				}
 			case InitSliceView, RebindSliceView:
 				target, source := int(v.Imm), v.A
 				if !allowPrint || !validSlice(v.Imm) || !validSlice(int64(source)) || v.B != 0 || target == source ||

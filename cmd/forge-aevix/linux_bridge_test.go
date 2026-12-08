@@ -904,3 +904,7 @@ func TestNativeByteEquality(t *testing.T) {
 func TestContextualI64LiteralComparisons(t *testing.T) {
 	checkStandalone(t, "i64_literal_compare.aev", "true true false true true true\nfalse true true false\nfalse true true\n")
 }
+
+func TestNestedByteScratch(t *testing.T) {
+	checkStandalone(t, "nested_byte_scratch.aev", "24 0 88 A\n")
+}

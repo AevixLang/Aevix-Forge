@@ -229,7 +229,8 @@ func (l *aevLower) allocateSlice(c *aevCursor, typ string, size *aevNode, depth 
 	if len(c.frames) > 0 {
 		owner = c.frames[len(c.frames)-1].epoch
 	}
-	if (depth != 0 && owner == 0) || l.flow.Slices >= 8 || l.flow.Cells >= 64 {
+	nestedByteScratch := typ == "u8" && depth != 0 && owner == 0
+	if (depth != 0 && owner == 0 && !nestedByteScratch) || l.flow.Slices >= 8 || l.flow.Cells >= 64 {
 		return 0, fmt.Errorf("slice allocation requires root or a direct epoch scope and an available descriptor")
 	}
 	bytes := 8
@@ -277,6 +278,9 @@ func (l *aevLower) allocateSlice(c *aevCursor, typ string, size *aevNode, depth 
 			l.flow.SliceOwners = make(map[int]int)
 		}
 		l.flow.SliceOwners[id] = owner
+	}
+	if nestedByteScratch {
+		l.flow.SliceScratch |= 1 << id
 	}
 	if _, err := l.append(c, Inst{Op: AllocSlice, A: length, Imm: int64(id)}); err != nil {
 		return 0, err
