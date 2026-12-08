@@ -102,6 +102,7 @@ const (
 	DirStatus             // A: word handle
 	DirClose              // A: word handle
 	DirNext               // A: arena text destination; B: word handle
+	ConditionWord         // A: earlier boolean condition; Imm: 1 to invert
 	StartsText            // A and B: live text slots; condition result
 	EndsText              // A and B: live text slots; condition result
 	InitSliceView         // A: source descriptor; Imm: fresh frame view descriptor
@@ -733,6 +734,10 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					kinds[here] = floating64
 				}
 				callCount++
+			case ConditionWord:
+				if v.A < 0 || v.A >= here || kinds[v.A] != condition || v.B != 0 || (v.Imm != 0 && v.Imm != 1) {
+					return fmt.Errorf("block %d value %d: condition materialization needs a prior condition and inversion bit", i, here)
+				}
 			case SignI32, CheckI32, ZeroU32, CheckU32, CheckNonnegative:
 				if !isWord(v.A, here) || v.B != 0 || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: integer conversion requires one prior word", i, here)

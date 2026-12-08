@@ -747,6 +747,13 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				load(0, epochBase+int(v.Imm)-1)
 				put("\tbl ___aevix_epoch_end\n")
 				continue
+			case ConditionWord:
+				read(9, v.A)
+				if v.Imm != 0 {
+					put("\teor x9, x9, #1\n")
+				}
+				write(9, b.Params+j)
+				continue
 			case FilePut:
 				load(0, v.A)
 				load(1, slots+v.B)

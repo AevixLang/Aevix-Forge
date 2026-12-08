@@ -1,0 +1,15 @@
+struct Flags { flag: bool }
+func choose(prefix: int, yes: bool, suffix: int): int {
+    if (yes) { return prefix; }
+    return suffix;
+}
+func is_true(input: bool): bool { return input; }
+let f = Flags {false};
+let x = 1 < 2 && !(3 < 2);
+let first: int = choose(11, x, 12);
+let second: int = choose(21, f.flag, 22);
+let third: int = choose(31, !(1 >= 2), 32);
+let fourth: int = choose(41, is_true(false), 42);
+let fifth: int = choose(51, startswith("雪", "雪"), 52);
+let sixth: int = choose(61, true, 62);
+print first, second, third, fourth, fifth, sixth;

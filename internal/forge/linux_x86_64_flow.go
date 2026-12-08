@@ -80,7 +80,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 	for _, b := range f.Blocks {
 		for _, v := range b.Values {
 			switch v.Op {
-			case Const, Add, Sub, Mul, Eq, Ult, Slt, Slt32, SignI32, ZeroU32, Call, LoadCell, StoreCell:
+			case Const, Add, Sub, Mul, Eq, Ult, Slt, Slt32, ConditionWord, SignI32, ZeroU32, Call, LoadCell, StoreCell:
 			case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32, CheckI32, CheckU32, CheckNonnegative:
 				if !program {
 					return fmt.Errorf("checked Linux integer operations require a standalone program")
@@ -506,6 +506,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovq %%rax, %%rdi\n\tmovq %d(%%rsp), %%rsi\n\tmovq %d(%%rsp), %%rdx\n\tcall memcpy@PLT\n", cell(left), textLen(left))
 				put("\tmovq %d(%%rsp), %%rdi\n\taddq %d(%%rsp), %%rdi\n\tmovq %d(%%rsp), %%rsi\n\tmovq %d(%%rsp), %%rdx\n\tcall memcpy@PLT\n", cell(dest), textLen(left), cell(right), textLen(right))
 				continue
+			case ConditionWord:
+				put("\tmovq %d(%%rsp), %%rax\n", slot(v.A))
+				if v.Imm != 0 {
+					put("\txorq $1, %%rax\n")
+				}
 			case FilePut:
 				put("\tmovl %d(%%rsp), %%edi\n\tmovq %d(%%rsp), %%rsi\n\tmovl %d(%%rsp), %%edx\n\tcall %s@PLT\n", slot(v.A), cell(v.B), textLen(v.B), linuxRuntimeName(v.Op))
 				put("\ttestl %%eax, %%eax\n\tsetne %%al\n\tmovzbq %%al, %%rax\n")

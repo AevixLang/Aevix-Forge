@@ -271,12 +271,13 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		id := p.name()
 		isSlice := aevSliceParamType(p.VarType) != ""
 		isText := allowPrint && p.VarType == "string"
+		isBool := p.VarType == "bool"
 		record, hasRecord := structs[p.VarType]
 		isRecord := hasRecord && allowPrint
 		isReference := p.IsRef && p.VarType != "i64" && !isRecord
 		positions[i] = len(names)
 		if p.Type != "Param" || id == "" || (p.VarType != "i64" && (isReference ||
-			(p.VarType != "i32" && p.VarType != "u32" && p.VarType != "u64" && !isSlice && !isText && !isRecord && aevFloatWidth(p.VarType) == 0))) || seen[id] {
+			(p.VarType != "i32" && p.VarType != "u32" && p.VarType != "u64" && !isSlice && !isText && !isRecord && !isBool && aevFloatWidth(p.VarType) == 0))) || seen[id] {
 			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected scalar, ref i64, borrowed string/slice or a supported record")
 		}
 		seen[id] = true
@@ -289,7 +290,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 			continue
 		}
 		lanes++
-		cellMode = cellMode || isSlice || isText || p.VarType == "i32" || p.VarType == "u32" || p.VarType == "u64" || aevFloatWidth(p.VarType) != 0
+		cellMode = cellMode || isSlice || isText || isBool || p.VarType == "i32" || p.VarType == "u32" || p.VarType == "u64" || aevFloatWidth(p.VarType) != 0
 		if isSlice || isText {
 			lanes++
 		}
@@ -398,6 +399,8 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 				} else if param.VarType == "u64" {
 					l.flow.U64Args |= 1 << i
 					l.u64Cells |= uint64(1) << entry.cells[name].Index
+				} else if param.VarType == "bool" {
+					l.boolCells |= uint64(1) << entry.cells[name].Index
 				}
 			}
 		}
@@ -2089,6 +2092,12 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 				borrowed = make(map[int]int)
 			}
 			borrowed[pos], argv[pos] = id, -1
+		} else if p.VarType == "bool" {
+			word, err := l.boolArgument(c, &n.Args[i], depth+1)
+			if err != nil {
+				return 0, err
+			}
+			argv[pos] = word
 		} else if p.VarType == "string" {
 			slot, err := l.textOperand(c, &n.Args[i])
 			if err != nil {

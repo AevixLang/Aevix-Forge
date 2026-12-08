@@ -820,3 +820,7 @@ func TestBorrowRecordFields(t *testing.T) {
 func TestStreamingAtomicOutput(t *testing.T) {
 	checkStandalone(t, "streaming_atomic_output.aev", "true\nold\nvalue\ntrue\nhead\n雪 TAIL\nfalse\n")
 }
+
+func TestPrivateBoolParameters(t *testing.T) {
+	checkStandalone(t, "private_bool_parameters.aev", "11 22 31 42 51 61\n")
+}
