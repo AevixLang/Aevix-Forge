@@ -96,7 +96,7 @@ func LinuxX8664NeedsMathLibrary(m Module) bool {
 	for _, f := range m.Functions {
 		for _, b := range f.Blocks {
 			for _, v := range b.Values {
-				if v.Op == FloorF64 || v.Op == CeilF64 || v.Op == MathUnaryF64 {
+				if v.Op == FloorF64 || v.Op == CeilF64 || v.Op == MathUnaryF64 || v.Op == PowF64 {
 					return true
 				}
 			}

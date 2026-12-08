@@ -123,6 +123,7 @@ const (
 	FloorF64              // A: f64 operand; round toward negative infinity
 	CeilF64               // A: f64 operand; round toward positive infinity
 	MathUnaryF64          // A: f64 operand; Imm indexes the approved unary libm functions
+	PowF64                // A: f64 base; B: f64 exponent
 )
 
 // Both native emitters use these fixed symbols, never input-derived names.
@@ -468,6 +469,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			case MathUnaryF64:
 				if !isFP(v.A, here, floating64) || v.B != 0 || uint64(v.Imm) >= uint64(len(unaryMathSymbols)) {
 					return fmt.Errorf("invalid unary floating math operation")
+				}
+				kinds[here] = floating64
+			case PowF64:
+				if !isFP(v.A, here, floating64) || !isFP(v.B, here, floating64) || v.Imm != 0 {
+					return fmt.Errorf("invalid floating power operation")
 				}
 				kinds[here] = floating64
 			case WidenF32, NarrowF64, SignedToF32, SignedToF64, UnsignedToF32, UnsignedToF64:

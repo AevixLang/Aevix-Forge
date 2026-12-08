@@ -1075,3 +1075,7 @@ func TestLinuxFloatingRoundingLinkPlan(t *testing.T) {
 func TestFloatingUnaryMath(t *testing.T) {
 	checkStandalone(t, "float_unary_math.aev", "0.479426 0.877583 0.546302\n1.903311 0.693147 2.718282\n-0.000000 -0.000000 -inf 0.000000\nfalse false\n")
 }
+
+func TestFloatingPow(t *testing.T) {
+	checkStandalone(t, "float_pow.aev", "2.000000 9.000000 27.000000\n-8.000000 16.000000 0.125000\n-0.000000 0.000000 -inf\n0.000000 1.000000 1.000000\nfalse false\n")
+}

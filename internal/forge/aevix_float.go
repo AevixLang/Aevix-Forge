@@ -37,7 +37,14 @@ func floatUnaryBuiltin(n *aevNode) (Op, int64, bool) {
 	}
 }
 
+func isFloatPow(n *aevNode) bool {
+	return n.Type == "Call" && n.Callee == "pow" && len(n.Args) == 2 && len(n.RefArgs) == 0
+}
+
 func (l *aevLower) floatCallWidth(n *aevNode) int {
+	if isFloatPow(n) {
+		return 64
+	}
 	if _, _, ok := floatUnaryBuiltin(n); ok {
 		return 64
 	}
@@ -121,6 +128,20 @@ func (l *aevLower) exprFloat(c *aevCursor, n *aevNode, depth, width int) (int, e
 				return 0, err
 			}
 			return l.append(c, Inst{Op: op, A: value, Imm: mode})
+		}
+		if isFloatPow(n) {
+			if width != 64 || l.floatExprWidth(c, &n.Args[0], depth+1) == 0 || l.floatExprWidth(c, &n.Args[1], depth+1) == 0 {
+				return 0, fmt.Errorf("pow requires two floating arguments and returns f64")
+			}
+			base, err := l.toFloat(c, &n.Args[0], depth+1, 64)
+			if err != nil {
+				return 0, err
+			}
+			exponent, err := l.toFloat(c, &n.Args[1], depth+1, 64)
+			if err != nil {
+				return 0, err
+			}
+			return l.append(c, Inst{Op: PowF64, A: base, B: exponent})
 		}
 		if wanted := floatConversionWidth(n); wanted != 0 {
 			if wanted != width {

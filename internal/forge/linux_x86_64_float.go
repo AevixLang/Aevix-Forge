@@ -45,6 +45,8 @@ func emitLinuxLocalFloat(out *strings.Builder, v Inst, slot, cell func(int) int,
 		put("\tmovsd %d(%%rsp), %%xmm0\n\tcall %s@PLT\n\tmovq %%xmm0, %%rax\n", slot(v.A), name)
 	case MathUnaryF64:
 		put("\tmovsd %d(%%rsp), %%xmm0\n\tcall %s@PLT\n\tmovq %%xmm0, %%rax\n", slot(v.A), unaryMathSymbols[v.Imm])
+	case PowF64:
+		put("\tmovsd %d(%%rsp), %%xmm0\n\tmovsd %d(%%rsp), %%xmm1\n\tcall pow@PLT\n\tmovq %%xmm0, %%rax\n", slot(v.A), slot(v.B))
 	case CmpF64:
 		// x86 reports unordered as ZF=PF=CF=1. Mask every predicate with
 		// !PF so the language's ordered != is false for NaN too.

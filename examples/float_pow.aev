@@ -1,0 +1,14 @@
+func power(base: f64, exponent: f64): f64 {
+    return pow(base, exponent);
+}
+let short: f32 = 0.5;
+let three: f32 = 3.0;
+let negative = -0.0;
+let zero = 0.0;
+let infinity = 1.0 / zero;
+let invalid = power(-4.0, 0.5);
+print pow(4.0, short), pow(three, 2.0), pow(three, three);
+print power(-2.0, 3.0), power(-2.0, 4.0), power(2.0, -3.0);
+print power(negative, 3.0), power(negative, 4.0), power(negative, -3.0);
+print power(infinity, -1.0), power(1.0, invalid), power(invalid, zero);
+print invalid == invalid, invalid != invalid;
