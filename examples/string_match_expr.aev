@@ -1,0 +1,15 @@
+func take(state: ref i64): string {
+    let one: i64 = 1;
+    state += one;
+    return "雪";
+}
+func rank(text: string): int {
+    return match (text) { case "a" => 1, case "雪" => 2, case "" => 0, default => -1 };
+}
+func evaluate(state: ref i64): int {
+    let selected: int = match (take(state)) { case "雪" => 17, case "" => 5, default => 99 };
+    return selected;
+}
+let state:i64 = 0;
+let code: int = evaluate(state);
+print rank("a"), rank("雪"), rank(""), rank("x"), code, state;

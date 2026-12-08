@@ -50,7 +50,11 @@ func (l *aevLower) bindMatchInitializer(c *aevCursor, name, typ string, n aevNod
 	}
 	ref := CellRef{Index: l.flow.Cells}
 	l.flow.Cells++
-	next, err := l.lowerEnumSelection(c, n, func(arm *aevCursor, expr json.RawMessage) (*aevCursor, error) {
+	selectArms := l.lowerEnumSelection
+	if l.isTextExpr(c, n.Scrutinee) {
+		selectArms = l.lowerTextSelection
+	}
+	next, err := selectArms(c, n, func(arm *aevCursor, expr json.RawMessage) (*aevCursor, error) {
 		id, err := lower(arm, expr)
 		if err != nil {
 			return nil, err

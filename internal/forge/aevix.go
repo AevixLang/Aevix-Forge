@@ -867,6 +867,13 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if l.program {
 				return nil, fmt.Errorf("explicit program return is not supported")
 			}
+			if m := matchInitializer(s.Value); m != nil && l.isTextExpr(c, m.Scrutinee) {
+				if err := l.returnTextSelection(c, m); err != nil {
+					return nil, err
+				}
+				c = nil
+				continue
+			}
 			if l.flow.SliceResult != 0 && l.recordResult == "" {
 				if err := l.returnTextSlice(c, s.Value); err != nil {
 					return nil, err

@@ -864,3 +864,7 @@ func TestPackedSliceArguments(t *testing.T) {
 func TestEmptySliceLiterals(t *testing.T) {
 	checkStandalone(t, "empty_slice_literals.aev", "0 0 1 one\n")
 }
+
+func TestStringMatchExpressions(t *testing.T) {
+	checkStandalone(t, "string_match_expr.aev", "1 2 0 -1 17 1\n")
+}
