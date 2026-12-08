@@ -828,3 +828,7 @@ func TestPrivateBoolParameters(t *testing.T) {
 func TestLoopSliceResults(t *testing.T) {
 	checkStandalone(t, "loop_slice_results.aev", "5 row0!\n4 row1!\n3 row2!\n2 row3!\n1 row4!\nrow0!\n")
 }
+
+func TestThreeSliceRecord(t *testing.T) {
+	checkStandalone(t, "three_slice_record.aev", "2 3 4\n雪 -9 5000000000 7\n-8 -8\n")
+}

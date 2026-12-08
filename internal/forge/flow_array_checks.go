@@ -53,7 +53,7 @@ func coalesceArrayChecks(b Block, addressed [64]bool) (Block, [256]bool) {
 			call := b.Calls[i]
 			for k := range checks {
 				if k.check == CheckSliceIndex && int(k.array)+1 > 0 &&
-					(int(k.array)+1 == call.SliceOut || int(k.array)+1 == call.SliceOut2) {
+					(int(k.array)+1 == call.SliceOut || int(k.array)+1 == call.SliceOut2 || int(k.array)+1 == call.SliceOut3) {
 					delete(checks, k)
 				}
 			}

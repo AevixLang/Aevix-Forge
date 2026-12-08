@@ -85,3 +85,40 @@ func TestSliceResultRejectsElementKindMismatch(t *testing.T) {
 		})
 	}
 }
+
+func TestThirdSliceResultVerification(t *testing.T) {
+	fixture := func() Module {
+		return Module{Program: true, Functions: []Flow{
+			{Slices: 3, SliceText: 1, SliceNarrow: 2, Blocks: []Block{{Values: []Inst{{Op: Call}, {Op: LenSlice, Imm: 2}},
+				Calls: map[int]DirectCall{0: {Callee: 1, SliceOut: 1, SliceOut2: 2, SliceOut3: 3}}, End: Term{Op: Ret, Value: 1}}}},
+			{Slices: 3, SliceText: 1, SliceNarrow: 2, SliceResult: sliceString, SliceResult2: sliceI32, SliceResult3: sliceI64,
+				Blocks: []Block{{Values: []Inst{{Op: Const, Imm: 2}, {Op: AllocSlice}, {Op: AllocSlice, Imm: 1}, {Op: AllocSlice, Imm: 2}},
+					End: Term{Op: Ret, Value: 0, Slice2: 2, Slice3: 3}}}},
+		}}
+	}
+	if err := fixture().Verify(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*Module)
+	}{
+		{"missing third", func(m *Module) {
+			b := &m.Functions[0].Blocks[0]
+			call := b.Calls[0]
+			call.SliceOut3 = 0
+			b.Calls[0] = call
+		}},
+		{"incomplete signature", func(m *Module) { m.Functions[1].SliceResult2 = 0 }},
+		{"wrong third kind", func(m *Module) { m.Functions[0].SliceUnsigned = 2; m.Functions[0].SliceNarrow = 6 }},
+		{"wrong third source", func(m *Module) { m.Functions[1].Blocks[0].End.Slice3 = 2 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := fixture()
+			tc.change(&m)
+			if err := m.Verify(); err == nil {
+				t.Fatal("invalid third slice result accepted")
+			}
+		})
+	}
+}

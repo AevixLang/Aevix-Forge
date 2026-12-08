@@ -35,7 +35,7 @@ func (l *aevLower) lowerPrivateTextCall(c *aevCursor, slot, callee int, n *aevNo
 	if !privateTextIsDynamic(l.decls[callee]) {
 		return l.assignLiteralTextCall(c, slot, callee, n)
 	}
-	_, err := l.lowerCallWithRecord(c, n, 0, true, "", 0, 0, 0, slot+1)
+	_, err := l.lowerCallWithRecord(c, n, 0, true, "", 0, [maxPrivateSliceResults]int{}, slot+1)
 	return err
 }
 

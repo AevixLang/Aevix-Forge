@@ -322,8 +322,10 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		kind := aevSliceElementKind(aevSliceParamType(layout.types[field]))
 		if i == 0 {
 			l.flow.SliceResult = kind
-		} else {
+		} else if i == 1 {
 			l.flow.SliceResult2 = kind
+		} else {
+			l.flow.SliceResult3 = kind
 		}
 	}
 	if fn.ReturnType == "string" {
@@ -2007,13 +2009,13 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 			if err != nil {
 				return 0, err
 			}
-			return l.lowerCallWithRecord(c, n, depth, false, "", 0, 0, 0, slot+1)
+			return l.lowerCallWithRecord(c, n, depth, false, "", 0, [maxPrivateSliceResults]int{}, slot+1)
 		}
 	}
-	return l.lowerCallWithRecord(c, n, depth, requireValue, "", 0, 0, 0, 0)
+	return l.lowerCallWithRecord(c, n, depth, requireValue, "", 0, [maxPrivateSliceResults]int{}, 0)
 }
 
-func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requireValue bool, outType string, outBase int, textSliceOut, textSliceOut2, textOut int) (int, error) {
+func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requireValue bool, outType string, outBase int, sliceOut [maxPrivateSliceResults]int, textOut int) (int, error) {
 
 	callee, ok := l.symbols[n.Callee]
 	if !ok || (requireValue && l.decls[callee].isVoid()) || len(n.Args) != len(l.decls[callee].Params) {
@@ -2023,11 +2025,14 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 		return 0, fmt.Errorf("call to %q requires a matching string result destination", n.Callee)
 	}
 	recordType := l.decls[callee].ReturnType
-	if (len(l.structs[recordType].sliceIndices) == 2) != (textSliceOut2 != 0) {
-		return 0, fmt.Errorf("call to %q requires matching second slice result binding", n.Callee)
+	count := len(l.structs[recordType].sliceIndices)
+	if recordType == "string[]" {
+		count = 1
 	}
-	if (recordType == "string[]" || l.structs[recordType].hasSlice) != (textSliceOut != 0) {
-		return 0, fmt.Errorf("call to %q requires a matching slice result binding", n.Callee)
+	for lane, slot := range sliceOut {
+		if (lane < count) != (slot != 0) {
+			return 0, fmt.Errorf("call to %q requires matching slice result bindings", n.Callee)
+		}
 	}
 	layout, isRecord := l.structs[recordType]
 	words := layout.scalarWords()
@@ -2177,7 +2182,7 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 	if b.Calls == nil {
 		b.Calls = make(map[int]DirectCall)
 	}
-	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed, Texts: texts, SliceOut: textSliceOut, SliceOut2: textSliceOut2, TextOut: textOut}
+	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed, Texts: texts, SliceOut: sliceOut[0], SliceOut2: sliceOut[1], SliceOut3: sliceOut[2], TextOut: textOut}
 	b.Values = append(b.Values, Inst{Op: Call})
 	return b.Params + j, nil
 }

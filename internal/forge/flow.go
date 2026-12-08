@@ -146,6 +146,7 @@ type Term struct {
 	Op      TermOp
 	Value   int
 	Slice2  int // second returned descriptor, one-based; zero when absent
+	Slice3  int // third returned descriptor, one-based; zero when absent
 	Yes, No Edge
 }
 type Block struct {
@@ -165,6 +166,7 @@ type Flow struct {
 	Void              bool
 	TextResult        bool     // Ret.Value refers to a root text cell, not a word
 	SliceResult2      uint8    // a second owned descriptor in Term.Slice2
+	SliceResult3      uint8    // a third owned descriptor in Term.Slice3
 	SliceResult       uint8    // element kind of the owned descriptor returned in Ret.Value, or zero
 	Texts             []string // function-local interned UTF-8 bytes, for program modules
 	TextChoiceTables  [][]int  // each table maps finite ordinals to interned literal IDs
@@ -240,7 +242,7 @@ func (f Flow) sliceElementBytes(id int) int {
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
 func (f Flow) Verify() error {
-	if f.MutableTextParams != 0 || f.TextResult || f.SliceResult != 0 || f.SliceResult2 != 0 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
+	if f.MutableTextParams != 0 || f.TextResult || f.SliceResult != 0 || f.SliceResult2 != 0 || f.SliceResult3 != 0 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
 		return fmt.Errorf("standalone flow requires word return and by-value parameters")
 	}
 	return f.verify(nil, false)
@@ -708,10 +710,24 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				} else if target.SliceOut2 != 0 {
 					return fmt.Errorf("unexpected second slice result destination")
 				}
+				third := target.SliceOut3 - 1
+				if sig.sliceResult3 != 0 {
+					if target.SliceOut3 <= 0 || !validSlice(int64(third)) || f.sliceKind(third) != sig.sliceResult3 || f.isBorrowedSlice(third) || third == out || third == second {
+						return fmt.Errorf("block %d value %d: third slice result needs a distinct local descriptor", i, here)
+					}
+					for _, id := range target.Slices {
+						if third == id {
+							return fmt.Errorf("third slice result aliases a borrowed argument")
+						}
+					}
+				} else if target.SliceOut3 != 0 {
+					return fmt.Errorf("unexpected third slice result destination")
+				}
 				if sig.sliceResult != 0 {
 					for id := range kinds[:here] {
 						if kinds[id] == checkedSliceIndex && (arrayFor[id] == int64(out) ||
-							(sig.sliceResult2 != 0 && arrayFor[id] == int64(second))) {
+							(sig.sliceResult2 != 0 && arrayFor[id] == int64(second)) ||
+							(sig.sliceResult3 != 0 && arrayFor[id] == int64(third))) {
 							kinds[id] = unavailable
 						}
 					}
@@ -790,6 +806,9 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		if t.Slice2 != 0 && (t.Op != Ret || f.SliceResult2 == 0) {
 			return fmt.Errorf("block %d: unexpected second slice result", i)
 		}
+		if t.Slice3 != 0 && (t.Op != Ret || f.SliceResult3 == 0) {
+			return fmt.Errorf("block %d: unexpected third slice result", i)
+		}
 		switch t.Op {
 		case Ret:
 			if f.TextResult {
@@ -804,6 +823,12 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					second := t.Slice2 - 1
 					if t.Slice2 <= 0 || !validSlice(int64(second)) || f.sliceKind(second) != f.SliceResult2 || f.isBorrowedSlice(second) || f.SliceOwners[second] != 0 {
 						return fmt.Errorf("block %d: second return requires an owned root slice with matching element kind", i)
+					}
+				}
+				if f.SliceResult3 != 0 {
+					third := t.Slice3 - 1
+					if t.Slice3 <= 0 || !validSlice(int64(third)) || f.sliceKind(third) != f.SliceResult3 || f.isBorrowedSlice(third) || f.SliceOwners[third] != 0 {
+						return fmt.Errorf("block %d: third return requires an owned root slice with matching element kind", i)
 					}
 				}
 			} else if f.Void {

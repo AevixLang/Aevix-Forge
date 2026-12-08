@@ -34,11 +34,11 @@ func (f Flow) verifySliceLifetimes() error {
 			edges[id] |= uint64(1) << b.End.No.To
 		}
 		for j, v := range b.Values {
-			outputs := [...]int{0, 0}
+			outputs := [maxPrivateSliceResults]int{}
 			if v.Op == AllocSlice || v.Op == InitSliceView {
 				outputs[0] = int(v.Imm) + 1
 			} else if v.Op == Call {
-				outputs = [...]int{b.Calls[j].SliceOut, b.Calls[j].SliceOut2}
+				outputs = [...]int{b.Calls[j].SliceOut, b.Calls[j].SliceOut2, b.Calls[j].SliceOut3}
 			}
 			for _, output := range outputs {
 				if output == 0 {
@@ -120,7 +120,7 @@ func (f Flow) verifySliceLifetimes() error {
 			}
 		}
 		if f.SliceResult != 0 && b.End.Op == Ret {
-			for _, output := range [...]int{b.End.Value + 1, b.End.Slice2} {
+			for _, output := range [...]int{b.End.Value + 1, b.End.Slice2, b.End.Slice3} {
 				if output == 0 {
 					continue
 				}

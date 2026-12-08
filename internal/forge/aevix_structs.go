@@ -10,7 +10,7 @@ type structLayout struct {
 	types        []string
 	offsets      map[string]int
 	hasBool      bool
-	hasSlice     bool // at most two typed slice fields
+	hasSlice     bool // at most three typed slice fields
 	sliceIndices []int
 }
 
@@ -36,8 +36,8 @@ func readStructLayout(n aevNode) (structLayout, error) {
 		if element := aevSliceParamType(typ); element != "" {
 			typ = element + "[]"
 		}
-		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32" && typ != "bool" && (aevSliceParamType(typ) == "" || len(out.sliceIndices) >= 2)) {
-			return out, fmt.Errorf("structure %q requires unique named i64, i32, u32 or bool fields with at most two supported slice fields", n.name())
+		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32" && typ != "bool" && (aevSliceParamType(typ) == "" || len(out.sliceIndices) >= maxPrivateSliceResults)) {
+			return out, fmt.Errorf("structure %q requires unique named i64, i32, u32 or bool fields with at most three supported slice fields", n.name())
 		}
 		out.offsets[name] = i
 		out.order = append(out.order, name)

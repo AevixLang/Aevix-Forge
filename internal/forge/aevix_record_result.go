@@ -6,6 +6,7 @@ import (
 )
 
 const maxPrivateRecordWords = 3
+const maxPrivateSliceResults = 3
 
 // Use the checked private reference ABI for return destinations. The caller
 // only passes distinct unobservable cells, never addresses from source code.
@@ -23,7 +24,7 @@ func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *ae
 		out = l.flow.Cells
 		l.flow.Cells += count
 	}
-	var textSliceOut [2]int
+	var sliceOut [maxPrivateSliceResults]int
 	if l.structs[typ].hasSlice {
 		if !fresh {
 			return nil, fmt.Errorf("cannot replace a local slice record")
@@ -37,10 +38,10 @@ func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *ae
 				l.flow.SliceViews |= 1 << id
 			}
 			l.recordSliceField(dest, field, id)
-			textSliceOut[i] = id + 1
+			sliceOut[i] = id + 1
 		}
 	}
-	if _, err := l.lowerCallWithRecord(c, call, 0, false, typ, out, textSliceOut[0], textSliceOut[1], 0); err != nil {
+	if _, err := l.lowerCallWithRecord(c, call, 0, false, typ, out, sliceOut, 0); err != nil {
 		return nil, err
 	}
 	if out != dest {
@@ -84,8 +85,10 @@ func (l *aevLower) returnRecord(c *aevCursor, value json.RawMessage) error {
 		}
 		if i == 0 {
 			end.Value = id
-		} else {
+		} else if i == 1 {
 			end.Slice2 = id + 1
+		} else {
+			end.Slice3 = id + 1
 		}
 	}
 	l.flow.Blocks[tail.block].End = end

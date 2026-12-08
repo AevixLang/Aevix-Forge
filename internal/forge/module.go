@@ -11,6 +11,7 @@ type DirectCall struct {
 	Texts     map[int]int // argument position to caller-owned string slot
 	TextOut   int         // one-based caller text destination, or zero
 	SliceOut2 int         // second result, one-based; zero when absent
+	SliceOut3 int         // third result, one-based; zero when absent
 	SliceOut  int         // zero or one plus the caller-owned returned descriptor
 }
 
@@ -34,6 +35,7 @@ type callSig struct {
 	sliceResult  uint8
 	textResult   bool
 	sliceResult2 uint8
+	sliceResult3 uint8
 }
 
 type Module struct {
@@ -75,11 +77,14 @@ func (m Module) Verify() error {
 		if m.Program && i == m.Entry && arity != 0 {
 			return fmt.Errorf("program entry must take no arguments")
 		}
-		if f.SliceResult > sliceString || f.SliceResult2 > sliceString {
+		if f.SliceResult > sliceString || f.SliceResult2 > sliceString || f.SliceResult3 > sliceString {
 			return fmt.Errorf("function %d: invalid slice result element kind", i)
 		}
 		if f.SliceResult2 != 0 && f.SliceResult == 0 {
 			return fmt.Errorf("function %d: second slice requires a first result", i)
+		}
+		if f.SliceResult3 != 0 && f.SliceResult2 == 0 {
+			return fmt.Errorf("function %d: third slice requires a second result", i)
 		}
 		if f.SliceResult != 0 && (!m.Program || f.Void || f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0) {
 			return fmt.Errorf("function %d: incompatible private slice return", i)
@@ -87,7 +92,7 @@ func (m Module) Verify() error {
 		if f.TextResult && (!m.Program || f.Void || f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0 || f.SliceResult != 0) {
 			return fmt.Errorf("function %d: incompatible private string result", i)
 		}
-		sig := callSig{arity: arity, refs: f.RefMask, void: f.Void, f32: f.F32Args, f64: f.F64Args, floatResult: f.FloatResult, sliceResult: f.SliceResult, sliceResult2: f.SliceResult2, textResult: f.TextResult}
+		sig := callSig{arity: arity, refs: f.RefMask, void: f.Void, f32: f.F32Args, f64: f.F64Args, floatResult: f.FloatResult, sliceResult: f.SliceResult, sliceResult2: f.SliceResult2, sliceResult3: f.SliceResult3, textResult: f.TextResult}
 		var borrowed uint8
 		for pos, descriptor := range f.SliceParams {
 			if pos < 0 || pos >= arity || (f.RefMask|narrow|floats|f.U64Args)&(1<<pos) != 0 ||

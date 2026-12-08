@@ -1,0 +1,18 @@
+struct Triple { keys: string[], count: int, values: int[], order: i64[] }
+func build(seed: int): Triple {
+    let result = Triple {new string[2], seed, new int[3], new i64[4]};
+    result.keys[1] = "雪";
+    result.values[2] = -9;
+    let wide: i64 = 5000000000;
+    result.order[3] = wide;
+    return result;
+}
+func use(data: Triple): int {
+    print len(data.keys), len(data.values), len(data.order);
+    print data.keys[1], data.values[2], data.order[3], data.count;
+    data.values[2] += 1;
+    return data.values[2];
+}
+let entry = build(7);
+let result: int = use(entry);
+print result, entry.values[2];
