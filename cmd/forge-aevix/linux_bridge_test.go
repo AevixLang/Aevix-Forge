@@ -1002,3 +1002,23 @@ func TestLinuxLocalFloatAssembly(t *testing.T) {
 		}
 	}
 }
+
+func TestLinuxFloatCastAssembly(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	tools := filepath.Join(root, "backend", "build")
+	for _, tc := range []struct{ file, op string }{
+		{"checked_float_to_int.aev", "cvttsd2siq "}, {"float_conversions.aev", "cvtsi2ssq "}, {"linux_wide_float_cast.aev", "shrq $1, %rax"},
+	} {
+		var out bytes.Buffer
+		if err := runTargetProfile(filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema"),
+			"", "../../examples/"+tc.file, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), tc.op) {
+			t.Errorf("%s missing %s", tc.file, tc.op)
+		}
+	}
+}

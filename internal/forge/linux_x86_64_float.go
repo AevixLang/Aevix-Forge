@@ -9,7 +9,7 @@ import (
 // Flow slots hold raw IEEE bits. This keeps local floating operations
 // independent of the integer-only private call convention. Return true
 // when rax holds the SSA result for the caller's ordinary slot store.
-func emitLinuxLocalFloat(out *strings.Builder, v Inst, slot, cell func(int) int) bool {
+func emitLinuxLocalFloat(out *strings.Builder, v Inst, slot, cell func(int) int, label string) bool {
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
 	op, narrow := fpWidthOp(v.Op)
 	suffix, fromXMM := "sd", "movq %xmm0, %rax"
@@ -44,6 +44,37 @@ func emitLinuxLocalFloat(out *strings.Builder, v Inst, slot, cell func(int) int)
 		put("\tcvtss2sd %d(%%rsp), %%xmm0\n\tmovq %%xmm0, %%rax\n", slot(v.A))
 	case NarrowF64:
 		put("\tcvtsd2ss %d(%%rsp), %%xmm0\n\tmovd %%xmm0, %%eax\n", slot(v.A))
+	case SignedToF32, SignedToF64, UnsignedToF32, UnsignedToF64:
+		to, move := "sd", "movq %xmm0, %rax"
+		if op == SignedToF32 || op == UnsignedToF32 {
+			to, move = "ss", "movd %xmm0, %eax"
+		}
+		put("\tmovq %d(%%rsp), %%rax\n", slot(v.A))
+		if op == UnsignedToF32 || op == UnsignedToF64 {
+			// A high unsigned bit needs a rounded half before the signed
+			// SSE conversion; preserve discarded low-bit information.
+			put("\ttestq %%rax, %%rax\n\tjns %s_small\n\tmovq %%rax, %%rdx\n\tandq $1, %%rdx\n\tshrq $1, %%rax\n\torq %%rdx, %%rax\n", label)
+			put("\tcvtsi2%sq %%rax, %%xmm0\n\tadd%s %%xmm0, %%xmm0\n\tjmp %s_done\n%s_small:\n", to, to, label, label)
+		}
+		put("\tcvtsi2%sq %%rax, %%xmm0\n", to)
+		if op == UnsignedToF32 || op == UnsignedToF64 {
+			put("%s_done:\n", label)
+		}
+		put("\t%s\n", move)
+	case FloatToI32, FloatToU32:
+		from := "sd"
+		if v.Imm == 32 {
+			from = "ss"
+		}
+		// cvtt truncates before the range check. Invalid inputs return
+		// INT64_MIN, which is outside either 32-bit target range.
+		put("\tcvtt%s2siq %d(%%rsp), %%rax\n", from, slot(v.A))
+		if op == FloatToI32 {
+			put("\tmovslq %%eax, %%rcx\n")
+		} else {
+			put("\tmovl %%eax, %%ecx\n")
+		}
+		put("\tcmpq %%rcx, %%rax\n\tje %s_ok\n\tcall %s@PLT\n\tud2\n%s_ok:\n", label, linuxRuntimeName(v.Op), label)
 	case PrintF64:
 		if narrow {
 			put("\tcvtss2sd %d(%%rsp), %%xmm0\n", slot(v.A))

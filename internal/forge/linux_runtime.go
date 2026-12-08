@@ -28,7 +28,7 @@ func linuxRuntimeName(op Op) string {
 		return "__aevix_stderr_line"
 	case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32:
 		return "__aevix_invalid_integer_arithmetic"
-	case CheckI32, CheckU32, CheckU8, CheckNonnegative:
+	case CheckI32, CheckU32, CheckU8, CheckNonnegative, FloatToI32, FloatToU32:
 		return "__aevix_invalid_numeric_conversion"
 	case BytesToText:
 		return "__aevix_string_from_bytes"

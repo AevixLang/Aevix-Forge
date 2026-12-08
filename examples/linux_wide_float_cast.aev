@@ -1,0 +1,5 @@
+let max: u64 = 18446744073709551615;
+let threshold: u64 = 9223372036854775809;
+let negative: i64 = -9223372036854775808;
+print to_f64(max), to_f32(max);
+print to_f64(threshold), to_f32(threshold), to_f64(negative), to_f32(negative);

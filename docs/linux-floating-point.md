@@ -4,8 +4,9 @@ Standalone programs can combine local f32 and f64 values with scalar
 arithmetic, ordered comparisons, conversions between the two widths,
 and printing. SSE rounds each operation at the selected width. Narrow
 outputs are promoted to double when passed to the SysV variadic printf.
-Private floating argument/return ABI, float-to-integer conversions, and
-floating arrays are separate work; they are not enabled by this change.
+Checked conversions support signed/unsigned integer inputs to float and
+truncating, range-checked conversion from float to i32/u32. Private
+floating argument/return ABI and floating arrays are separate work.
 
 Run the shipped examples local_f64, local_f32 and linux_float_edges with
 the native Forge and pinned Aevix/LLVM toolchains and compare stdout,

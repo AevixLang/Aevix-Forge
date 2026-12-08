@@ -89,7 +89,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 			switch v.Op {
 			case Const, Add, Sub, Mul, Eq, Ult, Slt, Slt32, ConditionWord, SignI32, ZeroU32, Call, LoadCell, StoreCell:
 			case F64Const, LoadF64, StoreF64, AddF64, SubF64, MulF64, DivF64, NegF64, CmpF64, PrintF64,
-				F32Const, LoadF32, StoreF32, AddF32, SubF32, MulF32, DivF32, NegF32, CmpF32, PrintF32, WidenF32, NarrowF64:
+				F32Const, LoadF32, StoreF32, AddF32, SubF32, MulF32, DivF32, NegF32, CmpF32, PrintF32, WidenF32, NarrowF64, SignedToF32, SignedToF64, UnsignedToF32, UnsignedToF64, FloatToI32, FloatToU32:
 				if !program {
 					return fmt.Errorf("Linux floating operations require a standalone program")
 				}
@@ -310,8 +310,8 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			}
 			switch v.Op {
 			case F64Const, LoadF64, StoreF64, AddF64, SubF64, MulF64, DivF64, NegF64, CmpF64, PrintF64,
-				F32Const, LoadF32, StoreF32, AddF32, SubF32, MulF32, DivF32, NegF32, CmpF32, PrintF32, WidenF32, NarrowF64:
-				if !emitLinuxLocalFloat(out, v, slot, cell) {
+				F32Const, LoadF32, StoreF32, AddF32, SubF32, MulF32, DivF32, NegF32, CmpF32, PrintF32, WidenF32, NarrowF64, SignedToF32, SignedToF64, UnsignedToF32, UnsignedToF64, FloatToI32, FloatToU32:
+				if !emitLinuxLocalFloat(out, v, slot, cell, fmt.Sprintf(".Lforge_linux_fp_%d_%d_%d", index, i, j)) {
 					continue
 				}
 			case Const:

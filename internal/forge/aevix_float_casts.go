@@ -43,6 +43,8 @@ func (l *aevLower) toFloat(c *aevCursor, source *aevNode, depth, width int) (int
 		lower = l.exprI32
 	} else if l.isU32Expr(c, source, depth) {
 		lower, op = l.exprU32, UnsignedToF64
+	} else if l.isU64Expr(c, source, depth) {
+		lower, op = l.exprU64, UnsignedToF64
 	}
 	value, err := lower(c, source, depth)
 	if err != nil {
