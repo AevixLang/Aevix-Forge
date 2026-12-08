@@ -206,6 +206,10 @@ type cleanupFrame struct {
 }
 
 type aevLower struct {
+	textScratchActive bool
+	textScratchOwner  int
+	textScratchNext   int
+	textScratch       [17][]int
 	textDepth         int
 	structTextFields  map[int]int
 	structSliceFields map[[2]int]int // local record base and declared field to string slice descriptor
@@ -1618,9 +1622,44 @@ func (l *aevLower) isText(ref CellRef) bool {
 	return !ref.Incoming && l.flow.TextCells&(uint64(1)<<ref.Index) != 0
 }
 
+// Consumptive I/O receives string contents, not a local descriptor address.
+// Its expression temporaries cannot be referenced after the synchronous call.
+// Never pool lexical slots or share scratch storage across epoch owners.
+func (l *aevLower) consumeText(c *aevCursor, n *aevNode, op Op, handle int) (int, error) {
+	if !l.textScratchActive {
+		l.textScratchActive = true
+		l.textScratchOwner = textCellOwner(c)
+		l.textScratchNext = 0
+		defer func() { l.textScratchActive = false }()
+	}
+	text, err := l.textOperand(c, n)
+	if err != nil {
+		return 0, err
+	}
+	if op == FilePut {
+		return l.append(c, Inst{Op: op, A: handle, B: text})
+	}
+	return l.append(c, Inst{Op: op, A: text})
+}
+
+func textCellOwner(c *aevCursor) int {
+	if len(c.scopes) > 0 {
+		return c.scopes[len(c.scopes)-1]
+	}
+	return 0
+}
+
 func (l *aevLower) newTextCell(c *aevCursor) (int, error) {
 	if !l.allowPrint {
 		return 0, fmt.Errorf("string values require a standalone Aevix program")
+	}
+	owner := textCellOwner(c)
+	scratch := l.textScratchActive && owner == l.textScratchOwner
+	if scratch {
+		if i := l.textScratchNext; i < len(l.textScratch[owner]) {
+			l.textScratchNext++
+			return l.textScratch[owner][i], nil
+		}
 	}
 	if len(l.flow.Texts) == 0 {
 		l.flow.Texts = []string{""}
@@ -1631,11 +1670,15 @@ func (l *aevLower) newTextCell(c *aevCursor) (int, error) {
 	i := l.flow.Cells
 	l.flow.Cells++
 	l.flow.TextCells |= uint64(1) << i
-	if len(c.scopes) > 0 {
+	if owner != 0 {
 		if l.flow.TextOwners == nil {
 			l.flow.TextOwners = make(map[int]int)
 		}
-		l.flow.TextOwners[i] = c.scopes[len(c.scopes)-1]
+		l.flow.TextOwners[i] = owner
+	}
+	if scratch {
+		l.textScratch[owner] = append(l.textScratch[owner], i)
+		l.textScratchNext++
 	}
 	return i, nil
 }
@@ -1878,11 +1921,7 @@ func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
 		}
 	}
 	if l.isTextExpr(c, n) {
-		slot, err := l.textOperand(c, n)
-		if err != nil {
-			return nil, err
-		}
-		_, err = l.append(c, Inst{Op: PrintTextCell, A: slot})
+		_, err := l.consumeText(c, n, PrintTextCell, 0)
 		return c, err
 	}
 	if !isBool {

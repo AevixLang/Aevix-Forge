@@ -117,22 +117,14 @@ func (l *aevLower) runtimeBool(c *aevCursor, n *aevNode) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		text, err := l.textOperand(c, &n.Args[1])
-		if err != nil {
-			return 0, err
-		}
-		return l.append(c, Inst{Op: FilePut, A: handle, B: text})
+		return l.consumeText(c, &n.Args[1], FilePut, handle)
 	}
 	if n.Callee == "stderr_line" || n.Callee == "stdout_put" {
-		text, err := l.textOperand(c, &n.Args[0])
-		if err != nil {
-			return 0, err
-		}
 		op := StderrLine
 		if n.Callee == "stdout_put" {
 			op = StdoutPut
 		}
-		return l.append(c, Inst{Op: op, A: text})
+		return l.consumeText(c, &n.Args[0], op, 0)
 	}
 	handle, err := l.i32Operand(c, &n.Args[0], 0)
 	if err != nil {
