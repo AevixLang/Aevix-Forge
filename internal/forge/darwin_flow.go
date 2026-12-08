@@ -291,6 +291,15 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	for i := arrayBase; i < savedBase; i++ {
 		put("\tstr xzr, [sp, #%d]\n", 8*i)
 	}
+	sliceLane := func(reg, id, member int) {
+		base := sliceBase + 2*id
+		if f.isSliceRef(id) {
+			load(reg, base)
+			put("\tldr x%d, [x%d, #%d]\n", reg, reg, member*8)
+		} else {
+			load(reg, base+member)
+		}
+	}
 	var incomingTexts uint64
 	lane := 0
 	for i := 0; i < f.Blocks[0].Params; i++ {
@@ -585,19 +594,24 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				}
 				continue
 			case InitSliceView, RebindSliceView:
-				load(9, sliceBase+2*v.A)
-				load(10, sliceBase+2*v.A+1)
+				sliceLane(9, v.A, 0)
+				sliceLane(10, v.A, 1)
 				target := sliceBase + 2*int(v.Imm)
-				store(9, target)
-				store(10, target+1)
+				if f.isSliceRef(int(v.Imm)) {
+					load(11, target)
+					put("\tstp x9, x10, [x11]\n")
+				} else {
+					store(9, target)
+					store(10, target+1)
+				}
 				continue
 			case LenSlice:
-				load(9, sliceBase+2*int(v.Imm)+1)
+				sliceLane(9, int(v.Imm), 1)
 				write(9, b.Params+j)
 				continue
 			case CheckSliceIndex:
 				read(9, v.A)
-				load(10, sliceBase+2*int(v.Imm)+1)
+				sliceLane(10, int(v.Imm), 1)
 				label := fmt.Sprintf("Lforge_slice_%d_%d_%d_ok", index, i, j)
 				put("\tcmp w9, w10\n\tb.lo %s\n", label)
 				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tstr x10, [sp, #8]\n")
@@ -607,7 +621,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				continue
 			case LoadTextSliceElement, StoreTextSliceElement:
 				read(9, v.A)
-				load(10, sliceBase+2*int(v.Imm))
+				sliceLane(10, int(v.Imm), 0)
 				put("\tadd x10, x10, x9, lsl #4\n")
 				if v.Op == LoadTextSliceElement {
 					put("\tldp x9, x11, [x10]\n\tadrp x12, Lforge_text_%d_0@PAGE\n\tadd x12, x12, Lforge_text_%d_0@PAGEOFF\n\tcmp x11, #0\n\tcsel x9, x9, x12, ne\n", index, index)
@@ -621,7 +635,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				continue
 			case LoadSliceElement, StoreSliceElement:
 				read(9, v.A)
-				load(10, sliceBase+2*int(v.Imm))
+				sliceLane(10, int(v.Imm), 0)
 				wide := f.sliceElementBytes(int(v.Imm)) == 8
 				if v.Op == LoadSliceElement {
 					if wide {
@@ -977,8 +991,19 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 						continue
 					}
 					if id, ok := call.Slices[arg]; ok {
-						load(lane, sliceBase+2*id)
-						load(lane+1, sliceBase+2*id+1)
+						callee := functions[call.Callee]
+						if callee.isSliceRef(callee.SliceParams[arg]) {
+							base := sliceBase + 2*id
+							if f.isSliceRef(id) {
+								load(lane, base)
+							} else {
+								put("\tadd x%d, sp, #%d\n", lane, 8*base)
+							}
+							put("\tmov x%d, xzr\n", lane+1)
+						} else {
+							sliceLane(lane, id, 0)
+							sliceLane(lane+1, id, 1)
+						}
 						lane += 2
 						continue
 					}

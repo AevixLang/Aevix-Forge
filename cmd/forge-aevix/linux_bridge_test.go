@@ -844,3 +844,7 @@ func TestNativeStringHash(t *testing.T) {
 func TestWiderRecordReturn(t *testing.T) {
 	checkStandalone(t, "wider_record_return.aev", "0 3 5 9\n0 4 7 9\n")
 }
+
+func TestBorrowedNumericRebind(t *testing.T) {
+	checkStandalone(t, "borrowed_numeric_rebind.aev", "4 42 2\n2 19 2\n2 19 7\n7 19 7\n42 4\n")
+}

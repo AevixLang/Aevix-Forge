@@ -186,6 +186,7 @@ type Flow struct {
 	Slices            int         // separately stored, non-addressable i64 slice descriptors
 	SliceParams       map[int]int // logical entry parameter to incoming descriptor
 	SliceOwners       map[int]int // descriptor to local epoch site; missing means root
+	SliceRefParams    uint8       // numeric borrowed descriptors passed by address, not backing storage
 	SliceViews        uint8       // writable numeric root descriptors; backing allocations stay owned
 	SliceNarrow       uint8       // descriptors with 32-bit elements
 	MutableTextParams uint8       // borrowed string descriptors allowed to receive caller-lifetime strings
@@ -223,6 +224,12 @@ func (f Flow) isBorrowedSlice(id int) bool {
 	return false
 }
 
+func (f Flow) isSliceRef(id int) bool { return f.SliceRefParams&(1<<id) != 0 }
+
+func (f Flow) canRebindNumericSlice(id int) bool {
+	return (f.SliceRefParams|f.SliceViews)&(1<<id) != 0
+}
+
 func (f Flow) canWriteTextSlice(id int) bool {
 	return !f.isBorrowedSlice(id) || f.MutableTextParams&(1<<id) != 0
 }
@@ -243,7 +250,7 @@ func (f Flow) sliceElementBytes(id int) int {
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
 func (f Flow) Verify() error {
-	if f.MutableTextParams != 0 || f.TextResult || f.SliceResult != 0 || f.SliceResult2 != 0 || f.SliceResult3 != 0 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
+	if f.SliceRefParams != 0 || f.MutableTextParams != 0 || f.TextResult || f.SliceResult != 0 || f.SliceResult2 != 0 || f.SliceResult3 != 0 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
 		return fmt.Errorf("standalone flow requires word return and by-value parameters")
 	}
 	return f.verify(nil, false)
@@ -262,7 +269,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if f.Slices < 0 || f.Slices > 8 {
 		return fmt.Errorf("expected at most eight slice descriptors")
 	}
-	if (f.SliceNarrow|f.SliceText|f.SliceViews)>>f.Slices != 0 || f.SliceViews&f.SliceText != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 || f.SliceText&f.SliceNarrow != 0 || (!allowPrint && f.SliceText != 0) {
+	if (f.SliceNarrow|f.SliceText|f.SliceViews|f.SliceRefParams)>>f.Slices != 0 || f.SliceViews&f.SliceText != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 || f.SliceText&f.SliceNarrow != 0 || (!allowPrint && f.SliceText != 0) {
 		return fmt.Errorf("invalid slice element widths")
 	}
 	validSlice := func(id int64) bool { return id >= 0 && id < int64(f.Slices) }
@@ -432,14 +439,16 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			case InitSliceView, RebindSliceView:
 				target, source := int(v.Imm), v.A
 				if !allowPrint || !validSlice(v.Imm) || !validSlice(int64(source)) || v.B != 0 || target == source ||
-					f.SliceViews&(1<<target) == 0 || f.sliceKind(target) != f.sliceKind(source) ||
-					f.SliceOwners[target] != 0 || f.SliceOwners[source] != 0 || f.isBorrowedSlice(target) || f.isBorrowedSlice(source) {
+					!f.canRebindNumericSlice(target) || f.sliceKind(target) != f.sliceKind(source) ||
+					f.SliceOwners[target] != 0 || f.SliceOwners[source] != 0 ||
+					(f.isBorrowedSlice(target) && (v.Op == InitSliceView || !f.isSliceRef(target))) ||
+					(f.isBorrowedSlice(source) && !f.isSliceRef(source)) {
 					return fmt.Errorf("block %d value %d: numeric slice view needs distinct local root descriptors of the same kind", i, here)
 				}
 				kinds[here] = unavailable
 				// Rebinding can shorten a view. No old bounds proof survives.
 				for id := range kinds[:here] {
-					if kinds[id] == checkedSliceIndex && arrayFor[id] == v.Imm {
+					if kinds[id] == checkedSliceIndex && (arrayFor[id] == v.Imm || f.isSliceRef(target)) {
 						kinds[id] = unavailable
 					}
 				}
@@ -635,6 +644,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("block %d value %d: call argument count mismatch", i, here)
 				}
 				refs, borrowed, texts := 0, 0, 0
+				var mutableDescriptors uint8
 				var bound [8]CellRef
 				for pos, arg := range target.Args {
 					if sig.refs&(1<<pos) != 0 {
@@ -657,6 +667,13 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 						if sig.mutableText&(1<<pos) != 0 && !f.canWriteTextSlice(id) {
 							return fmt.Errorf("block %d value %d: writable text slice needs writable backing", i, here)
 						}
+						if sig.sliceRefs&(1<<pos) != 0 {
+							mask := uint8(1) << id
+							if mutableDescriptors&mask != 0 || !f.canRebindNumericSlice(id) || f.SliceOwners[id] != 0 {
+								return fmt.Errorf("block %d value %d: numeric slice reference requires distinct writable root descriptor", i, here)
+							}
+							mutableDescriptors |= mask
+						}
 						borrowed++
 					} else if sig.texts&(1<<pos) != 0 {
 						slot, ok := target.Texts[pos]
@@ -674,6 +691,13 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 						}
 					} else if !isWord(arg, here) {
 						return fmt.Errorf("block %d value %d: call needs prior word operands", i, here)
+					}
+				}
+				if mutableDescriptors != 0 {
+					for id := range kinds[:here] {
+						if kinds[id] == checkedSliceIndex {
+							kinds[id] = unavailable
+						}
 					}
 				}
 				if refs != len(target.Refs) {

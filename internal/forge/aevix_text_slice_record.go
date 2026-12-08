@@ -30,7 +30,7 @@ func (l *aevLower) assignSliceRecord(c *aevCursor, base int, typ string, rhs *ae
 			if !ok {
 				return nil, fmt.Errorf("source record lacks a slice descriptor")
 			}
-			if l.ownsNumericRoot(id) && base != l.recordBaseForView() {
+			if (l.ownsNumericRoot(id) && base != l.recordBaseForView()) || l.flow.isSliceRef(id) {
 				var err error
 				id, err = l.snapshotNumericView(c, id)
 				if err != nil {
@@ -76,7 +76,7 @@ func (l *aevLower) assignSliceRecord(c *aevCursor, base int, typ string, rhs *ae
 			if !ok || l.sliceType(id) != element {
 				return nil, fmt.Errorf("slice record requires a dynamic slice of the declared element type")
 			}
-			if l.ownsNumericRoot(id) && base != l.recordBaseForView() {
+			if (l.ownsNumericRoot(id) && base != l.recordBaseForView()) || l.flow.isSliceRef(id) {
 				id, err = l.snapshotNumericView(c, id)
 				if err != nil {
 					return nil, err

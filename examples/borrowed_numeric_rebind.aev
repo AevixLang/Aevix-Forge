@@ -1,0 +1,18 @@
+struct Buffer { data: int[], cap: int }
+func resize_buffer(target: ref Buffer, size: int) {
+    let before = target.data;
+    target.data = new int[size];
+    target.cap = size;
+    target.data[0] = 19;
+    print len(before), before[0], len(target.data);
+}
+func forward(target: ref Buffer, size: int) { resize_buffer(target, size); }
+func use(target: Buffer) { print len(target.data), target.data[0], target.cap; }
+let initial = new int[4];
+initial[0] = 42;
+let data = Buffer { initial, 4 };
+forward(data, 2);
+use(data);
+forward(data, 7);
+use(data);
+print initial[0], len(initial);

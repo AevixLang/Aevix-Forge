@@ -17,7 +17,7 @@ func (l *aevLower) recordBaseForView() int {
 }
 
 func (l *aevLower) snapshotNumericView(c *aevCursor, source int) (int, error) {
-	if !l.ownsNumericRoot(source) {
+	if !l.ownsNumericRoot(source) && !l.flow.isSliceRef(source) {
 		return 0, fmt.Errorf("numeric slice view requires local root storage")
 	}
 	// The frame view owns no storage. An immutable local snapshot may refer to
@@ -42,11 +42,26 @@ func (l *aevLower) snapshotNumericView(c *aevCursor, source int) (int, error) {
 func (l *aevLower) rebindRecordSlice(c *aevCursor, dst *aevNode, op string, raw json.RawMessage) error {
 	var rhs aevNode
 	dest, ok := l.localSlice(c, dst)
-	if !ok || op != "=" || l.flow.SliceViews&(1<<dest) == 0 || json.Unmarshal(raw, &rhs) != nil {
+	if !ok || op != "=" || !l.flow.canRebindNumericSlice(dest) || json.Unmarshal(raw, &rhs) != nil {
 		return fmt.Errorf("only owned root numeric slice fields can be rebound")
 	}
 	source, ok := l.localSlice(c, &rhs)
-	if !ok || !l.ownsNumericRoot(source) || l.sliceType(source) != l.sliceType(dest) {
+	if !ok && rhs.Type == "New" && rhs.Size != nil && len(c.scopes) == 0 {
+		element := rhs.Base
+		if element == "int" {
+			element = "i32"
+		}
+		if element != l.sliceType(dest) {
+			return fmt.Errorf("numeric field replacement needs matching element type")
+		}
+		var err error
+		source, err = l.allocateSlice(c, element, rhs.Size, 0)
+		if err != nil {
+			return err
+		}
+		ok = true
+	}
+	if !ok || (!l.ownsNumericRoot(source) && !l.flow.isSliceRef(source)) || l.sliceType(source) != l.sliceType(dest) {
 		return fmt.Errorf("numeric field replacement needs a matching local root slice")
 	}
 	if source == dest {
