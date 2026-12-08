@@ -880,3 +880,7 @@ func TestPackedByteSlices(t *testing.T) {
 func TestCopyByteSliceToText(t *testing.T) {
 	checkStandalone(t, "byte_to_text.aev", "Aé 3 195 169 90\n0 0 0 0\n2 0 255\n")
 }
+
+func TestBoundedStreamInput(t *testing.T) {
+	checkStandalone(t, "stream_input.aev", "0 0 0 -1 -1 -1 true\ntrue true\n")
+}

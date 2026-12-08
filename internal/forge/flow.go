@@ -110,6 +110,8 @@ const (
 	InitEmptySlice        // Imm: descriptor initialized to an empty typed slice
 	InitSliceView         // A: source descriptor; Imm: fresh frame view descriptor
 	RebindSliceView       // A: source descriptor; Imm: initialized frame view descriptor
+	FileStdin             // no operands; returns a borrowed stdin stream handle
+	FileContents          // A: arena text destination, B: handle value, Imm: byte limit value
 	BytesToText           // A: destination string slot; B: u8[] descriptor; Imm: count value ID
 	CheckU8               // A: prior word; guard unsigned byte range
 	SelectTextLiteral     // A: live destination, B: ordinal, Imm: choice table id
@@ -638,7 +640,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("block %d value %d: stream write requires a handle and payload string", i, here)
 				}
 				kinds[here] = condition
-			case FileNext:
+			case FileStdin:
+				if !allowPrint || v.A != 0 || v.B != 0 || v.Imm != 0 {
+					return fmt.Errorf("block %d value %d: stdin requires a standalone program and no operands", i, here)
+				}
+			case FileNext, FileContents:
 				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) || v.Imm < 0 ||
 					v.Imm >= int64(here) || !isWord(int(v.Imm), here) {
 					return fmt.Errorf("block %d value %d: file read requires a text slot, handle and limit", i, here)

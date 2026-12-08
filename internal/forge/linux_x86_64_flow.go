@@ -93,7 +93,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, SubstrText, CharAtText, BytesToText, ParseTextI32, StringHash, FileOpen, FileOpenChecked, FileAtomicOpen, FileStatus, FileClose, FilePut, FileAtomicCommit, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace, StartsText, EndsText:
+			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, SubstrText, CharAtText, BytesToText, ParseTextI32, StringHash, FileOpen, FileOpenChecked, FileAtomicOpen, FileStatus, FileClose, FilePut, FileAtomicCommit, FileStdin, FileContents, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace, StartsText, EndsText:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -521,9 +521,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				} else {
 					put("\ttestl %%eax, %%eax\n\tsetne %%al\n\tmovzbq %%al, %%rax\n")
 				}
-			case FileNext, DirNext:
+			case FileStdin:
+				put("\tcall %s@PLT\n\tmovslq %%eax, %%rax\n", linuxRuntimeName(v.Op))
+			case FileNext, FileContents, DirNext:
 				put("\tmovl %d(%%rsp), %%edi\n", slot(v.B))
-				if v.Op == FileNext {
+				if v.Op != DirNext {
 					put("\tmovl %d(%%rsp), %%esi\n\tsubq $16, %%rsp\n\tmovq %%rsp, %%rdx\n\tleaq 8(%%rsp), %%rcx\n", slot(int(v.Imm)))
 				} else {
 					put("\tsubq $16, %%rsp\n\tmovq %%rsp, %%rsi\n\tleaq 8(%%rsp), %%rdx\n")

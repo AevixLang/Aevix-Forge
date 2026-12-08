@@ -1,0 +1,11 @@
+func read_all(handle: int): string {
+    return file_contents(handle, 4);
+}
+let stream = file_stdin();
+let same = file_stdin();
+epoch {
+    let payload = read_all(stream);
+    print same, file_status(stream), len(payload), byte_at(payload, 0), byte_at(payload, 1), byte_at(payload, 3), file_close(stream);
+}
+let reopened = file_stdin();
+print reopened > 0, file_close(reopened);

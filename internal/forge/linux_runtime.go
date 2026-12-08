@@ -10,6 +10,10 @@ func linuxRuntimeName(op Op) string {
 		return "__aevix_file_status"
 	case FileClose:
 		return "__aevix_file_close"
+	case FileStdin:
+		return "__aevix_file_stdin"
+	case FileContents:
+		return "__aevix_file_contents"
 	case FileNext:
 		return "__aevix_file_next"
 	case DirOpen:
