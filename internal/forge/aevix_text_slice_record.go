@@ -2,14 +2,14 @@ package forge
 
 import "fmt"
 
-func (l *aevLower) recordSliceField(base, id int) {
+func (l *aevLower) recordSliceField(base, field, id int) {
 	if l.structSliceFields == nil {
-		l.structSliceFields = make(map[int]int)
+		l.structSliceFields = make(map[[2]int]int)
 	}
-	l.structSliceFields[base] = id
+	l.structSliceFields[[2]int{base, field}] = id
 }
 
-// The trailing slice descriptor is immutable on a local record binding.
+// Each slice descriptor is immutable on a local record binding.
 // Elements remain mutable when the descriptor is locally owned. Copies keep
 // slice aliasing while the scalar fields are copied by value.
 func (l *aevLower) assignTextSliceRecord(c *aevCursor, base int, typ string, rhs *aevNode, fresh bool) (*aevCursor, error) {
@@ -26,11 +26,13 @@ func (l *aevLower) assignTextSliceRecord(c *aevCursor, base int, typ string, rhs
 		if !ok || sourceType != typ {
 			return nil, fmt.Errorf("text slice record copy requires a matching local record")
 		}
-		id, ok := l.structSliceFields[source.Index]
-		if !ok {
-			return nil, fmt.Errorf("source record lacks a text slice descriptor")
+		for _, field := range layout.textSliceIndices {
+			id, ok := l.structSliceFields[[2]int{source.Index, field}]
+			if !ok {
+				return nil, fmt.Errorf("source record lacks a text slice descriptor")
+			}
+			l.recordSliceField(base, field, id)
 		}
-		l.recordSliceField(base, id)
 		for i := 0; i < words; i++ {
 			value, err := l.memory(c, LoadCell, CellRef{Index: source.Index + i}, 0)
 			if err != nil {
@@ -48,7 +50,7 @@ func (l *aevLower) assignTextSliceRecord(c *aevCursor, base int, typ string, rhs
 	}
 	for field := range layout.order {
 		node := &rhs.Args[order[field]]
-		if field == layout.textSliceIndex {
+		if layout.types[field] == "string[]" {
 			id, ok := l.localSlice(c, node)
 			if !ok && node.Type == "New" && node.Base == "string" && node.Size != nil {
 				id, err = l.allocateSlice(c, "string", node.Size, 0)
@@ -60,7 +62,7 @@ func (l *aevLower) assignTextSliceRecord(c *aevCursor, base int, typ string, rhs
 			if !ok || !l.flow.isTextSlice(id) {
 				return nil, fmt.Errorf("text slice record requires a dynamic string slice")
 			}
-			l.recordSliceField(base, id)
+			l.recordSliceField(base, field, id)
 			continue
 		}
 		dest := CellRef{Index: base + layout.scalarPosition(field)}

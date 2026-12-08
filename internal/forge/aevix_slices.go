@@ -79,7 +79,7 @@ func (l *aevLower) localSlice(c *aevCursor, n *aevNode) (int, bool) {
 		if !ok || layout.types[offset] != "string[]" {
 			return 0, false
 		}
-		id, ok := l.structSliceFields[base.Index]
+		id, ok := l.structSliceFields[[2]int{base.Index, offset}]
 		return id, ok
 	}
 	if n == nil || n.Type != "Variable" {

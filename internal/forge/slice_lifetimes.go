@@ -32,14 +32,17 @@ func (f Flow) verifySliceLifetimes() error {
 			edges[id] |= uint64(1) << b.End.No.To
 		}
 		for j, v := range b.Values {
-			descriptor := -1
+			outputs := [...]int{0, 0}
 			if v.Op == AllocSlice {
-				descriptor = int(v.Imm)
+				outputs[0] = int(v.Imm) + 1
+			} else if v.Op == Call {
+				outputs = [...]int{b.Calls[j].TextSliceOut, b.Calls[j].TextSliceOut2}
 			}
-			if v.Op == Call && b.Calls[j].TextSliceOut != 0 {
-				descriptor = b.Calls[j].TextSliceOut - 1
-			}
-			if descriptor >= 0 {
+			for _, output := range outputs {
+				if output == 0 {
+					continue
+				}
+				descriptor := output - 1
 				if incoming&(1<<descriptor) != 0 {
 					return fmt.Errorf("cannot allocate incoming slice %d", descriptor)
 				}
@@ -106,10 +109,15 @@ func (f Flow) verifySliceLifetimes() error {
 			}
 		}
 		if f.TextSliceResult && b.End.Op == Ret {
-			descriptor := b.End.Value
-			alloc := sites[descriptor]
-			if id != alloc.block && bypass[descriptor]&(uint64(1)<<id) != 0 {
-				return fmt.Errorf("block %d: returned string slice has no dominating allocation", id)
+			for _, output := range [...]int{b.End.Value + 1, b.End.TextSlice2} {
+				if output == 0 {
+					continue
+				}
+				descriptor := output - 1
+				alloc := sites[descriptor]
+				if id != alloc.block && bypass[descriptor]&(uint64(1)<<id) != 0 {
+					return fmt.Errorf("block %d: returned string slice has no dominating allocation", id)
+				}
 			}
 		}
 	}

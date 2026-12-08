@@ -25,7 +25,7 @@ func (l *aevLower) bindTextSliceCall(c *aevCursor, name string, call *aevNode) e
 	if err != nil {
 		return err
 	}
-	if _, err := l.lowerCallWithRecord(c, call, 0, true, "", 0, id+1); err != nil {
+	if _, err := l.lowerCallWithRecord(c, call, 0, true, "", 0, id+1, 0); err != nil {
 		return err
 	}
 	return l.bindLocalSlice(c, name, id)

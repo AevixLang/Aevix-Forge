@@ -45,3 +45,29 @@ func TestOwnedStringSliceResultProof(t *testing.T) {
 		})
 	}
 }
+
+func TestPairedStringSliceResultProof(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		output int
+		term   int
+		valid  bool
+	}{
+		{"distinct destinations", 2, 2, true},
+		{"source alias is legal", 2, 1, true},
+		{"duplicate destinations", 1, 2, false},
+		{"missing second destination", 0, 2, false},
+		{"missing second source", 2, 0, false},
+		{"invalid second source", 2, 3, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := Module{Program: true, Functions: []Flow{
+				{Slices: 2, SliceText: 3, Blocks: []Block{{Values: []Inst{{Op: Call}, {Op: LenSlice, Imm: 1}}, Calls: map[int]DirectCall{0: {Callee: 1, TextSliceOut: 1, TextSliceOut2: tc.output}}, End: Term{Op: Ret, Value: 1}}}},
+				{Slices: 2, SliceText: 3, TextSliceResult: true, TextSliceResult2: true, Blocks: []Block{{Values: []Inst{{Op: Const, Imm: 2}, {Op: AllocSlice, A: 0}, {Op: AllocSlice, A: 0, Imm: 1}}, End: Term{Op: Ret, Value: 0, TextSlice2: tc.term}}}},
+			}}
+			if err := m.Verify(); (err == nil) != tc.valid {
+				t.Fatalf("want valid=%v, got %v", tc.valid, err)
+			}
+		})
+	}
+}

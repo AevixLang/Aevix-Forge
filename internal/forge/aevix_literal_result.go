@@ -100,7 +100,7 @@ func (l *aevLower) assignLiteralTextCall(c *aevCursor, slot, callee int, n *aevN
 		}
 		l.textChoices[callee] = table
 	}
-	selected, err := l.lowerCallWithRecord(c, n, 0, true, "", 0, 0)
+	selected, err := l.lowerCallWithRecord(c, n, 0, true, "", 0, 0, 0)
 	if err != nil {
 		return err
 	}

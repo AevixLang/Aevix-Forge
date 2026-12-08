@@ -1,0 +1,33 @@
+struct Result {
+    a: string[],
+    count: int,
+    b: string[]
+}
+func mark(code: int): int {
+    print code;
+    return code;
+}
+func distinct(): Result {
+    return Result { b: new string[mark(3)], count: mark(2), a: new string[mark(1)] };
+}
+func forward(): Result {
+    let v = distinct();
+    return v;
+}
+func aliased(): Result {
+    let items = new string[2];
+    return Result { items, 7, items };
+}
+let v = forward();
+v.a[0] = "one";
+v.b[0] = "雪";
+let copied = v;
+copied.count = 8;
+copied.b[1] = "two";
+print v.a[0], v.b[0], v.b[1], len(v.a), len(v.b), v.count, copied.count;
+epoch {
+    let other = aliased();
+    other.b[1] = "shared";
+    print other.a[1], other.count;
+}
+print v.a[0], v.b[1];

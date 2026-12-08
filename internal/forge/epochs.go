@@ -83,7 +83,10 @@ func (f Flow) verifyEpochs() error {
 					return fmt.Errorf("block %d: text slice access would outlive its owner", id)
 				}
 			case Call:
-				if output := b.Calls[j].TextSliceOut; output != 0 {
+				for _, output := range [...]int{b.Calls[j].TextSliceOut, b.Calls[j].TextSliceOut2} {
+					if output == 0 {
+						continue
+					}
 					descriptor := output - 1
 					active := 0
 					if len(stack) > 0 {

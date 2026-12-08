@@ -779,3 +779,7 @@ func TestOwnedStringSliceResults(t *testing.T) {
 func TestOrderedStringSliceRecordFields(t *testing.T) {
 	checkStandalone(t, "ordered_string_slice_record_fields.aev", "1\n2\n3\n1 3 8 雪 2\n")
 }
+
+func TestPairedStringSliceRecordFields(t *testing.T) {
+	checkStandalone(t, "paired_string_slice_record_fields.aev", "1\n2\n3\none 雪 two 1 3 2 8\nshared 7\none two\n")
+}

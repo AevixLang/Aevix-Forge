@@ -200,7 +200,7 @@ type cleanupFrame struct {
 
 type aevLower struct {
 	textDepth         int
-	structSliceFields map[int]int // local record base to sole string slice descriptor
+	structSliceFields map[[2]int]int // local record base and declared field to string slice descriptor
 	u32Cells          uint64
 	u64Cells          uint64
 	arrayCells        map[int]int // lexical cell ID to array ID; never used as scalar storage
@@ -299,6 +299,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 	l.flow.Void = !program && (fn.isVoid() || (resultWords != 0 && !layout.hasTextSlice))
 	l.boolResult = fn.ReturnType == "bool"
 	l.flow.TextSliceResult = fn.ReturnType == "string[]" || layout.hasTextSlice
+	l.flow.TextSliceResult2 = len(layout.textSliceIndices) == 2
 	if fn.ReturnType == "string" {
 		var err error
 		l.textResults, err = literalResults(fn.Body, 0)
@@ -1929,16 +1930,19 @@ func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue b
 	if _, text := l.textCall(n); text && requireValue {
 		return 0, fmt.Errorf("private string result requires a text destination")
 	}
-	return l.lowerCallWithRecord(c, n, depth, requireValue, "", 0, 0)
+	return l.lowerCallWithRecord(c, n, depth, requireValue, "", 0, 0, 0)
 }
 
-func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requireValue bool, outType string, outBase int, textSliceOut int) (int, error) {
+func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requireValue bool, outType string, outBase int, textSliceOut, textSliceOut2 int) (int, error) {
 
 	callee, ok := l.symbols[n.Callee]
 	if !ok || (requireValue && l.decls[callee].isVoid()) || len(n.Args) != len(l.decls[callee].Params) {
 		return 0, fmt.Errorf("unsupported Aevix call to %q", n.Callee)
 	}
 	recordType := l.decls[callee].ReturnType
+	if (len(l.structs[recordType].textSliceIndices) == 2) != (textSliceOut2 != 0) {
+		return 0, fmt.Errorf("call to %q requires matching second text slice result binding", n.Callee)
+	}
 	if (recordType == "string[]" || l.structs[recordType].hasTextSlice) != (textSliceOut != 0) {
 		return 0, fmt.Errorf("call to %q requires a matching text slice result binding", n.Callee)
 	}
@@ -2059,7 +2063,7 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 	if b.Calls == nil {
 		b.Calls = make(map[int]DirectCall)
 	}
-	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed, Texts: texts, TextSliceOut: textSliceOut}
+	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed, Texts: texts, TextSliceOut: textSliceOut, TextSliceOut2: textSliceOut2}
 	b.Values = append(b.Values, Inst{Op: Call})
 	return b.Params + j, nil
 }

@@ -131,9 +131,10 @@ type Edge struct {
 	Args []int
 }
 type Term struct {
-	Op      TermOp
-	Value   int
-	Yes, No Edge
+	Op         TermOp
+	Value      int
+	TextSlice2 int // second returned descriptor, one-based; zero when absent
+	Yes, No    Edge
 }
 type Block struct {
 	Params int
@@ -150,6 +151,7 @@ type Flow struct {
 	U64Args          uint8 // private call boundary: unsigned machine words, without extension
 	U64Result        bool
 	Void             bool
+	TextSliceResult2 bool     // a second owned descriptor in Term.TextSlice2
 	TextSliceResult  bool     // Ret.Value refers to an owned text slice descriptor, not an SSA word
 	Texts            []string // function-local interned UTF-8 bytes, for program modules
 	TextChoiceTables [][]int  // each table maps finite ordinals to interned literal IDs
@@ -212,7 +214,7 @@ func (f Flow) sliceElementBytes(id int) int {
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
 func (f Flow) Verify() error {
-	if f.TextSliceResult || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
+	if f.TextSliceResult || f.TextSliceResult2 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
 		return fmt.Errorf("standalone flow requires word return and by-value parameters")
 	}
 	return f.verify(nil, false)
@@ -636,6 +638,19 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				} else if target.TextSliceOut != 0 {
 					return fmt.Errorf("unexpected text slice result destination")
 				}
+				second := target.TextSliceOut2 - 1
+				if sig.textSliceResult2 {
+					if target.TextSliceOut2 <= 0 || !validSlice(int64(second)) || !f.isTextSlice(second) || f.isBorrowedSlice(second) || second == out {
+						return fmt.Errorf("block %d value %d: second text slice result needs a distinct local descriptor", i, here)
+					}
+					for _, id := range target.Slices {
+						if second == id {
+							return fmt.Errorf("second text slice result aliases a borrowed argument")
+						}
+					}
+				} else if target.TextSliceOut2 != 0 {
+					return fmt.Errorf("unexpected second text slice result destination")
+				}
 				if sig.void || sig.textSliceResult {
 					kinds[here] = unavailable
 				} else if sig.floatResult == 32 {
@@ -685,11 +700,20 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			return nil
 		}
 		t := b.End
+		if t.TextSlice2 != 0 && (t.Op != Ret || !f.TextSliceResult2) {
+			return fmt.Errorf("block %d: unexpected second text slice result", i)
+		}
 		switch t.Op {
 		case Ret:
 			if f.TextSliceResult {
 				if !validSlice(int64(t.Value)) || !f.isTextSlice(t.Value) || f.isBorrowedSlice(t.Value) || f.SliceOwners[t.Value] != 0 {
 					return fmt.Errorf("block %d: return requires an owned root string slice", i)
+				}
+				if f.TextSliceResult2 {
+					second := t.TextSlice2 - 1
+					if t.TextSlice2 <= 0 || !validSlice(int64(second)) || !f.isTextSlice(second) || f.isBorrowedSlice(second) || f.SliceOwners[second] != 0 {
+						return fmt.Errorf("block %d: second return requires an owned root string slice", i)
+					}
 				}
 			} else if f.Void {
 				if t.Value != -1 {

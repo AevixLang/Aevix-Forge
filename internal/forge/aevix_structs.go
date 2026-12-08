@@ -6,17 +6,17 @@ import (
 )
 
 type structLayout struct {
-	order          []string
-	types          []string
-	offsets        map[string]int
-	hasBool        bool
-	hasTextSlice   bool // at most one typed string slice field
-	textSliceIndex int
+	order            []string
+	types            []string
+	offsets          map[string]int
+	hasBool          bool
+	hasTextSlice     bool // at most one typed string slice field
+	textSliceIndices []int
 }
 
 func (s structLayout) scalarWords() int {
 	if s.hasTextSlice {
-		return len(s.order) - 1
+		return len(s.order) - len(s.textSliceIndices)
 	}
 	return len(s.order)
 }
@@ -33,8 +33,8 @@ func readStructLayout(n aevNode) (structLayout, error) {
 		if typ == "int" {
 			typ = "i32"
 		}
-		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32" && typ != "bool" && (typ != "string[]" || out.hasTextSlice || len(n.Fields) == 1)) {
-			return out, fmt.Errorf("structure %q requires unique named i64, i32, u32 or bool fields with at most one string[]", n.name())
+		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32" && typ != "bool" && (typ != "string[]" || len(out.textSliceIndices) >= 2 || len(n.Fields) == 1)) {
+			return out, fmt.Errorf("structure %q requires unique named i64, i32, u32 or bool fields with at most two string[]", n.name())
 		}
 		out.offsets[name] = i
 		out.order = append(out.order, name)
@@ -42,7 +42,7 @@ func readStructLayout(n aevNode) (structLayout, error) {
 		out.hasBool = out.hasBool || typ == "bool"
 		if typ == "string[]" {
 			out.hasTextSlice = true
-			out.textSliceIndex = i
+			out.textSliceIndices = append(out.textSliceIndices, i)
 		}
 	}
 	return out, nil
@@ -325,8 +325,11 @@ func (l *aevLower) assignField(c *aevCursor, dst *aevNode, op string, raw json.R
 
 // Scalar fields use packed slots independent of the typed slice descriptor.
 func (s structLayout) scalarPosition(field int) int {
-	if s.hasTextSlice && field > s.textSliceIndex {
-		return field - 1
+	position := field
+	for _, index := range s.textSliceIndices {
+		if index < field {
+			position--
+		}
 	}
-	return field
+	return position
 }

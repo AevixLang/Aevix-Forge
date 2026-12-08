@@ -23,19 +23,21 @@ func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *ae
 		out = l.flow.Cells
 		l.flow.Cells += count
 	}
-	textSliceOut := 0
+	var textSliceOut [2]int
 	if l.structs[typ].hasTextSlice {
 		if !fresh {
 			return nil, fmt.Errorf("cannot replace a local text slice record")
 		}
-		id, err := l.reserveTextSliceResult(c)
-		if err != nil {
-			return nil, err
+		for i, field := range l.structs[typ].textSliceIndices {
+			id, err := l.reserveTextSliceResult(c)
+			if err != nil {
+				return nil, err
+			}
+			l.recordSliceField(dest, field, id)
+			textSliceOut[i] = id + 1
 		}
-		l.recordSliceField(dest, id)
-		textSliceOut = id + 1
 	}
-	if _, err := l.lowerCallWithRecord(c, call, 0, false, typ, out, textSliceOut); err != nil {
+	if _, err := l.lowerCallWithRecord(c, call, 0, false, typ, out, textSliceOut[0], textSliceOut[1]); err != nil {
 		return nil, err
 	}
 	if out != dest {
@@ -54,7 +56,7 @@ func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *ae
 
 func (l *aevLower) returnRecord(c *aevCursor, value json.RawMessage) error {
 	// Capture every scalar before defer/epoch cleanup, just like by-value
-	// scalar returns. No string, slice, pointer or aggregate alias escapes.
+	// scalar returns. Only verified root-owned string slice descriptors escape.
 	tail, err := l.assignStruct(c, l.recordBase, l.recordResult, value, true)
 	if err != nil {
 		return err
@@ -71,14 +73,18 @@ func (l *aevLower) returnRecord(c *aevCursor, value json.RawMessage) error {
 			return err
 		}
 	}
-	valueID := -1
-	if l.flow.TextSliceResult {
-		var ok bool
-		valueID, ok = l.structSliceFields[l.recordBase]
-		if !ok || l.flow.SliceOwners[valueID] != 0 || l.flow.isBorrowedSlice(valueID) || len(c.scopes) != 0 {
+	end := Term{Op: Ret, Value: -1}
+	for i, field := range l.structs[l.recordResult].textSliceIndices {
+		id, ok := l.structSliceFields[[2]int{l.recordBase, field}]
+		if !ok || l.flow.SliceOwners[id] != 0 || l.flow.isBorrowedSlice(id) || len(c.scopes) != 0 {
 			return fmt.Errorf("record result requires an owned root string slice")
 		}
+		if i == 0 {
+			end.Value = id
+		} else {
+			end.TextSlice2 = id + 1
+		}
 	}
-	l.flow.Blocks[tail.block].End = Term{Op: Ret, Value: valueID}
+	l.flow.Blocks[tail.block].End = end
 	return nil
 }

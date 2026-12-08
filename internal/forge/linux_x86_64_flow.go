@@ -575,6 +575,10 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				if call.TextSliceOut != 0 {
 					id := int64(call.TextSliceOut - 1)
 					put("\tmovq %%rax, %d(%%rsp)\n\tmovq %%rdx, %d(%%rsp)\n", slicePtr(id), sliceLen(id))
+					if call.TextSliceOut2 != 0 {
+						second := int64(call.TextSliceOut2 - 1)
+						put("\tmovq %%r8, %d(%%rsp)\n\tmovq %%r9, %d(%%rsp)\n", slicePtr(second), sliceLen(second))
+					}
 					continue
 				}
 				if functions[call.Callee].Void {
@@ -589,6 +593,10 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case f.TextSliceResult:
 				id := int64(b.End.Value)
 				put("\tmovq %d(%%rsp), %%rax\n\tmovq %d(%%rsp), %%rdx\n", slicePtr(id), sliceLen(id))
+				if f.TextSliceResult2 {
+					second := int64(b.End.TextSlice2 - 1)
+					put("\tmovq %d(%%rsp), %%r8\n\tmovq %d(%%rsp), %%r9\n", slicePtr(second), sliceLen(second))
+				}
 			case f.Void:
 				// No result is read for a verified private void return.
 			case f.I32Result:
