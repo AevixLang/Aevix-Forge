@@ -1,0 +1,11 @@
+func is_tsv(name: string): bool {
+    return endswith(name, ".tsv");
+}
+let name: string = "雪.tsv";
+print startswith(name, "雪"), endswith(name, ".tsv"), is_tsv(name);
+print startswith(name, ""), endswith("", ""), endswith("", "雪"), startswith("雪", "雪.tsv");
+print startswith(name, "雪.t"), endswith(name, "TSV"), endswith(name, "雪.tsv");
+epoch {
+    let derived = name + ".old";
+    print startswith(derived, name), endswith(derived, ".old"), is_tsv(derived);
+}

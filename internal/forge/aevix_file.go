@@ -23,7 +23,7 @@ func isRuntimeBool(n *aevNode) bool {
 	if len(n.RefArgs) != 0 {
 		return false
 	}
-	if n.Callee == "file_replace" {
+	if n.Callee == "file_replace" || n.Callee == "startswith" || n.Callee == "endswith" {
 		return len(n.Args) == 2
 	}
 	return len(n.Args) == 1 && (n.Callee == "file_close" || n.Callee == "dir_close" || n.Callee == "stderr_line" || n.Callee == "stdout_put")
@@ -92,7 +92,7 @@ func (l *aevLower) runtimeBool(c *aevCursor, n *aevNode) (int, error) {
 	if !l.allowPrint {
 		return 0, fmt.Errorf("file I/O requires an Aevix program")
 	}
-	if n.Callee == "file_replace" {
+	if n.Callee == "file_replace" || n.Callee == "startswith" || n.Callee == "endswith" {
 		path, err := l.textOperand(c, &n.Args[0])
 		if err != nil {
 			return 0, err
@@ -101,7 +101,14 @@ func (l *aevLower) runtimeBool(c *aevCursor, n *aevNode) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		return l.append(c, Inst{Op: FileReplace, A: path, B: payload})
+		op := FileReplace
+		if n.Callee == "startswith" {
+			op = StartsText
+		}
+		if n.Callee == "endswith" {
+			op = EndsText
+		}
+		return l.append(c, Inst{Op: op, A: path, B: payload})
 	}
 	if n.Callee == "stderr_line" || n.Callee == "stdout_put" {
 		text, err := l.textOperand(c, &n.Args[0])

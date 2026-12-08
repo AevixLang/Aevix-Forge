@@ -787,3 +787,7 @@ func TestPairedStringSliceRecordFields(t *testing.T) {
 func TestTypedOwnedSliceRecordFields(t *testing.T) {
 	checkStandalone(t, "typed_owned_slice_record_fields.aev", "4 2 -2147483648 2147483647 -7 17\n雪 5000000000 true\n-2147483648 17\n")
 }
+
+func TestStringAffixPredicates(t *testing.T) {
+	checkStandalone(t, "string_affix_predicates.aev", "true true true\ntrue true false false\ntrue false true\ntrue true false\n")
+}

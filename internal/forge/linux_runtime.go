@@ -42,6 +42,10 @@ func linuxRuntimeName(op Op) string {
 		return "__aevix_int_to_str"
 	case FileReplace:
 		return "__aevix_file_replace"
+	case StartsText:
+		return "__aevix_startswith"
+	case EndsText:
+		return "__aevix_endswith"
 	case ParseTextI32:
 		return "__aevix_parse_int"
 	default:

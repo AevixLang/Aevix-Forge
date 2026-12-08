@@ -144,7 +144,7 @@ func (f Flow) verifyEpochs() error {
 				if dest < 0 || src < 0 || src > dest {
 					return fmt.Errorf("block %d: epoch string would outlive its owner", id)
 				}
-			case EqText:
+			case EqText, StartsText, EndsText:
 				if depth(ins.A) < 0 || depth(ins.B) < 0 {
 					return fmt.Errorf("block %d: text comparison outside owner epoch", id)
 				}

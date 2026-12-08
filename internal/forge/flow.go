@@ -99,6 +99,8 @@ const (
 	DirStatus             // A: word handle
 	DirClose              // A: word handle
 	DirNext               // A: arena text destination; B: word handle
+	StartsText            // A and B: live text slots; condition result
+	EndsText              // A and B: live text slots; condition result
 	SelectTextLiteral     // A: live destination, B: ordinal, Imm: choice table id
 )
 
@@ -486,11 +488,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("block %d value %d: invalid literal text choice", i, here)
 				}
 				kinds[here] = unavailable
-			case CopyText, EqText:
+			case CopyText, EqText, StartsText, EndsText:
 				if !textCell(v.A) || !textCell(v.B) {
 					return fmt.Errorf("block %d value %d: expected two string cells", i, here)
 				}
-				if v.Op == EqText {
+				if v.Op != CopyText {
 					kinds[here] = condition
 				} else {
 					kinds[here] = unavailable
