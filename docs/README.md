@@ -30,3 +30,5 @@
 [Forge IR v1 control-flow specification](docs/forge-ir-v1.md).
 
 [Experimental checked Aevix bridge](aevix-bridge.md).
+
+[Catalog correctness and Apple M5 measurements](results/arm64-catalog.md).
