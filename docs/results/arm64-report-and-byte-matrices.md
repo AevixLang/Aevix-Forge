@@ -61,3 +61,20 @@ Seeds: 65877, 31231. Expected output SHA-256:
 
 Reproduction: use `benchmarks/compare_ledger.py --program report --matrix byte-match` with the
 pinned Forge driver, reference/source paths, and seeds listed above.
+
+## Report: experimental signed range inlining
+
+Forge `4fafd91`, Aevix `11fdf8bc70375bd9c9ad71bba933ccdffecde2b2`. Seeds 60479 and 99341.
+The same Report input, process-level samples and output checks were used.
+
+| Setting | Build wall, ms | Execution wall, ms |
+| --- | ---: | ---: |
+| neither | 218.65 / 223.29 | 35.78 / 34.09 |
+| byte-equality | 219.34 / 222.42 | 33.92 / 36.61 |
+| ranges | 219.57 / 222.42 | 38.41 / 37.87 |
+| both | 221.34 / 218.79 | 37.82 / 38.80 |
+| llvm | 267.24 / 267.95 | 30.05 / 29.56 |
+
+Enabling range inlining with byte equality already on made Report take
+9–11% longer to run in the paired samples. It is not enabled by default;
+`-experimental-bool-ranges` allows further controlled experiments.

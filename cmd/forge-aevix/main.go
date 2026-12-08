@@ -21,6 +21,7 @@ func main() {
 	fn := flag.String("function", "", "name of the exported entry function")
 	program := flag.Bool("program", false, "emit a standalone program entry instead of an exported function")
 	disable := flag.String("no-opt", "", "experiment only: comma-separated cell-regs,word-temps,reciprocal-i64,hoist-reciprocal-i64,byte-equality,byte-match,bool-ranges")
+	enableRanges := flag.Bool("experimental-bool-ranges", false, "opt in to research-only signed range inlining")
 	out := flag.String("o", "", "link executable to this path (requires -program)")
 	workspace := flag.String("workspace", "", "absolute root for locally pinned packages; no registry or Git fetches")
 	stdlib := flag.String("stdlib", "", "absolute path to standard-library source from the matching Aevix toolchain")
@@ -44,6 +45,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "forge-aevix:", err)
 		os.Exit(2)
 	}
+	opts.EnableBoolRanges = *enableRanges && !opts.DisableBoolRanges
 	var timings compileTimings
 	if *profile {
 		timings = make(compileTimings)
@@ -192,7 +194,7 @@ func runTargetWithWorkspace(fe, sema, fn, source, target, stdlib, workspace stri
 	}
 	var flow forge.Module
 	if fn == "" {
-		flow, err = forge.LowerCheckedAevixProgramWithOptions(checked, forge.AevixLowerOptions{DisableByteEquality: opts.DisableByteEquality, DisableByteOrdinalMatch: opts.DisableByteOrdinalMatch, DisableBoolRanges: opts.DisableBoolRanges})
+		flow, err = forge.LowerCheckedAevixProgramWithOptions(checked, forge.AevixLowerOptions{DisableByteEquality: opts.DisableByteEquality, DisableByteOrdinalMatch: opts.DisableByteOrdinalMatch, EnableBoolRanges: opts.EnableBoolRanges})
 	} else {
 		flow, err = forge.LowerCheckedAevix(checked, fn)
 	}

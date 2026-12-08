@@ -9,6 +9,7 @@ import (
 // DarwinOptions disables selected code generation optimizations for controlled
 // comparisons. Its zero value is the normal optimized configuration.
 type DarwinOptions struct {
+	EnableBoolRanges          bool
 	DisableBoolRanges         bool
 	DisableByteOrdinalMatch   bool
 	DisableByteEquality       bool

@@ -56,7 +56,7 @@ const MaxCheckedAevixBytes = 1 << 20
 
 // AevixLowerOptions controls optional checked-source transformations.
 type AevixLowerOptions struct {
-	DisableBoolRanges       bool
+	EnableBoolRanges        bool
 	DisableByteOrdinalMatch bool
 	DisableByteEquality     bool
 }

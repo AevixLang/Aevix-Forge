@@ -108,7 +108,7 @@ func i32PredicateSpans(n *aevNode, param string, depth int) ([]i32Span, int, boo
 }
 
 func (l *aevLower) inlineI32RangePredicate(c *aevCursor, n *aevNode, depth int) (int, bool, error) {
-	if l.options.DisableBoolRanges || !l.allowPrint || depth > 30 || len(n.Args) != 1 || len(n.RefArgs) != 0 {
+	if !l.options.EnableBoolRanges || !l.allowPrint || depth > 30 || len(n.Args) != 1 || len(n.RefArgs) != 0 {
 		return 0, false, nil
 	}
 	callee, ok := l.symbols[n.Callee]
