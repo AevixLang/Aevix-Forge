@@ -17,7 +17,7 @@ func sliceAllocation(n aevNode) (*aevNode, string, bool) {
 	if declared == "int[]" {
 		declared = "i32[]"
 	}
-	if (typ != "i64" && typ != "i32" && typ != "u32") || (declared != "" && declared != typ+"[]") {
+	if (typ != "i64" && typ != "i32" && typ != "u32" && typ != "string") || (declared != "" && declared != typ+"[]") {
 		return nil, "", false
 	}
 	return v.Size, typ, true
@@ -52,6 +52,9 @@ func (l *aevLower) bindBorrowedSlice(c *aevCursor, pos int, name, typ string) er
 }
 
 func (l *aevLower) sliceType(id int) string {
+	if l.flow.isTextSlice(id) {
+		return "string"
+	}
 	if l.flow.SliceUnsigned&(1<<id) != 0 {
 		return "u32"
 	}
@@ -148,7 +151,9 @@ func (l *aevLower) declareSlice(c *aevCursor, name, typ string, size *aevNode, d
 		return fmt.Errorf("slice allocation requires root or a direct epoch scope and an available descriptor")
 	}
 	bytes := 8
-	if typ != "i64" {
+	if typ == "string" {
+		bytes = 16
+	} else if typ != "i64" {
 		bytes = 4
 	}
 	literal, constant, err := sliceLiteralLength(size, bytes)
@@ -173,7 +178,9 @@ func (l *aevLower) declareSlice(c *aevCursor, name, typ string, size *aevNode, d
 	}
 	id := l.flow.Slices
 	l.flow.Slices++
-	if typ != "i64" {
+	if typ == "string" {
+		l.flow.SliceText |= 1 << id
+	} else if typ != "i64" {
 		l.flow.SliceNarrow |= 1 << id
 		if typ == "u32" {
 			l.flow.SliceUnsigned |= 1 << id

@@ -15,7 +15,7 @@ func (f Flow) isTextArray(id int) bool {
 func localTextArraySize(n aevNode) int {
 	var expr aevNode
 	if json.Unmarshal(n.Value, &expr) != nil || expr.Type != "New" || expr.Base != "string" ||
-		expr.Size == nil || expr.Size.Type != "Number" {
+		expr.Size == nil || expr.Size.Type != "Number" || (n.VarType != "" && n.VarType != "string[]") {
 		return 0
 	}
 	var size int
@@ -68,5 +68,5 @@ func (l *aevLower) isTextArrayIndex(c *aevCursor, n *aevNode) bool {
 		return false
 	}
 	ref, ok := c.cells[id]
-	return ok && l.isArray(ref) && l.flow.isTextArray(l.arrayCells[ref.Index])
+	return ok && ((l.isArray(ref) && l.flow.isTextArray(l.arrayCells[ref.Index])) || (l.isSlice(ref) && l.flow.isTextSlice(l.sliceCells[ref.Index])))
 }

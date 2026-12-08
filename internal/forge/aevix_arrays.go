@@ -142,6 +142,9 @@ func (l *aevLower) arrayIndex(c *aevCursor, node *aevNode, depth int) (checked, 
 	load, store = LoadElement, StoreElement
 	if l.isSlice(ref) {
 		id, check, load, store = l.sliceCells[ref.Index], CheckSliceIndex, LoadSliceElement, StoreSliceElement
+		if l.flow.isTextSlice(id) {
+			load, store = LoadTextSliceElement, StoreTextSliceElement
+		}
 	} else {
 		id = l.arrayCells[ref.Index]
 		if l.flow.isTextArray(id) {
@@ -172,7 +175,7 @@ func (l *aevLower) loadIndexed(c *aevCursor, node *aevNode, depth int) (int, err
 	if err != nil {
 		return 0, err
 	}
-	if load == LoadTextElement {
+	if load == LoadTextElement || load == LoadTextSliceElement {
 		return 0, fmt.Errorf("text array element requires a string context")
 	}
 	return l.append(c, Inst{Op: load, A: index, Imm: int64(id)})
@@ -197,7 +200,7 @@ func (l *aevLower) assignElement(c *aevCursor, node *aevNode, op string, raw jso
 	if err != nil {
 		return err
 	}
-	if store == StoreTextElement {
+	if store == StoreTextElement || store == StoreTextSliceElement {
 		if op != "=" {
 			return fmt.Errorf("text array elements currently support only plain assignment")
 		}

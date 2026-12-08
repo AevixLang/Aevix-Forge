@@ -542,7 +542,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				base := sliceBase + 2*int(v.Imm)
 				width := f.sliceElementBytes(int(v.Imm))
 				shift := 3
-				if width == 4 {
+				if width == 16 {
+					shift = 4
+				} else if width == 4 {
 					shift = 2
 				}
 				limit := maxSliceLength(width)
@@ -595,6 +597,20 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				put("\tadrp x0, Lforge_array_oob@PAGE\n\tadd x0, x0, Lforge_array_oob@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
 				put("\tmov w0, #1\n\tbl _exit\n\tbrk #0\n%s:\n\tmov w9, w9\n", label)
 				write(9, b.Params+j)
+				continue
+			case LoadTextSliceElement, StoreTextSliceElement:
+				read(9, v.A)
+				load(10, sliceBase+2*int(v.Imm))
+				put("\tadd x10, x10, x9, lsl #4\n")
+				if v.Op == LoadTextSliceElement {
+					put("\tldp x9, x11, [x10]\n\tadrp x12, Lforge_text_%d_0@PAGE\n\tadd x12, x12, Lforge_text_%d_0@PAGEOFF\n\tcmp x11, #0\n\tcsel x9, x9, x12, ne\n", index, index)
+					store(9, slots+v.B)
+					store(11, textLenBase+v.B)
+				} else {
+					load(9, slots+v.B)
+					load(11, textLenBase+v.B)
+					put("\tstp x9, x11, [x10]\n")
+				}
 				continue
 			case LoadSliceElement, StoreSliceElement:
 				read(9, v.A)

@@ -1,0 +1,14 @@
+let n: int = len(arg(0));
+let values = new string[n];
+let alias = values;
+let first: int = 0;
+let last: int = n - 1;
+print n, len(values[first]), len(values[last]);
+alias[first] = "雪";
+values[last] = values[first] + "!";
+print alias[first], alias[last], len(alias[last]);
+epoch {
+    let owned = new string[n];
+    owned[first] = values[last] + "+";
+    print owned[first], len(owned[last]);
+}

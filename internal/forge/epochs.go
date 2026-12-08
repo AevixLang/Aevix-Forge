@@ -68,6 +68,20 @@ func (f Flow) verifyEpochs() error {
 					(live&(1<<ins.Imm) == 0 || !slices.Contains(stack, owner)) {
 					return fmt.Errorf("block %d: slice used outside its initialized epoch activation", id)
 				}
+			case LoadTextSliceElement, StoreTextSliceElement:
+				owner := f.SliceOwners[int(ins.Imm)]
+				arrayDepth := 0
+				if owner != 0 {
+					i := slices.Index(stack, owner)
+					if i < 0 || live&(1<<ins.Imm) == 0 {
+						return fmt.Errorf("block %d: text slice outside its allocation", id)
+					}
+					arrayDepth = i + 1
+				}
+				other := depth(ins.B)
+				if other < 0 || (ins.Op == LoadTextSliceElement && arrayDepth > other) || (ins.Op == StoreTextSliceElement && other > arrayDepth) {
+					return fmt.Errorf("block %d: text slice access would outlive its owner", id)
+				}
 			case Call:
 				for _, slot := range b.Calls[j].Texts {
 					if depth(slot) < 0 {

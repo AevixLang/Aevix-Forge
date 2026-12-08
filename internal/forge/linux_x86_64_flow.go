@@ -85,7 +85,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program {
 					return fmt.Errorf("checked Linux integer operations require a standalone program")
 				}
-			case CheckIndex, LoadElement, StoreElement, LoadTextElement, StoreTextElement, CopyArray, AllocSlice, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement:
+			case CheckIndex, LoadElement, StoreElement, LoadTextElement, StoreTextElement, CopyArray, AllocSlice, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
 				if !program {
 					return fmt.Errorf("checked Linux arrays require a standalone program")
 				}
@@ -320,13 +320,19 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				label := fmt.Sprintf(".Lforge_linux_slice_alloc_%d_%d_%d", index, i, j)
 				width := f.sliceElementBytes(int(v.Imm))
 				shift := 2
-				if width == 8 {
+				if width == 16 {
+					shift = 4
+				} else if width == 8 {
 					shift = 3
 				}
 				// Check the full word before narrowing the allocation size.
 				put("\tmovq %d(%%rsp), %%rax\n\ttestq %%rax, %%rax\n\tjz %s_bad\n\tcmpq $%d, %%rax\n\tjbe %s_ok\n", slot(v.A), label, maxSliceLength(width), label)
 				put("%s_bad:\n\tcall __aevix_invalid_array_length@PLT\n\tud2\n%s_ok:\n", label, label)
-				put("\tmovq %%rax, %d(%%rsp)\n\tleaq (,%%rax,%d), %%rdi\n\tcall %s@PLT\n", sliceLen(v.Imm), width, linuxRuntimeName(v.Op))
+				if width == 16 {
+					put("\tmovq %%rax, %d(%%rsp)\n\tmovq %%rax, %%rdi\n\tshlq $4, %%rdi\n\tcall %s@PLT\n", sliceLen(v.Imm), linuxRuntimeName(v.Op))
+				} else {
+					put("\tmovq %%rax, %d(%%rsp)\n\tleaq (,%%rax,%d), %%rdi\n\tcall %s@PLT\n", sliceLen(v.Imm), width, linuxRuntimeName(v.Op))
+				}
 				put("\tmovq %%rax, %d(%%rsp)\n\tmovq %%rax, %%rdi\n\tmovq %d(%%rsp), %%rdx\n\tshlq $%d, %%rdx\n\txorl %%esi, %%esi\n\tcall memset@PLT\n", slicePtr(v.Imm), sliceLen(v.Imm), shift)
 				continue
 			case LenSlice:
@@ -335,6 +341,14 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				label := fmt.Sprintf(".Lforge_linux_slice_index_%d_%d_%d", index, i, j)
 				put("\tmovl %d(%%rsp), %%eax\n\tmovl %d(%%rsp), %%edx\n\tcmpl %%edx, %%eax\n\tjb %s\n", slot(v.A), sliceLen(v.Imm), label)
 				put("\tmovl %%eax, %%esi\n\tleaq .Lforge_linux_array_oob(%%rip), %%rdi\n\txorl %%eax, %%eax\n\tcall printf@PLT\n\tmovl $1, %%edi\n\tcall exit@PLT\n\tud2\n%s:\n", label)
+			case LoadTextSliceElement, StoreTextSliceElement:
+				put("\tmovq %d(%%rsp), %%rcx\n\tshlq $4, %%rcx\n\taddq %d(%%rsp), %%rcx\n", slot(v.A), slicePtr(v.Imm))
+				if v.Op == LoadTextSliceElement {
+					put("\tmovq (%%rcx), %%rax\n\tmovq 8(%%rcx), %%rdx\n\tleaq .Lforge_linux_text_%d_0(%%rip), %%rsi\n\ttestq %%rdx, %%rdx\n\tcmovzq %%rsi, %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq %%rdx, %d(%%rsp)\n", index, cell(v.B), textLen(v.B))
+				} else {
+					put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, (%%rcx)\n\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, 8(%%rcx)\n", cell(v.B), textLen(v.B))
+				}
+				continue
 			case LoadSliceElement, StoreSliceElement:
 				put("\tmovq %d(%%rsp), %%rcx\n\tmovq %d(%%rsp), %%rdx\n", slot(v.A), slicePtr(v.Imm))
 				width := f.sliceElementBytes(int(v.Imm))

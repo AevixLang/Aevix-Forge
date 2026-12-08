@@ -723,3 +723,21 @@ func TestLinuxPrivateProcessExit(t *testing.T) {
 		t.Fatal("private exit must call libc and not return to its caller")
 	}
 }
+
+func TestLocalDynamicStringSlices(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	for _, target := range []string{"darwin-arm64", "linux-x86_64"} {
+		var out bytes.Buffer
+		if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+			"", "../../examples/local_dynamic_string_slices.aev", target, &out, forge.DarwinOptions{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "slice_alloc") && !strings.Contains(out.String(), "__aevix_alloc") {
+			t.Fatalf("%s omitted the runtime allocation", target)
+		}
+	}
+}

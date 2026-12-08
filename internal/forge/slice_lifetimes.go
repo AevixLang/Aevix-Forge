@@ -25,7 +25,7 @@ func (f Flow) verifySliceLifetimes() error {
 	}
 	var edges [64]uint64
 	for id, b := range f.Blocks {
-		if b.End.Op != Ret {
+		if b.End.Op == Jump || b.End.Op == Branch {
 			edges[id] |= uint64(1) << b.End.Yes.To
 		}
 		if b.End.Op == Branch {
@@ -86,7 +86,7 @@ func (f Flow) verifySliceLifetimes() error {
 				return nil
 			}
 			switch v.Op {
-			case LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement:
+			case LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
 				if err := check(int(v.Imm)); err != nil {
 					return err
 				}

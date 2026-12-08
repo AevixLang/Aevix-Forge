@@ -1630,7 +1630,7 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 		return slot, l.assignLiteralTextCall(c, slot, callee, n)
 	}
 	if l.isTextArrayIndex(c, n) {
-		checked, id, _, _, err := l.arrayIndex(c, n, 0)
+		checked, id, load, _, err := l.arrayIndex(c, n, 0)
 		if err != nil {
 			return 0, err
 		}
@@ -1638,7 +1638,7 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		_, err = l.append(c, Inst{Op: LoadTextElement, A: checked, B: cell, Imm: int64(id)})
+		_, err = l.append(c, Inst{Op: load, A: checked, B: cell, Imm: int64(id)})
 		return cell, err
 	}
 	if n != nil && isSubstrText(n) {

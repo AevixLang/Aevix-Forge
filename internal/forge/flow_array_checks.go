@@ -67,7 +67,7 @@ func coalesceArrayChecks(b Block, addressed [64]bool) (Block, [256]bool) {
 			} else {
 				checks[k] = id + 1
 			}
-		case LoadElement, StoreElement, LoadSliceElement, StoreSliceElement, LoadTextElement, StoreTextElement:
+		case LoadElement, StoreElement, LoadSliceElement, StoreSliceElement, LoadTextElement, StoreTextElement, LoadTextSliceElement, StoreTextSliceElement:
 			if first := replacement[v.A]; first != 0 {
 				v.A = first - 1
 				b.Values[i] = v

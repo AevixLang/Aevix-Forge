@@ -84,16 +84,18 @@ const (
 	UnsignedToF64
 	FloatToI32 // truncate toward zero, then range-check; Imm is source width
 	FloatToU32
-	CheckNonnegative  // signed word must be in [0, MaxInt64]
-	ParseTextI32      // A: live string slot containing a decimal prefix
-	FormatIntegerText // A: destination string slot; B: word; Imm: text integer format
-	SubstrText        // A: destination, B: source, Imm: packed start and count value IDs
-	FileReplace       // A: live path string slot; B: live payload string slot
-	StdoutPut         // A: live payload string slot, without newline
-	FileOpenChecked   // A: live path slot; positive handle or negated status
-	LoadTextElement   // A: checked index, B: destination text slot, Imm: array ID
-	StoreTextElement  // A: checked index, B: source text slot, Imm: array ID
-	SelectTextLiteral // A: live destination, B: ordinal, Imm: choice table id
+	CheckNonnegative      // signed word must be in [0, MaxInt64]
+	ParseTextI32          // A: live string slot containing a decimal prefix
+	FormatIntegerText     // A: destination string slot; B: word; Imm: text integer format
+	SubstrText            // A: destination, B: source, Imm: packed start and count value IDs
+	FileReplace           // A: live path string slot; B: live payload string slot
+	StdoutPut             // A: live payload string slot, without newline
+	FileOpenChecked       // A: live path slot; positive handle or negated status
+	LoadTextElement       // A: checked index, B: destination text slot, Imm: array ID
+	StoreTextElement      // A: checked index, B: source text slot, Imm: array ID
+	LoadTextSliceElement  // A: checked slice index; B: destination text slot; Imm: descriptor
+	StoreTextSliceElement // A: checked slice index; B: source text slot; Imm: descriptor
+	SelectTextLiteral     // A: live destination, B: ordinal, Imm: choice table id
 )
 
 func fpWidthOp(op Op) (Op, bool) {
@@ -166,6 +168,7 @@ type Flow struct {
 	SliceParams      map[int]int // logical entry parameter to incoming descriptor
 	SliceOwners      map[int]int // descriptor to local epoch site; missing means root
 	SliceNarrow      uint8       // descriptors with 32-bit elements
+	SliceText        uint8       // descriptors with pointer/length pairs; local only
 	SliceUnsigned    uint8       // unsigned subset of the 32-bit elements
 	RefMask          uint8
 }
@@ -180,7 +183,12 @@ func (f Flow) sliceKind(id int) uint8 {
 	return 1
 }
 
+func (f Flow) isTextSlice(id int) bool { return f.SliceText&(1<<id) != 0 }
+
 func (f Flow) sliceElementBytes(id int) int {
+	if f.isTextSlice(id) {
+		return 16
+	}
 	if f.SliceNarrow&(1<<id) != 0 {
 		return 4
 	}
@@ -210,7 +218,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if f.Slices < 0 || f.Slices > 8 {
 		return fmt.Errorf("expected at most eight slice descriptors")
 	}
-	if f.SliceNarrow>>f.Slices != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 {
+	if (f.SliceNarrow|f.SliceText)>>f.Slices != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 || f.SliceText&f.SliceNarrow != 0 || (!allowPrint && f.SliceText != 0) {
 		return fmt.Errorf("invalid slice element widths")
 	}
 	validSlice := func(id int64) bool { return id >= 0 && id < int64(f.Slices) }
@@ -386,7 +394,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					kinds[here], arrayFor[here] = checkedSliceIndex, v.Imm
 				}
 			case LoadSliceElement, StoreSliceElement:
-				if !validSlice(v.Imm) || v.A < 0 || v.A >= here ||
+				if !validSlice(v.Imm) || f.isTextSlice(int(v.Imm)) || v.A < 0 || v.A >= here ||
 					kinds[v.A] != checkedSliceIndex || arrayFor[v.A] != v.Imm ||
 					(v.Op == StoreSliceElement && !isWord(v.B, here)) || (v.Op == LoadSliceElement && v.B != 0) {
 					return fmt.Errorf("block %d value %d: access needs a prior checked index for the same slice", i, here)
@@ -394,6 +402,12 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if v.Op == StoreSliceElement {
 					kinds[here] = unavailable
 				}
+			case LoadTextSliceElement, StoreTextSliceElement:
+				if !validSlice(v.Imm) || !f.isTextSlice(int(v.Imm)) || v.A < 0 || v.A >= here ||
+					kinds[v.A] != checkedSliceIndex || arrayFor[v.A] != v.Imm || !textCell(v.B) || arrayTextCells&(uint64(1)<<v.B) != 0 {
+					return fmt.Errorf("block %d value %d: text slice access needs a prior checked index and a text cell", i, here)
+				}
+				kinds[here] = unavailable
 			case CheckIndex:
 				if v.Imm < 0 || v.Imm >= int64(len(f.Arrays)) || !isWord(v.A, here) || v.B != 0 {
 					return fmt.Errorf("block %d value %d: index check needs a prior word and valid array", i, here)
@@ -565,7 +579,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 						refs++
 					} else if kind := sig.slices[pos]; kind != 0 {
 						id, ok := target.Slices[pos]
-						if arg != -1 || !ok || !validSlice(int64(id)) || f.sliceKind(id) != kind {
+						if arg != -1 || !ok || !validSlice(int64(id)) || f.isTextSlice(id) || f.sliceKind(id) != kind {
 							return fmt.Errorf("block %d value %d: borrowed slice argument requires a descriptor with matching element type", i, here)
 						}
 						borrowed++
