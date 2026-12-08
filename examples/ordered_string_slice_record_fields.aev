@@ -1,0 +1,17 @@
+struct Result {
+    left: int,
+    cells: string[],
+    right: int
+}
+func mark(code: int): int {
+    print code;
+    return code;
+}
+func create(): Result {
+    return Result { right: mark(3), cells: new string[mark(2)], left: mark(1) };
+}
+let result = create();
+result.cells[0] = "雪";
+let copied = result;
+copied.right = 8;
+print result.left, result.right, copied.right, copied.cells[0], len(copied.cells);

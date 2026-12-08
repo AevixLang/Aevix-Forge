@@ -775,3 +775,7 @@ func TestOwnedStringSliceResults(t *testing.T) {
 	}
 	checkStandalone(t, "owned_string_slice_results.aev", "7\n3 猫! last\n7\n4 雪! last\n猫! 0\n")
 }
+
+func TestOrderedStringSliceRecordFields(t *testing.T) {
+	checkStandalone(t, "ordered_string_slice_record_fields.aev", "1\n2\n3\n1 3 8 雪 2\n")
+}

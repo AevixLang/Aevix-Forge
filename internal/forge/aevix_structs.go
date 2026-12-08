@@ -6,11 +6,12 @@ import (
 )
 
 type structLayout struct {
-	order        []string
-	types        []string
-	offsets      map[string]int
-	hasBool      bool
-	hasTextSlice bool // at most one trailing typed string slice field
+	order          []string
+	types          []string
+	offsets        map[string]int
+	hasBool        bool
+	hasTextSlice   bool // at most one typed string slice field
+	textSliceIndex int
 }
 
 func (s structLayout) scalarWords() int {
@@ -32,14 +33,17 @@ func readStructLayout(n aevNode) (structLayout, error) {
 		if typ == "int" {
 			typ = "i32"
 		}
-		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32" && typ != "bool" && (typ != "string[]" || i != len(n.Fields)-1 || i == 0)) {
-			return out, fmt.Errorf("structure %q requires unique named i64, i32, u32 or bool fields with at most one trailing string[]", n.name())
+		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32" && typ != "bool" && (typ != "string[]" || out.hasTextSlice || len(n.Fields) == 1)) {
+			return out, fmt.Errorf("structure %q requires unique named i64, i32, u32 or bool fields with at most one string[]", n.name())
 		}
 		out.offsets[name] = i
 		out.order = append(out.order, name)
 		out.types = append(out.types, typ)
 		out.hasBool = out.hasBool || typ == "bool"
-		out.hasTextSlice = out.hasTextSlice || typ == "string[]"
+		if typ == "string[]" {
+			out.hasTextSlice = true
+			out.textSliceIndex = i
+		}
 	}
 	return out, nil
 }
@@ -283,7 +287,11 @@ func (l *aevLower) structField(c *aevCursor, n *aevNode) (CellRef, string, error
 	if !ok {
 		return CellRef{}, "", fmt.Errorf("unknown structure field %q", n.Member)
 	}
-	return CellRef{Index: base.Index + offset}, layout.types[offset], nil
+	fieldType := layout.types[offset]
+	if fieldType == "string[]" {
+		return CellRef{Index: -1}, fieldType, nil
+	}
+	return CellRef{Index: base.Index + layout.scalarPosition(offset)}, fieldType, nil
 }
 
 func (l *aevLower) assignField(c *aevCursor, dst *aevNode, op string, raw json.RawMessage) (*aevCursor, error) {
@@ -313,4 +321,12 @@ func (l *aevLower) assignField(c *aevCursor, dst *aevNode, op string, raw json.R
 	}
 	_, err = l.memory(c, StoreCell, ref, val)
 	return c, err
+}
+
+// Scalar fields use packed slots independent of the typed slice descriptor.
+func (s structLayout) scalarPosition(field int) int {
+	if s.hasTextSlice && field > s.textSliceIndex {
+		return field - 1
+	}
+	return field
 }

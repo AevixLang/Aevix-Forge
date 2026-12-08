@@ -46,16 +46,31 @@ func (l *aevLower) assignTextSliceRecord(c *aevCursor, base int, typ string, rhs
 	if err != nil {
 		return nil, err
 	}
-	for i := 0; i < words; i++ {
-		node := &rhs.Args[order[i]]
-		dest := CellRef{Index: base + i}
-		if layout.types[i] == "bool" {
+	for field := range layout.order {
+		node := &rhs.Args[order[field]]
+		if field == layout.textSliceIndex {
+			id, ok := l.localSlice(c, node)
+			if !ok && node.Type == "New" && node.Base == "string" && node.Size != nil {
+				id, err = l.allocateSlice(c, "string", node.Size, 0)
+				if err != nil {
+					return nil, err
+				}
+				ok = true
+			}
+			if !ok || !l.flow.isTextSlice(id) {
+				return nil, fmt.Errorf("text slice record requires a dynamic string slice")
+			}
+			l.recordSliceField(base, id)
+			continue
+		}
+		dest := CellRef{Index: base + layout.scalarPosition(field)}
+		if layout.types[field] == "bool" {
 			c, err = l.assignBoolNode(c, dest, node)
 			if err != nil {
 				return nil, err
 			}
 		} else {
-			value, err := l.structScalar(c, layout.types[i], node)
+			value, err := l.structScalar(c, layout.types[field], node)
 			if err != nil {
 				return nil, err
 			}
@@ -64,18 +79,5 @@ func (l *aevLower) assignTextSliceRecord(c *aevCursor, base int, typ string, rhs
 			}
 		}
 	}
-	node := &rhs.Args[order[words]]
-	id, ok := l.localSlice(c, node)
-	if !ok && node.Type == "New" && node.Base == "string" && node.Size != nil {
-		id, err = l.allocateSlice(c, "string", node.Size, 0)
-		if err != nil {
-			return nil, err
-		}
-		ok = true
-	}
-	if !ok || !l.flow.isTextSlice(id) {
-		return nil, fmt.Errorf("text slice record requires a dynamic string slice")
-	}
-	l.recordSliceField(base, id)
 	return c, nil
 }
