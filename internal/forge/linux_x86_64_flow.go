@@ -93,7 +93,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, SubstrText, CharAtText, BytesToText, ParseTextI32, StringHash, FileOpen, FileOpenChecked, FileAtomicOpen, FileStatus, FileClose, FilePut, FileAtomicCommit, FileStdin, FileContents, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace, StartsText, EndsText:
+			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, EqCharAtText, SubstrText, CharAtText, BytesToText, ParseTextI32, StringHash, FileOpen, FileOpenChecked, FileAtomicOpen, FileStatus, FileClose, FilePut, FileAtomicCommit, FileStdin, FileContents, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace, StartsText, EndsText:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -495,6 +495,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case CopyText:
 				put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", cell(v.B), cell(v.A), textLen(v.B), textLen(v.A))
 				continue
+			case EqCharAtText:
+				label := fmt.Sprintf(".Lforge_linux_eq_byte_%d_%d_%d", index, i, j)
+				put("\tmovl %d(%%rsp), %%ecx\n\tcmpl %d(%%rsp), %%ecx\n\tjae %s_empty\n\tcmpq $1, %d(%%rsp)\n\tjne %s_no\n", slot(int(v.Imm)), textLen(v.A), label, textLen(v.B), label)
+				put("\tmovq %d(%%rsp), %%rdx\n\tmovzbl (%%rdx,%%rcx), %%eax\n\tmovq %d(%%rsp), %%rdx\n\tcmpb (%%rdx), %%al\n\tsete %%al\n\tmovzbq %%al, %%rax\n\tjmp %s_done\n", cell(v.A), cell(v.B), label)
+				put("%s_empty:\n\tcmpq $0, %d(%%rsp)\n\tsete %%al\n\tmovzbq %%al, %%rax\n\tjmp %s_done\n%s_no:\n\txorl %%eax, %%eax\n%s_done:\n", label, textLen(v.B), label, label, label)
 			case EqText:
 				label := fmt.Sprintf(".Lforge_linux_text_eq_%d_%d_%d", index, i, j)
 				put("\tmovq %d(%%rsp), %%rdx\n\tcmpq %d(%%rsp), %%rdx\n\tjne %s_differ\n", textLen(v.A), textLen(v.B), label)

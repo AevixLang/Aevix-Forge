@@ -896,3 +896,7 @@ func TestPackedWideRecordResult(t *testing.T) {
 func TestInferredIntegerCasts(t *testing.T) {
 	checkStandalone(t, "inferred_integer.aev", "-2147483648 4294967297 4294967297 -2147483648 1 -41\n-1 70\n")
 }
+
+func TestNativeByteEquality(t *testing.T) {
+	checkStandalone(t, "byte_equality.aev", "true false true\ntrue false true 6\ntrue false true 8\n")
+}

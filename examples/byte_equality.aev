@@ -1,0 +1,18 @@
+func step_index(c: ref i64, i: int): int {
+    let one: i64 = 1;
+    c += one;
+    return i;
+}
+func same(s: string, c: ref i64, i: int, other: string): bool {
+    return char_at(s, step_index(c, i)) == other;
+}
+func distinct(s: string, i: int, other: string): bool {
+    return char_at(s, i) != other;
+}
+let high = char_at("雪", 0);
+let count: i64 = 0;
+let bytes = new u8[1];
+let zero = string_from_bytes(bytes, 1);
+print same("AB", count, 0, "A"), same("AB", count, 1, "A"), same("AB", count, 2, "");
+print same("雪", count, 0, high), same("雪", count, 0, "雪"), same("", count, -1, ""), count;
+print same(zero, count, 0, zero), same(zero, count, 0, ""), distinct("ABC", -1, "X"), count;

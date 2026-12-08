@@ -88,6 +88,7 @@ const (
 	StringHash            // A: live byte string; returns a nonnegative i32 hash
 	ParseTextI32          // A: live string slot containing a decimal prefix
 	FormatIntegerText     // A: destination string slot; B: word; Imm: text integer format
+	EqCharAtText          // A: source string, B: comparator, Imm: prior word index
 	CharAtText            // A: destination string slot; B: source; Imm: prior index word
 	SubstrText            // A: destination, B: source, Imm: packed start and count value IDs
 	FileAtomicOpen        // A: live path string slot; returns an i32 handle or zero
@@ -595,6 +596,12 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("block %d value %d: string_from_bytes requires text destination, byte slice and prior count", i, here)
 				}
 				kinds[here] = unavailable
+			case EqCharAtText:
+				if !allowPrint || !textCell(v.A) || !textCell(v.B) || v.Imm < 0 ||
+					v.Imm >= int64(here) || !isWord(int(v.Imm), here) {
+					return fmt.Errorf("block %d value %d: byte-string equality needs two live text slots and a word index", i, here)
+				}
+				kinds[here] = condition
 			case CharAtText:
 				if !allowPrint || !textCell(v.A) || !textCell(v.B) || v.A == v.B || v.Imm < 0 ||
 					v.Imm >= int64(here) || !isWord(int(v.Imm), here) {

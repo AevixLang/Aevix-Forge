@@ -41,12 +41,12 @@ type aevNode struct {
 // LowerCheckedAevix decodes the schema-7 output after the native checker
 // has accepted the exact source snapshot. It recognizes a bounded subset.
 func LowerCheckedAevix(data []byte, name string) (Module, error) {
-	return lowerCheckedAevix(data, name, false)
+	return lowerCheckedAevix(data, name, false, AevixLowerOptions{})
 }
 
 // LowerCheckedAevixProgram lowers top-level scalar statements to native main.
 func LowerCheckedAevixProgram(data []byte) (Module, error) {
-	return lowerCheckedAevix(data, "", true)
+	return LowerCheckedAevixProgramWithOptions(data, AevixLowerOptions{})
 }
 
 // MaxCheckedAevixBytes bounds the merged native AST, not the original
@@ -54,7 +54,16 @@ func LowerCheckedAevixProgram(data []byte) (Module, error) {
 // imported declarations are substantially larger than their source bytes.
 const MaxCheckedAevixBytes = 1 << 20
 
-func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
+// AevixLowerOptions controls optional checked-source transformations.
+type AevixLowerOptions struct {
+	DisableByteEquality bool
+}
+
+func LowerCheckedAevixProgramWithOptions(data []byte, opts AevixLowerOptions) (Module, error) {
+	return lowerCheckedAevix(data, "", true, opts)
+}
+
+func lowerCheckedAevix(data []byte, name string, program bool, opts AevixLowerOptions) (Module, error) {
 	if len(data) > MaxCheckedAevixBytes {
 		return Module{}, fmt.Errorf("checked AST exceeds %d bytes", MaxCheckedAevixBytes)
 	}
@@ -177,7 +186,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 	}
 	m := Module{Entry: entry, Functions: make([]Flow, len(decls)), Program: program}
 	for i, fn := range decls {
-		flow, err := lowerAevixFunction(fn, symbols, decls, structs, enums, cellMode, program && i == entry, program)
+		flow, err := lowerAevixFunction(fn, symbols, decls, structs, enums, cellMode, program && i == entry, program, opts)
 		if err != nil {
 			return Module{}, fmt.Errorf("%s: %w", fn.name(), err)
 		}
@@ -206,6 +215,7 @@ type cleanupFrame struct {
 }
 
 type aevLower struct {
+	options           AevixLowerOptions
 	textScratchActive bool
 	textScratchOwner  int
 	textScratchNext   int
@@ -274,7 +284,7 @@ func (l *aevLower) continueLoop(c *aevCursor, loop *aevLoop) error {
 	return nil
 }
 
-func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, structs map[string]structLayout, enums map[string][]string, cellMode, program, allowPrint bool) (Flow, error) {
+func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, structs map[string]structLayout, enums map[string][]string, cellMode, program, allowPrint bool, opts AevixLowerOptions) (Flow, error) {
 	names := make([]string, 0, len(fn.Params))
 	seen := make(map[string]bool, len(fn.Params))
 	var positions [8]int
@@ -318,7 +328,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 	if len(names) > 8 {
 		return Flow{}, fmt.Errorf("private ABI has %d logical arguments after lowering aggregates; limit is 8", len(names))
 	}
-	l := aevLower{symbols: symbols, decls: decls, structs: structs, enums: enums, cellMode: cellMode, program: program, allowPrint: allowPrint}
+	l := aevLower{options: opts, symbols: symbols, decls: decls, structs: structs, enums: enums, cellMode: cellMode, program: program, allowPrint: allowPrint}
 	l.flow.Void = !program && (fn.isVoid() || (resultWords != 0 && !layout.hasSlice && layout.textField == 0))
 	l.boolResult = fn.ReturnType == "bool"
 	if fn.ReturnType == "string[]" {
@@ -644,6 +654,27 @@ func (l *aevLower) condition(c *aevCursor, n *aevNode) (int, bool, error) {
 	if l.isTextExpr(c, n.Left) || l.isTextExpr(c, n.Right) {
 		if n.Op != "==" && n.Op != "!=" {
 			return 0, false, fmt.Errorf("unsupported string comparison")
+		}
+		// The right operand is immutable text with no effects. Remove the
+		// ephemeral one-byte string without reordering evaluation of the
+		// source or index; all other source shapes retain ordinary equality.
+		if !l.options.DisableByteEquality && n.Left != nil && n.Right != nil && isCharAtText(n.Left) &&
+			(n.Right.Type == "Variable" || n.Right.Type == "String") &&
+			l.isTextExpr(c, n.Right) {
+			src, err := l.textOperand(c, &n.Left.Args[0])
+			if err != nil {
+				return 0, false, err
+			}
+			index, err := l.i32Operand(c, &n.Left.Args[1], 0)
+			if err != nil {
+				return 0, false, err
+			}
+			other, err := l.textOperand(c, n.Right)
+			if err != nil {
+				return 0, false, err
+			}
+			id, err := l.append(c, Inst{Op: EqCharAtText, A: src, B: other, Imm: int64(index)})
+			return id, n.Op != "==", err
 		}
 		a, err := l.textOperand(c, n.Left)
 		if err != nil {

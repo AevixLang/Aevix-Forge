@@ -9,6 +9,7 @@ import (
 // DarwinOptions disables selected code generation optimizations for controlled
 // comparisons. Its zero value is the normal optimized configuration.
 type DarwinOptions struct {
+	DisableByteEquality       bool
 	DisableCellRegisters      bool
 	DisableWordTemps          bool
 	DisableReciprocalI64      bool
@@ -936,6 +937,17 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				load(10, textLenBase+v.B)
 				store(9, slots+v.A)
 				store(10, textLenBase+v.A)
+				continue
+			case EqCharAtText:
+				label := fmt.Sprintf("Lforge_eq_byte_%d_%d_%d", index, i, j)
+				load(9, int(v.Imm))
+				load(10, textLenBase+v.A)
+				load(11, textLenBase+v.B)
+				put("\tcmp w9, w10\n\tb.hs %s_empty\n\tcmp x11, #1\n\tb.ne %s_no\n", label, label)
+				load(10, slots+v.A)
+				load(12, slots+v.B)
+				put("\tldrb w9, [x10, w9, uxtw]\n\tldrb w10, [x12]\n\tcmp w9, w10\n\tcset x9, eq\n\tb %s_done\n%s_empty:\n\tcmp x11, #0\n\tcset x9, eq\n\tb %s_done\n%s_no:\n\tmov x9, #0\n%s_done:\n", label, label, label, label, label)
+				store(9, b.Params+j)
 				continue
 			case EqText:
 				label := fmt.Sprintf("Lforge_eq_text_%d_%d_%d", index, i, j)
