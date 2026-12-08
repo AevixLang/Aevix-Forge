@@ -4,8 +4,8 @@ package forge
 // The destination must have a single incoming edge, the branch must test
 // the same 32-bit lane as the division, and the tested cell may not be
 // address-exposed or overwritten between its load and the branch.
-func flowI32PositiveEntries(f Flow, cells [64]flowLiteral) (positive [64]uint64) {
-	var incoming [64]int
+func flowI32PositiveEntries(f Flow, cells [64]flowLiteral) (positive [maxNativeBlocks]uint64) {
+	var incoming [maxNativeBlocks]int
 	for _, b := range f.Blocks {
 		if b.End.Op == Jump || b.End.Op == Branch {
 			incoming[b.End.Yes.To]++

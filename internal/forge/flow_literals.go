@@ -68,24 +68,18 @@ func flowBlockLiterals(b Block, entry bool, cells [64]flowLiteral) (result [256]
 // Find one reciprocal that would otherwise be rematerialized on a CFG cycle.
 // One extra callee-saved register bounds pressure and entry/exit cost.
 func flowLoopReciprocal(f Flow, cells [64]flowLiteral) (uint64, bool) {
-	var reach [64]uint64
+	var reach [maxNativeBlocks]graphBits
 	for i, b := range f.Blocks {
-		switch b.End.Op {
-		case Jump:
-			reach[i] = uint64(1) << b.End.Yes.To
-		case Branch:
-			reach[i] = uint64(1)<<b.End.Yes.To | uint64(1)<<b.End.No.To
+		if b.End.Op == Jump || b.End.Op == Branch {
+			reach[i].add(b.End.Yes.To)
+		}
+		if b.End.Op == Branch {
+			reach[i].add(b.End.No.To)
 		}
 	}
-	for k := range f.Blocks {
-		for i := range f.Blocks {
-			if reach[i]&(uint64(1)<<k) != 0 {
-				reach[i] |= reach[k]
-			}
-		}
-	}
+	closeGraph(reach[:len(f.Blocks)])
 	for i, b := range f.Blocks {
-		if reach[i]&(uint64(1)<<i) == 0 {
+		if !reach[i].has(i) {
 			continue
 		}
 		literals := flowBlockLiterals(b, i == 0, cells)

@@ -461,8 +461,11 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 }
 
 func (l *aevLower) newBlock(names []string, cells map[string]CellRef, scopes []int, frames []cleanupFrame) (*aevCursor, error) {
-	if len(l.flow.Blocks) == 64 || len(names) > 8 {
-		return nil, fmt.Errorf("Aevix control-flow bridge limit reached")
+	if len(l.flow.Blocks) >= maxNativeBlocks {
+		return nil, fmt.Errorf("Aevix function exceeds %d control-flow blocks", maxNativeBlocks)
+	}
+	if len(names) > 8 {
+		return nil, fmt.Errorf("Aevix block has %d live incoming bindings; limit is 8", len(names))
 	}
 	c := &aevCursor{block: len(l.flow.Blocks), names: append([]string(nil), names...), values: make(map[string]int, len(names)), scopes: slices.Clone(scopes), frames: slices.Clone(frames)}
 	if l.cellMode || len(cells) > 0 {

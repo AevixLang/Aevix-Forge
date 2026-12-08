@@ -258,9 +258,20 @@ func (f Flow) Verify() error {
 	return f.verify(nil, false)
 }
 
+const (
+	maxNativeBlocks = 256
+	maxNativeValues = 2048
+)
+
 func (f Flow) verify(signatures []callSig, allowPrint bool) error {
-	if len(f.Blocks) < 1 || len(f.Blocks) > 64 {
-		return fmt.Errorf("expected 1 to 64 blocks")
+	// The text IR v1 limits are stable. Modules lowered from checked Aevix
+	// have a separate, still bounded budget; block-local still fits 256 IDs.
+	blockLimit, valueLimit := 64, 256
+	if len(signatures) != 0 {
+		blockLimit, valueLimit = maxNativeBlocks, maxNativeValues
+	}
+	if len(f.Blocks) < 1 || len(f.Blocks) > blockLimit {
+		return fmt.Errorf("expected 1 to %d blocks", blockLimit)
 	}
 	if f.Epochs < 0 || f.Epochs > 16 {
 		return fmt.Errorf("invalid epoch site count")
@@ -352,7 +363,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			return fmt.Errorf("block %d: expected 0 to 8 word parameters", i)
 		}
 		total += len(b.Values)
-		if b.Params+len(b.Values) > 256 || total > 256 {
+		if b.Params+len(b.Values) > 256 || total > valueLimit {
 			return fmt.Errorf("block %d: value limit exceeded", i)
 		}
 		const word, condition, unavailable, checkedIndex, checkedSliceIndex, floating64, floating32 = 0, 1, 2, 3, 4, 5, 6
@@ -908,8 +919,8 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 			return fmt.Errorf("block %d: missing terminator", i)
 		}
 	}
-	var seen [64]bool
-	var queue [64]int
+	var seen [maxNativeBlocks]bool
+	var queue [maxNativeBlocks]int
 	count := 1
 	seen[0] = true
 	for i := 0; i < count; i++ {

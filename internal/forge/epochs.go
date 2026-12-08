@@ -25,9 +25,9 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 		return nil
 	}
 	queue := []int{0}
-	var seen [64]bool
-	var entry [64][]int
-	var initialized [64]uint8
+	var seen [maxNativeBlocks]bool
+	var entry [maxNativeBlocks][]int
+	var initialized [maxNativeBlocks]uint8
 	seen[0] = true
 	for head := 0; head < len(queue); head++ {
 		id := queue[head]

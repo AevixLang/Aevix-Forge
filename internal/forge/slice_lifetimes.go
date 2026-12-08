@@ -1,9 +1,6 @@
 package forge
 
-import (
-	"fmt"
-	"math/bits"
-)
+import "fmt"
 
 // Verify after edges, instruction encodings and reachability are checked.
 // A descriptor has a single static initialization site. Frame views and
@@ -25,14 +22,7 @@ func (f Flow) verifySliceLifetimes() error {
 	for _, id := range f.SliceParams {
 		incoming |= 1 << id
 	}
-	var edges [64]uint64
 	for id, b := range f.Blocks {
-		if b.End.Op == Jump || b.End.Op == Branch {
-			edges[id] |= uint64(1) << b.End.Yes.To
-		}
-		if b.End.Op == Branch {
-			edges[id] |= uint64(1) << b.End.No.To
-		}
 		for j, v := range b.Values {
 			outputs := [maxPrivateSliceResults]int{}
 			if v.Op == AllocSlice || v.Op == InitSliceView || v.Op == InitEmptySlice {
@@ -55,19 +45,40 @@ func (f Flow) verifySliceLifetimes() error {
 			}
 		}
 	}
-	reachable := func(next uint64, skip int) uint64 {
-		var seen uint64
+	walk := func(start, skip int, fromSuccessors bool) graphBits {
+		var seen graphBits
+		var queue [maxNativeBlocks]int
+		size := 0
 		if skip >= 0 {
-			seen = uint64(1) << skip
+			seen.add(skip)
 		}
-		for next&^seen != 0 {
-			id := bits.TrailingZeros64(next &^ seen)
-			seen |= uint64(1) << id
-			next |= edges[id]
+		add := func(id int) {
+			if !seen.has(id) {
+				seen.add(id)
+				queue[size] = id
+				size++
+			}
+		}
+		successors := func(from int) {
+			term := f.Blocks[from].End
+			if term.Op == Jump || term.Op == Branch {
+				add(term.Yes.To)
+			}
+			if term.Op == Branch {
+				add(term.No.To)
+			}
+		}
+		if fromSuccessors {
+			successors(start)
+		} else {
+			add(start)
+		}
+		for i := 0; i < size; i++ {
+			successors(queue[i])
 		}
 		return seen
 	}
-	var bypass [8]uint64
+	var bypass [8]graphBits
 	for id, alloc := range sites[:f.Slices] {
 		if incoming&(1<<id) != 0 {
 			continue
@@ -78,10 +89,10 @@ func (f Flow) verifySliceLifetimes() error {
 		if f.SliceOwners[id] != 0 {
 			continue
 		}
-		if f.Blocks[alloc.block].Values[alloc.inst].Op == AllocSlice && reachable(edges[alloc.block], -1)&(uint64(1)<<alloc.block) != 0 {
+		if f.Blocks[alloc.block].Values[alloc.inst].Op == AllocSlice && walk(alloc.block, -1, true).has(alloc.block) {
 			return fmt.Errorf("slice %d allocation cannot be revisited in a loop", id)
 		}
-		bypass[id] = reachable(1, alloc.block)
+		bypass[id] = walk(0, alloc.block, false)
 	}
 	for id, b := range f.Blocks {
 		for j, v := range b.Values {
@@ -91,7 +102,7 @@ func (f Flow) verifySliceLifetimes() error {
 				}
 				alloc := sites[descriptor]
 				before := id == alloc.block && j < alloc.inst
-				otherPath := id != alloc.block && bypass[descriptor]&(uint64(1)<<id) != 0
+				otherPath := id != alloc.block && bypass[descriptor].has(id)
 				if before || otherPath {
 					return fmt.Errorf("block %d value %d: slice %d used before allocation", id, j, descriptor)
 				}
@@ -126,7 +137,7 @@ func (f Flow) verifySliceLifetimes() error {
 				}
 				descriptor := output - 1
 				alloc := sites[descriptor]
-				if id != alloc.block && bypass[descriptor]&(uint64(1)<<id) != 0 {
+				if id != alloc.block && bypass[descriptor].has(id) {
 					return fmt.Errorf("block %d: returned slice has no dominating allocation", id)
 				}
 			}
