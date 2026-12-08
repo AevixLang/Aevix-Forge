@@ -176,3 +176,28 @@ func TestDarwinSilentEpochStillClearsTextSlots(t *testing.T) {
 		t.Fatalf("string lifetime reset was not preserved:\n%s", out.String())
 	}
 }
+
+func TestDarwinRetainsEpochForDirectTextAllocation(t *testing.T) {
+	for _, tc := range []struct {
+		name, runtime string
+		inst          Inst
+	}{
+		{"integer-format", "bl ___aevix_int_to_str", Inst{Op: FormatIntegerText, A: 1, B: 1, Imm: textSigned32}},
+		{"substring", "bl ___aevix_substr", Inst{Op: SubstrText, A: 1, B: 0, Imm: int64(1<<8 | 2)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := Flow{Cells: 2, TextCells: 3, Texts: []string{"", "source"}, Epochs: 1, TextOwners: map[int]int{1: 1},
+				Blocks: []Block{{Values: []Inst{{Op: EpochBegin, Imm: 1}, {Op: Const}, {Op: Const, Imm: 1}, {Op: SetText, Imm: 1}, tc.inst,
+					{Op: LenText, A: 1}, {Op: EpochEnd, Imm: 1}}, End: Term{Op: Ret, Value: 5}}}}
+			var out strings.Builder
+			if err := EmitDarwinARM64Module(&out, Module{Program: true, Functions: []Flow{f}}); err != nil {
+				t.Fatal(err)
+			}
+			asm := out.String()
+			begin, allocate, end := strings.Index(asm, "bl ___aevix_epoch_begin"), strings.Index(asm, tc.runtime), strings.Index(asm, "bl ___aevix_epoch_end")
+			if begin < 0 || allocate <= begin || end <= allocate {
+				t.Fatalf("allocation not inside runtime epoch: %s", asm)
+			}
+		})
+	}
+}

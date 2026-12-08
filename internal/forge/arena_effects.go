@@ -1,5 +1,17 @@
 package forge
 
+// runtimeTextAllocates is shared by the call-graph pass and the local
+// Darwin decision. Keep this true for operations that may allocate even
+// on length-dependent paths (such as a nonempty substring).
+func runtimeTextAllocates(op Op) bool {
+	switch op {
+	case ConcatText, ArgText, FileNext, DirNext, FormatIntegerText, SubstrText:
+		return true
+	default:
+		return false
+	}
+}
+
 // arenaEpochBarrier returns the transitive arena effects and a separate mask
 // of functions that can reach or are reachable from recursive groups. Their
 // marks still enforce the runtime's active-epoch depth limit.
@@ -10,10 +22,10 @@ func arenaEpochBarrier(functions []Flow) (allocating, recursiveReach uint32) {
 	for i, f := range functions {
 		for _, b := range f.Blocks {
 			for j, v := range b.Values {
-				switch v.Op {
-				case AllocSlice, ConcatText, ArgText, FileNext, DirNext, FormatIntegerText, SubstrText:
+				switch {
+				case v.Op == AllocSlice || runtimeTextAllocates(v.Op):
 					allocating |= 1 << i
-				case Call:
+				case v.Op == Call:
 					callees[i] |= 1 << b.Calls[j].Callee
 				}
 			}

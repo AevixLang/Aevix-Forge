@@ -205,7 +205,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		for _, b := range f.Blocks {
 			for j, v := range b.Values {
 				if (v.Op == Call && allocating&(1<<b.Calls[j].Callee) != 0) ||
-					v.Op == ConcatText || v.Op == ArgText || v.Op == FileNext || v.Op == DirNext || (v.Op == AllocSlice && sliceScratch[v.Imm] == 0) {
+					runtimeTextAllocates(v.Op) || (v.Op == AllocSlice && sliceScratch[v.Imm] == 0) {
 					needsRuntimeEpoch = true
 				}
 			}
