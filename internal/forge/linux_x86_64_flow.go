@@ -120,7 +120,8 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 	for _, b := range f.Blocks {
 		slots = max(slots, b.Params+len(b.Values))
 		scratch = max(scratch, b.Params)
-		hasCall = hasCall || len(b.Calls) != 0
+		// A private Exit invokes libc even when the body contains no calls.
+		hasCall = hasCall || len(b.Calls) != 0 || (index != entry && b.End.Op == Exit)
 		for _, v := range b.Values {
 			hasCall = hasCall || v.Op == CheckIndex || v.Op == CheckSliceIndex || v.Op == EqText || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
 		}
