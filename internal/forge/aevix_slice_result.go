@@ -21,8 +21,19 @@ func (l *aevLower) textSliceInitializer(n aevNode) *aevNode {
 }
 
 func (l *aevLower) bindTextSliceCall(c *aevCursor, name string, call *aevNode) error {
+	id, err := l.reserveTextSliceResult(c)
+	if err != nil {
+		return err
+	}
+	if _, err := l.lowerCallWithRecord(c, call, 0, true, "", 0, id+1); err != nil {
+		return err
+	}
+	return l.bindLocalSlice(c, name, id)
+}
+
+func (l *aevLower) reserveTextSliceResult(c *aevCursor) (int, error) {
 	if l.flow.Slices >= 8 || l.flow.Cells >= 64 {
-		return fmt.Errorf("too many text slice result descriptors")
+		return 0, fmt.Errorf("too many text slice result descriptors")
 	}
 	id := l.flow.Slices
 	l.flow.Slices++
@@ -33,10 +44,7 @@ func (l *aevLower) bindTextSliceCall(c *aevCursor, name string, call *aevNode) e
 		}
 		l.flow.SliceOwners[id] = c.scopes[len(c.scopes)-1]
 	}
-	if _, err := l.lowerCallWithRecord(c, call, 0, true, "", 0, id+1); err != nil {
-		return err
-	}
-	return l.bindLocalSlice(c, name, id)
+	return id, nil
 }
 
 func (l *aevLower) returnTextSlice(c *aevCursor, raw json.RawMessage) error {

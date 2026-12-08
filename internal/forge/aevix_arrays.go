@@ -124,28 +124,28 @@ func (l *aevLower) assignArray(c *aevCursor, id int, raw json.RawMessage) error 
 }
 
 func (l *aevLower) arrayIndex(c *aevCursor, node *aevNode, depth int) (checked, id int, load, store Op, err error) {
-	if node.Object == nil || node.Object.Type != "Variable" || node.Index == nil || depth > 32 {
-		err = fmt.Errorf("indexing requires a supported local array or slice")
-		return
-	}
-	var name string
-	if json.Unmarshal(node.Object.Value, &name) != nil {
-		err = fmt.Errorf("invalid array binding")
-		return
-	}
-	ref, ok := c.cells[name]
-	if !ok || (!l.isArray(ref) && !l.isSlice(ref)) {
+	if node.Object == nil || node.Index == nil || depth > 32 {
 		err = fmt.Errorf("indexing requires a supported local array or slice")
 		return
 	}
 	check := CheckIndex
 	load, store = LoadElement, StoreElement
-	if l.isSlice(ref) {
-		id, check, load, store = l.sliceCells[ref.Index], CheckSliceIndex, LoadSliceElement, StoreSliceElement
+	if slice, ok := l.localSlice(c, node.Object); ok {
+		id, check, load, store = slice, CheckSliceIndex, LoadSliceElement, StoreSliceElement
 		if l.flow.isTextSlice(id) {
 			load, store = LoadTextSliceElement, StoreTextSliceElement
 		}
 	} else {
+		var name string
+		if node.Object.Type != "Variable" || json.Unmarshal(node.Object.Value, &name) != nil {
+			err = fmt.Errorf("indexing requires a supported local array or slice")
+			return
+		}
+		ref, ok := c.cells[name]
+		if !ok || !l.isArray(ref) {
+			err = fmt.Errorf("indexing requires a supported local array or slice")
+			return
+		}
 		id = l.arrayCells[ref.Index]
 		if l.flow.isTextArray(id) {
 			load, store = LoadTextElement, StoreTextElement

@@ -6,10 +6,18 @@ import (
 )
 
 type structLayout struct {
-	order   []string
-	types   []string
-	offsets map[string]int
-	hasBool bool
+	order        []string
+	types        []string
+	offsets      map[string]int
+	hasBool      bool
+	hasTextSlice bool // at most one trailing typed string slice field
+}
+
+func (s structLayout) scalarWords() int {
+	if s.hasTextSlice {
+		return len(s.order) - 1
+	}
+	return len(s.order)
 }
 
 func readStructLayout(n aevNode) (structLayout, error) {
@@ -24,13 +32,14 @@ func readStructLayout(n aevNode) (structLayout, error) {
 		if typ == "int" {
 			typ = "i32"
 		}
-		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32" && typ != "bool") {
-			return out, fmt.Errorf("structure %q requires unique named i64, i32, u32 or bool fields", n.name())
+		if field.Type != "StructField" || name == "" || duplicate || (typ != "i64" && typ != "i32" && typ != "u32" && typ != "bool" && (typ != "string[]" || i != len(n.Fields)-1 || i == 0)) {
+			return out, fmt.Errorf("structure %q requires unique named i64, i32, u32 or bool fields with at most one trailing string[]", n.name())
 		}
 		out.offsets[name] = i
 		out.order = append(out.order, name)
 		out.types = append(out.types, typ)
 		out.hasBool = out.hasBool || typ == "bool"
+		out.hasTextSlice = out.hasTextSlice || typ == "string[]"
 	}
 	return out, nil
 }
@@ -73,7 +82,7 @@ func (l *aevLower) isStruct(ref CellRef) bool {
 }
 
 func (l *aevLower) declareStruct(c *aevCursor, name, typ string, body json.RawMessage) (*aevCursor, error) {
-	width := len(l.structs[typ].order)
+	width := l.structs[typ].scalarWords()
 	if l.flow.Cells+width > 64 {
 		return nil, fmt.Errorf("too many structure fields or local bindings")
 	}
@@ -100,6 +109,9 @@ func (l *aevLower) assignStruct(c *aevCursor, base int, typ string, body json.Ra
 	var rhs aevNode
 	if json.Unmarshal(body, &rhs) != nil {
 		return nil, fmt.Errorf("invalid structure value")
+	}
+	if layout.hasTextSlice {
+		return l.assignTextSliceRecord(c, base, typ, &rhs, fresh)
 	}
 	if rhs.Type == "Call" {
 		return l.assignRecordCall(c, base, typ, &rhs, fresh)
@@ -278,6 +290,9 @@ func (l *aevLower) assignField(c *aevCursor, dst *aevNode, op string, raw json.R
 	ref, typ, err := l.structField(c, dst)
 	if err != nil {
 		return nil, err
+	}
+	if typ == "string[]" {
+		return nil, fmt.Errorf("cannot rebind a text slice record field")
 	}
 	if typ == "i32" || typ == "u32" {
 		return c, l.storeNarrow(c, ref, op, raw, typ == "u32")

@@ -60,7 +60,13 @@ func (l *aevLower) declareTextArray(c *aevCursor, name string, size int) error {
 }
 
 func (l *aevLower) isTextArrayIndex(c *aevCursor, n *aevNode) bool {
-	if n == nil || n.Type != "Index" || n.Object == nil || n.Object.Type != "Variable" {
+	if n == nil || n.Type != "Index" || n.Object == nil {
+		return false
+	}
+	if id, ok := l.localSlice(c, n.Object); ok {
+		return l.flow.isTextSlice(id)
+	}
+	if n.Object.Type != "Variable" {
 		return false
 	}
 	var id string
@@ -68,5 +74,5 @@ func (l *aevLower) isTextArrayIndex(c *aevCursor, n *aevNode) bool {
 		return false
 	}
 	ref, ok := c.cells[id]
-	return ok && ((l.isArray(ref) && l.flow.isTextArray(l.arrayCells[ref.Index])) || (l.isSlice(ref) && l.flow.isTextSlice(l.sliceCells[ref.Index])))
+	return ok && l.isArray(ref) && l.flow.isTextArray(l.arrayCells[ref.Index])
 }

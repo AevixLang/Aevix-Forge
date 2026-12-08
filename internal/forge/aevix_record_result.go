@@ -11,7 +11,7 @@ const maxPrivateRecordWords = 3
 // only passes distinct unobservable cells, never addresses from source code.
 // A replacement writes to a staging buffer before publishing the new record.
 func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *aevNode, fresh bool) (*aevCursor, error) {
-	count := len(l.structs[typ].order)
+	count := l.structs[typ].scalarWords()
 	if count == 0 || count > maxPrivateRecordWords {
 		return nil, fmt.Errorf("private record return needs one to three scalar fields")
 	}
@@ -23,7 +23,19 @@ func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *ae
 		out = l.flow.Cells
 		l.flow.Cells += count
 	}
-	if _, err := l.lowerCallWithRecord(c, call, 0, false, typ, out, 0); err != nil {
+	textSliceOut := 0
+	if l.structs[typ].hasTextSlice {
+		if !fresh {
+			return nil, fmt.Errorf("cannot replace a local text slice record")
+		}
+		id, err := l.reserveTextSliceResult(c)
+		if err != nil {
+			return nil, err
+		}
+		l.recordSliceField(dest, id)
+		textSliceOut = id + 1
+	}
+	if _, err := l.lowerCallWithRecord(c, call, 0, false, typ, out, textSliceOut); err != nil {
 		return nil, err
 	}
 	if out != dest {
@@ -50,7 +62,7 @@ func (l *aevLower) returnRecord(c *aevCursor, value json.RawMessage) error {
 	if err := l.unwind(tail, 0); err != nil {
 		return err
 	}
-	for i := range l.structs[l.recordResult].order {
+	for i := 0; i < l.structs[l.recordResult].scalarWords(); i++ {
 		word, err := l.memory(tail, LoadCell, CellRef{Index: l.recordBase + i}, 0)
 		if err != nil {
 			return err
@@ -59,6 +71,14 @@ func (l *aevLower) returnRecord(c *aevCursor, value json.RawMessage) error {
 			return err
 		}
 	}
-	l.flow.Blocks[tail.block].End = Term{Op: Ret, Value: -1}
+	valueID := -1
+	if l.flow.TextSliceResult {
+		var ok bool
+		valueID, ok = l.structSliceFields[l.recordBase]
+		if !ok || l.flow.SliceOwners[valueID] != 0 || l.flow.isBorrowedSlice(valueID) || len(c.scopes) != 0 {
+			return fmt.Errorf("record result requires an owned root string slice")
+		}
+	}
+	l.flow.Blocks[tail.block].End = Term{Op: Ret, Value: valueID}
 	return nil
 }

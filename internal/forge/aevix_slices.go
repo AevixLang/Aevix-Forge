@@ -69,6 +69,19 @@ func (l *aevLower) sliceType(id int) string {
 }
 
 func (l *aevLower) localSlice(c *aevCursor, n *aevNode) (int, bool) {
+	if n != nil && n.Type == "MemberAccess" {
+		base, typ, ok := l.findStruct(c, n.Object)
+		if !ok {
+			return 0, false
+		}
+		layout := l.structs[typ]
+		offset, ok := layout.offsets[n.Member]
+		if !ok || layout.types[offset] != "string[]" {
+			return 0, false
+		}
+		id, ok := l.structSliceFields[base.Index]
+		return id, ok
+	}
 	if n == nil || n.Type != "Variable" {
 		return 0, false
 	}
@@ -147,12 +160,20 @@ func sliceLiteralLength(size *aevNode, bytes int) (int64, bool, error) {
 }
 
 func (l *aevLower) declareSlice(c *aevCursor, name, typ string, size *aevNode, depth int) error {
+	id, err := l.allocateSlice(c, typ, size, depth)
+	if err != nil {
+		return err
+	}
+	return l.bindLocalSlice(c, name, id)
+}
+
+func (l *aevLower) allocateSlice(c *aevCursor, typ string, size *aevNode, depth int) (int, error) {
 	owner := 0
 	if len(c.frames) > 0 {
 		owner = c.frames[len(c.frames)-1].epoch
 	}
 	if (depth != 0 && owner == 0) || l.flow.Slices >= 8 || l.flow.Cells >= 64 {
-		return fmt.Errorf("slice allocation requires root or a direct epoch scope and an available descriptor")
+		return 0, fmt.Errorf("slice allocation requires root or a direct epoch scope and an available descriptor")
 	}
 	bytes := 8
 	if typ == "string" {
@@ -162,7 +183,7 @@ func (l *aevLower) declareSlice(c *aevCursor, name, typ string, size *aevNode, d
 	}
 	literal, constant, err := sliceLiteralLength(size, bytes)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var length int
 	switch {
@@ -178,7 +199,7 @@ func (l *aevLower) declareSlice(c *aevCursor, name, typ string, size *aevNode, d
 		length, err = l.expr(c, size, 0)
 	}
 	if err != nil {
-		return err
+		return 0, err
 	}
 	id := l.flow.Slices
 	l.flow.Slices++
@@ -197,9 +218,9 @@ func (l *aevLower) declareSlice(c *aevCursor, name, typ string, size *aevNode, d
 		l.flow.SliceOwners[id] = owner
 	}
 	if _, err := l.append(c, Inst{Op: AllocSlice, A: length, Imm: int64(id)}); err != nil {
-		return err
+		return 0, err
 	}
-	return l.bindLocalSlice(c, name, id)
+	return id, nil
 }
 
 // Binding a second name does not allocate or copy data. Both local names

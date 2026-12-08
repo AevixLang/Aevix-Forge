@@ -138,7 +138,7 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 		id := fn.name()
 		_, duplicate := symbols[id]
 		layout, record := structs[fn.ReturnType]
-		record = program && record && len(layout.order) <= maxPrivateRecordWords
+		record = program && record && layout.scalarWords() <= maxPrivateRecordWords
 		if record || (program && (fn.ReturnType == "string" || fn.ReturnType == "string[]")) {
 			cellMode = true
 		}
@@ -199,32 +199,33 @@ type cleanupFrame struct {
 }
 
 type aevLower struct {
-	textDepth     int
-	u32Cells      uint64
-	u64Cells      uint64
-	arrayCells    map[int]int // lexical cell ID to array ID; never used as scalar storage
-	arrayWords    int
-	sliceCells    map[int]int
-	structs       map[string]structLayout
-	enums         map[string][]string
-	enumCells     map[int]string
-	recordResult  string
-	recordBase    int
-	recordArgs    int
-	structScratch []CellRef      // private per-function staging slots for replacement literals
-	structCells   map[int]string // lexical base cell ID to nominal structure name
-	i32Cells      uint64
-	flow          Flow
-	symbols       map[string]int
-	decls         []aevNode
-	cellMode      bool
-	boolCells     uint64
-	textResults   []string
-	textChoices   map[int]int
-	boolResult    bool
-	boolReturn    CellRef
-	program       bool
-	allowPrint    bool
+	textDepth         int
+	structSliceFields map[int]int // local record base to sole string slice descriptor
+	u32Cells          uint64
+	u64Cells          uint64
+	arrayCells        map[int]int // lexical cell ID to array ID; never used as scalar storage
+	arrayWords        int
+	sliceCells        map[int]int
+	structs           map[string]structLayout
+	enums             map[string][]string
+	enumCells         map[int]string
+	recordResult      string
+	recordBase        int
+	recordArgs        int
+	structScratch     []CellRef      // private per-function staging slots for replacement literals
+	structCells       map[int]string // lexical base cell ID to nominal structure name
+	i32Cells          uint64
+	flow              Flow
+	symbols           map[string]int
+	decls             []aevNode
+	cellMode          bool
+	boolCells         uint64
+	textResults       []string
+	textChoices       map[int]int
+	boolResult        bool
+	boolReturn        CellRef
+	program           bool
+	allowPrint        bool
 }
 type aevCursor struct {
 	block  int
@@ -280,7 +281,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		names = append(names, id)
 	}
 	layout := structs[fn.ReturnType]
-	resultWords := len(layout.order)
+	resultWords := layout.scalarWords()
 	if resultWords > 0 {
 		if program || !allowPrint || resultWords > maxPrivateRecordWords {
 			return Flow{}, fmt.Errorf("record result requires a supported private program function")
@@ -295,9 +296,9 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		return Flow{}, fmt.Errorf("private ABI permits at most eight argument lanes")
 	}
 	l := aevLower{symbols: symbols, decls: decls, structs: structs, enums: enums, cellMode: cellMode, program: program, allowPrint: allowPrint}
-	l.flow.Void = !program && (fn.isVoid() || resultWords != 0)
+	l.flow.Void = !program && (fn.isVoid() || (resultWords != 0 && !layout.hasTextSlice))
 	l.boolResult = fn.ReturnType == "bool"
-	l.flow.TextSliceResult = fn.ReturnType == "string[]"
+	l.flow.TextSliceResult = fn.ReturnType == "string[]" || layout.hasTextSlice
 	if fn.ReturnType == "string" {
 		var err error
 		l.textResults, err = literalResults(fn.Body, 0)
@@ -825,7 +826,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			if l.program {
 				return nil, fmt.Errorf("explicit program return is not supported")
 			}
-			if l.flow.TextSliceResult {
+			if l.flow.TextSliceResult && l.recordResult == "" {
 				if err := l.returnTextSlice(c, s.Value); err != nil {
 					return nil, err
 				}
@@ -1005,7 +1006,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				}
 				continue
 			}
-			if size := localTextArraySize(s); size != 0 && l.allowPrint {
+			if size := localTextArraySize(s); size != 0 && l.allowPrint && !l.flow.TextSliceResult {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("invalid local text array name")
 				}
@@ -1938,10 +1939,10 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 		return 0, fmt.Errorf("unsupported Aevix call to %q", n.Callee)
 	}
 	recordType := l.decls[callee].ReturnType
-	if (recordType == "string[]") != (textSliceOut != 0) {
+	if (recordType == "string[]" || l.structs[recordType].hasTextSlice) != (textSliceOut != 0) {
 		return 0, fmt.Errorf("call to %q requires a matching text slice result binding", n.Callee)
 	}
-	words := len(l.structs[recordType].order)
+	words := l.structs[recordType].scalarWords()
 	if (outType == "" && words != 0) || (outType != "" && (words == 0 || outType != recordType)) {
 		return 0, fmt.Errorf("call to %q requires a matching private record destination", n.Callee)
 	}

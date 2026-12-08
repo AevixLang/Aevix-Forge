@@ -1,0 +1,81 @@
+package forge
+
+import "fmt"
+
+func (l *aevLower) recordSliceField(base, id int) {
+	if l.structSliceFields == nil {
+		l.structSliceFields = make(map[int]int)
+	}
+	l.structSliceFields[base] = id
+}
+
+// The trailing slice descriptor is immutable on a local record binding.
+// Elements remain mutable when the descriptor is locally owned. Copies keep
+// slice aliasing while the scalar fields are copied by value.
+func (l *aevLower) assignTextSliceRecord(c *aevCursor, base int, typ string, rhs *aevNode, fresh bool) (*aevCursor, error) {
+	if !fresh {
+		return nil, fmt.Errorf("cannot replace a local text slice record")
+	}
+	if rhs.Type == "Call" {
+		return l.assignRecordCall(c, base, typ, rhs, true)
+	}
+	layout := l.structs[typ]
+	words := layout.scalarWords()
+	if rhs.Type == "Variable" {
+		source, sourceType, ok := l.findStruct(c, rhs)
+		if !ok || sourceType != typ {
+			return nil, fmt.Errorf("text slice record copy requires a matching local record")
+		}
+		id, ok := l.structSliceFields[source.Index]
+		if !ok {
+			return nil, fmt.Errorf("source record lacks a text slice descriptor")
+		}
+		l.recordSliceField(base, id)
+		for i := 0; i < words; i++ {
+			value, err := l.memory(c, LoadCell, CellRef{Index: source.Index + i}, 0)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := l.memory(c, StoreCell, CellRef{Index: base + i}, value); err != nil {
+				return nil, err
+			}
+		}
+		return c, nil
+	}
+	order, err := structLiteralOrder(layout, typ, rhs)
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; i < words; i++ {
+		node := &rhs.Args[order[i]]
+		dest := CellRef{Index: base + i}
+		if layout.types[i] == "bool" {
+			c, err = l.assignBoolNode(c, dest, node)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			value, err := l.structScalar(c, layout.types[i], node)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := l.memory(c, StoreCell, dest, value); err != nil {
+				return nil, err
+			}
+		}
+	}
+	node := &rhs.Args[order[words]]
+	id, ok := l.localSlice(c, node)
+	if !ok && node.Type == "New" && node.Base == "string" && node.Size != nil {
+		id, err = l.allocateSlice(c, "string", node.Size, 0)
+		if err != nil {
+			return nil, err
+		}
+		ok = true
+	}
+	if !ok || !l.flow.isTextSlice(id) {
+		return nil, fmt.Errorf("text slice record requires a dynamic string slice")
+	}
+	l.recordSliceField(base, id)
+	return c, nil
+}
