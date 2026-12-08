@@ -199,6 +199,7 @@ type Flow struct {
 	SliceParams       map[int]int // logical entry parameter to incoming descriptor
 	SliceOwners       map[int]int // descriptor to local epoch site; missing means root
 	SliceRefParams    uint8       // borrowed descriptors passed by address, not backing storage
+	SliceInitViews    uint8       // views first initialized by their own anonymous allocation
 	SliceViews        uint8       // writable root descriptors; backing allocations stay owned
 	SliceNarrow       uint8       // descriptors with 32-bit elements
 	MutableTextParams uint8       // borrowed string descriptors allowed to receive caller-lifetime strings
@@ -306,7 +307,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 	if f.Slices < 0 || f.Slices > 8 {
 		return fmt.Errorf("expected at most eight slice descriptors")
 	}
-	if (f.SliceNarrow|f.SliceByte|f.SliceBool|f.SliceText|f.SliceViews|f.SliceRefParams)>>f.Slices != 0 || f.SliceBool&(f.SliceByte|f.SliceText|f.SliceNarrow) != 0 || f.SliceByte&(f.SliceText|f.SliceNarrow) != 0 || f.SliceScratch&^f.SliceByte != 0 || f.SliceScratch&(f.SliceRefParams|f.SliceViews) != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 || f.SliceText&f.SliceNarrow != 0 || (!allowPrint && f.SliceText != 0) {
+	if (f.SliceNarrow|f.SliceByte|f.SliceBool|f.SliceText|f.SliceViews|f.SliceRefParams)>>f.Slices != 0 || f.SliceBool&(f.SliceByte|f.SliceText|f.SliceNarrow) != 0 || f.SliceByte&(f.SliceText|f.SliceNarrow) != 0 || f.SliceInitViews&^f.SliceViews != 0 || f.SliceInitViews&(f.SliceRefParams|f.SliceScratch) != 0 || f.SliceScratch&^f.SliceByte != 0 || f.SliceScratch&(f.SliceRefParams|f.SliceViews) != 0 || f.SliceUnsigned&^f.SliceNarrow != 0 || f.SliceText&f.SliceNarrow != 0 || (!allowPrint && f.SliceText != 0) {
 		return fmt.Errorf("invalid slice element widths")
 	}
 	validSlice := func(id int64) bool { return id >= 0 && id < int64(f.Slices) }
@@ -481,7 +482,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				}
 				kinds[here] = unavailable
 			case AllocSlice:
-				if !validSlice(v.Imm) || f.SliceViews&(1<<v.Imm) != 0 || !isWord(v.A, here) || v.B != 0 {
+				if !validSlice(v.Imm) || (f.SliceViews&^f.SliceInitViews)&(1<<v.Imm) != 0 || !isWord(v.A, here) || v.B != 0 {
 					return fmt.Errorf("block %d value %d: slice allocation requires a valid descriptor and a prior length word", i, here)
 				}
 				kinds[here] = unavailable

@@ -948,3 +948,7 @@ func TestNestedSliceRecord(t *testing.T) {
 func TestPrivateSliceLiteralArguments(t *testing.T) {
 	checkStandalone(t, "literal_slice_args.aev", "x 雪! false true\n2\nscope é true true\n2\n")
 }
+
+func TestFreshRecordSliceDescriptors(t *testing.T) {
+	checkStandalone(t, "fresh_record_slices.aev", "before true -7 9 3 231\n")
+}

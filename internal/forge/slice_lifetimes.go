@@ -44,6 +44,10 @@ func (f Flow) verifySliceLifetimes() error {
 					continue
 				}
 				descriptor := output - 1
+				if f.SliceInitViews&(1<<descriptor) != 0 &&
+					(v.Op != AllocSlice || f.SliceOwners[descriptor] != 0) {
+					return fmt.Errorf("adopted field requires its own direct root allocation")
+				}
 				if scratch(descriptor) && v.Op != AllocSlice {
 					return fmt.Errorf("local byte scratch needs a direct allocation")
 				}

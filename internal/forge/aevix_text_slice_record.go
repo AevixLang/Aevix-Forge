@@ -86,6 +86,7 @@ func (l *aevLower) assignSliceRecord(c *aevCursor, base int, typ string, rhs *ae
 		}
 		if element := aevSliceParamType(layout.types[field]); element != "" {
 			id, ok := l.localSlice(c, node)
+			ownedHere := false
 			baseType := node.Base
 			if baseType == "int" {
 				baseType = "i32"
@@ -96,11 +97,17 @@ func (l *aevLower) assignSliceRecord(c *aevCursor, base int, typ string, rhs *ae
 					return nil, err
 				}
 				ok = true
+				ownedHere = l.ownsSliceRoot(id) && base != l.recordBaseForView()
 			}
 			if !ok || l.sliceType(id) != element {
 				return nil, fmt.Errorf("slice record requires a dynamic slice of the declared element type")
 			}
-			if (l.ownsSliceRoot(id) && base != l.recordBaseForView()) || l.flow.isSliceRef(id) {
+			if ownedHere {
+				// An anonymous initializer has no prior descriptor alias.
+				// Adopt its allocated descriptor instead of copying a pair.
+				l.flow.SliceViews |= 1 << id
+				l.flow.SliceInitViews |= 1 << id
+			} else if (l.ownsSliceRoot(id) && base != l.recordBaseForView()) || l.flow.isSliceRef(id) {
 				id, err = l.snapshotSliceView(c, id)
 				if err != nil {
 					return nil, err

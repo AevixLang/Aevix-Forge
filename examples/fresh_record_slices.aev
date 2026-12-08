@@ -1,0 +1,11 @@
+struct Buffers { a: string[], b: bool[], c: int[], d: u8[] }
+let n: int = 2;
+let buf = Buffers { new string[n], new bool[n], new int[n], new u8[n] };
+buf.a[1] = "before";
+buf.b[1] = true;
+buf.c[1] = -7;
+buf.d[1] = to_u8(231);
+let old = buf.c;
+buf.c = new int[3];
+buf.c[1] = 9;
+print buf.a[1], buf.b[1], old[1], buf.c[1], len(buf.c), to_i32(buf.d[1]);
