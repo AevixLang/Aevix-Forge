@@ -92,7 +92,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program {
 					return fmt.Errorf("checked Linux integer operations require a standalone program")
 				}
-			case CheckIndex, LoadElement, StoreElement, LoadTextElement, StoreTextElement, CopyArray, AllocSlice, SplitText, InitSliceView, RebindSliceView, InitEmptySlice, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
+			case CheckIndex, LoadElement, StoreElement, LoadTextElement, StoreTextElement, CopyArray, AllocSlice, SplitText, JoinText, InitSliceView, RebindSliceView, InitEmptySlice, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
 				if !program {
 					return fmt.Errorf("checked Linux arrays require a standalone program")
 				}
@@ -356,6 +356,16 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovl %d(%%rsp), %%eax\n", slot(v.A))
 			case InitEmptySlice:
 				put("\tmovq $0, %d(%%rsp)\n\tmovq $0, %d(%%rsp)\n", slicePtr(v.Imm), sliceLen(v.Imm))
+				continue
+			case JoinText:
+				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n", cell(v.B), textLen(v.B))
+				loadSlice("%rdx", v.Imm, 0)
+				loadSlice("%rcx", v.Imm, 1)
+				label := fmt.Sprintf(".Lforge_linux_join_%d_%d_%d", index, i, j)
+				put("\ttestq %%rcx, %%rcx\n\tjz %s_call\n\tleaq -1(%%rcx), %%rax\n\timulq %%rsi, %%rax\n\tmovq %%rdx, %%r10\n\tmovq %%rcx, %%r11\n%s_sum:\n\tmovl 8(%%r10), %%r9d\n\taddq %%r9, %%rax\n\taddq $16, %%r10\n\tdecq %%r11\n\tjnz %s_sum\n", label, label, label)
+				put("\tcmpq $2147483647, %%rax\n\tjbe %s_call\n\tcall __aevix_invalid_array_length@PLT\n\tud2\n%s_call:\n", label, label)
+				put("\tsubq $16, %%rsp\n\tmovq %%rsp, %%r8\n\tleaq 8(%%rsp), %%r9\n\tcall __aevix_join@PLT\n")
+				put("\tmovq (%%rsp), %%rax\n\tmovl 8(%%rsp), %%ecx\n\taddq $16, %%rsp\n\tleaq .Lforge_linux_text_empty(%%rip), %%rdx\n\ttestl %%ecx, %%ecx\n\tcmoveq %%rdx, %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq %%rcx, %d(%%rsp)\n", cell(v.A), textLen(v.A))
 				continue
 			case SplitText:
 				label := fmt.Sprintf(".Lforge_linux_split_%d_%d_%d", index, i, j)

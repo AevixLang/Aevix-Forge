@@ -187,6 +187,12 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 				if depth(ins.A) != len(stack) || owner != 0 && (live&(1<<ins.B) == 0 || !slices.Contains(stack, owner)) {
 					return fmt.Errorf("block %d: byte-to-text copy requires a live source and an active text owner", id)
 				}
+			case JoinText:
+				owner := f.SliceOwners[int(ins.Imm)]
+				if depth(ins.A) != len(stack) || depth(ins.B) < 0 ||
+					owner != 0 && (live&(1<<ins.Imm) == 0 || !slices.Contains(stack, owner)) {
+					return fmt.Errorf("block %d: join requires an active destination and live separator/slice", id)
+				}
 			case SubstrText, CharAtText:
 				if depth(ins.A) != len(stack) || depth(ins.B) < 0 {
 					return fmt.Errorf("block %d: substring requires a live source and an active owner", id)

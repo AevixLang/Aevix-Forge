@@ -126,7 +126,7 @@ func (f Flow) verifySliceLifetimes() error {
 				return nil
 			}
 			switch v.Op {
-			case LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
+			case LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement, JoinText:
 				if err := check(int(v.Imm)); err != nil {
 					return err
 				}

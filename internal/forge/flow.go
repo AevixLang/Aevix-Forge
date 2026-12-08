@@ -116,6 +116,7 @@ const (
 	FileContents          // A: arena text destination, B: handle value, Imm: byte limit value
 	BytesToText           // A: destination string slot; B: u8[] descriptor; Imm: count value ID
 	CheckU8               // A: prior word; guard unsigned byte range
+	JoinText              // A: result string slot, B: separator slot, Imm: live string slice descriptor
 	SplitText             // A: source string slot, B: separator slot, Imm: fresh string slice descriptor
 	SelectTextLiteral     // A: live destination, B: ordinal, Imm: choice table id
 )
@@ -494,6 +495,13 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 						kinds[id] = unavailable
 					}
 				}
+			case JoinText:
+				if !allowPrint || !validSlice(v.Imm) || !f.isTextSlice(int(v.Imm)) ||
+					!textCell(v.A) || !textCell(v.B) || v.A == v.B ||
+					arrayTextCells&((uint64(1)<<v.A)|(uint64(1)<<v.B)) != 0 {
+					return fmt.Errorf("block %d value %d: join needs a text destination, separator and live string slice", i, here)
+				}
+				kinds[here] = unavailable
 			case SplitText:
 				id := int(v.Imm)
 				if !allowPrint || !validSlice(v.Imm) || !f.isTextSlice(id) || f.isBorrowedSlice(id) ||

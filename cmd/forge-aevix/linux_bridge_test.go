@@ -972,3 +972,7 @@ func TestForInArrayAndSliceSnapshot(t *testing.T) {
 func TestStringSplitOnBothBackends(t *testing.T) {
 	checkStandalone(t, "string_split.aev", "5\n[a]\n[β]\n[]\n[z]\n[]\n1 abc\n1 0\n3 β\n3 β\nz\n3 0 0 a\n")
 }
+
+func TestStringJoinOnBothBackends(t *testing.T) {
+	checkStandalone(t, "string_join.aev", "[x;β;;]\n[xβ]\n0\nx|y|z\nβ\n")
+}

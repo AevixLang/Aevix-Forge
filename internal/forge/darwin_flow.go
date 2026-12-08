@@ -164,7 +164,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		}
 		nonLeaf = nonLeaf || len(b.Calls) > 0 || b.End.Op == Exit
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == SplitText || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckU8 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == StringHash || v.Op == FormatIntegerText || v.Op == SubstrText || v.Op == CharAtText || v.Op == BytesToText || v.Op == FileNext || v.Op == FileContents || v.Op == FileStdin || v.Op == DirNext || v.Op == DirOpen || v.Op == DirStatus || v.Op == DirClose || v.Op == FileOpen || v.Op == FileOpenChecked || v.Op == FileStatus || v.Op == FileClose || v.Op == FileReplace || v.Op == FileAtomicOpen || v.Op == FilePut || v.Op == FileAtomicCommit || v.Op == StartsText || v.Op == EndsText || v.Op == ContainsText || v.Op == StderrLine || v.Op == StdoutPut || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == SplitText || v.Op == JoinText || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckU8 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == StringHash || v.Op == FormatIntegerText || v.Op == SubstrText || v.Op == CharAtText || v.Op == BytesToText || v.Op == FileNext || v.Op == FileContents || v.Op == FileStdin || v.Op == DirNext || v.Op == DirOpen || v.Op == DirStatus || v.Op == DirClose || v.Op == FileOpen || v.Op == FileOpenChecked || v.Op == FileStatus || v.Op == FileClose || v.Op == FileReplace || v.Op == FileAtomicOpen || v.Op == FilePut || v.Op == FileAtomicCommit || v.Op == StartsText || v.Op == EndsText || v.Op == ContainsText || v.Op == StderrLine || v.Op == StdoutPut || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -590,6 +590,22 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			case InitEmptySlice:
 				base := sliceBase + 2*int(v.Imm)
 				put("\tstr xzr, [sp, #%d]\n\tstr xzr, [sp, #%d]\n", 8*base, 8*(base+1))
+				continue
+			case JoinText:
+				load(0, slots+v.B)
+				load(1, textLenBase+v.B)
+				sliceLane(2, int(v.Imm), 0)
+				sliceLane(3, int(v.Imm), 1)
+				label := fmt.Sprintf("Lforge_join_%d_%d_%d", index, i, j)
+				// Preflight the signed i32 allocation size used by the runtime.
+				put("\tcbz x3, %s_call\n\tsub x9, x3, #1\n\tmul x9, x9, x1\n\tmov x10, x2\n\tmov x11, x3\n%s_sum:\n\tldr w12, [x10, #8]\n\tadd x9, x9, x12\n\tadd x10, x10, #16\n\tsubs x11, x11, #1\n\tb.ne %s_sum\n", label, label, label)
+				emitDarwinWord(out, 12, 2147483647)
+				put("\tcmp x9, x12\n")
+				put("\tb.ls %s_call\n\tbl ___aevix_invalid_array_length\n\tbrk #0\n%s_call:\n", label, label)
+				put("\tsub sp, sp, #16\n\tmov x4, sp\n\tadd x5, sp, #8\n\tbl ___aevix_join\n\tldr x9, [sp]\n\tldr w10, [sp, #8]\n\tadd sp, sp, #16\n")
+				put("\tadrp x11, Lforge_text_0@PAGE\n\tadd x11, x11, Lforge_text_0@PAGEOFF\n\tcmp w10, #0\n\tcsel x9, x11, x9, eq\n")
+				store(9, slots+v.A)
+				store(10, textLenBase+v.A)
 				continue
 			case SplitText:
 				base := sliceBase + 2*int(v.Imm)

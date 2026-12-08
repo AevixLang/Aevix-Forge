@@ -5,7 +5,7 @@ package forge
 // on length-dependent paths (such as a nonempty substring).
 func runtimeTextAllocates(op Op) bool {
 	switch op {
-	case ConcatText, ArgText, FileNext, FileContents, DirNext, FormatIntegerText, SubstrText, CharAtText, BytesToText, SplitText:
+	case ConcatText, ArgText, FileNext, FileContents, DirNext, FormatIntegerText, SubstrText, CharAtText, BytesToText, SplitText, JoinText:
 		return true
 	default:
 		return false

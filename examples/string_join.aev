@@ -1,0 +1,12 @@
+let s = split("x::β::::", "::");
+let united = join(s, ";");
+print "[" + united + "]";
+print "[" + join(s, "") + "]";
+let empty: string[] = [];
+print len(join(empty, "skip"));
+epoch {
+    let v = split("x,y,z", ",");
+    let r = join(v, "|");
+    print r;
+}
+print s[1];
