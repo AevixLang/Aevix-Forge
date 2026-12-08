@@ -1,0 +1,30 @@
+
+func staged_write(path: string, commit: int): bool {
+    let writer = file_atomic_open(path);
+    if (writer == 0) { return false; }
+    if (!file_put(writer, "head\n")) { file_close(writer); return false; }
+    epoch {
+        let suffix = "TAIL";
+        let chunk = "雪 " + suffix + "\n";
+        if (!file_put(writer, chunk)) { file_close(writer); return false; }
+    }
+    if (commit != 0) {
+        let first = file_atomic_commit(writer);
+        return first && !file_atomic_commit(writer) && !file_put(writer, "stale");
+    }
+    return file_close(writer);
+}
+func show(path: string) {
+    let reader = file_open(path);
+    let line = file_next(reader, 100);
+    print line;
+    line = file_next(reader, 100);
+    print line;
+    file_close(reader);
+}
+if (!file_replace("forge-atomic-fixture", "old\nvalue\n")) { exit(11); }
+print staged_write("forge-atomic-fixture", 0);
+show("forge-atomic-fixture");
+print staged_write("forge-atomic-fixture", 1);
+show("forge-atomic-fixture");
+print staged_write("missing-parent/forge-atomic-fixture", 1);

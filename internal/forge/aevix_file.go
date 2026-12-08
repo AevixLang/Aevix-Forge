@@ -12,7 +12,7 @@ func isFileI32(n *aevNode) bool {
 	switch n.Callee {
 	case "dir_open":
 		return len(n.Args) == 2
-	case "file_open", "file_open_checked", "file_status", "dir_status":
+	case "file_open", "file_open_checked", "file_atomic_open", "file_status", "dir_status":
 		return len(n.Args) == 1
 	default:
 		return false
@@ -23,10 +23,10 @@ func isRuntimeBool(n *aevNode) bool {
 	if len(n.RefArgs) != 0 {
 		return false
 	}
-	if n.Callee == "file_replace" || n.Callee == "startswith" || n.Callee == "endswith" {
+	if n.Callee == "file_replace" || n.Callee == "file_put" || n.Callee == "startswith" || n.Callee == "endswith" {
 		return len(n.Args) == 2
 	}
-	return len(n.Args) == 1 && (n.Callee == "file_close" || n.Callee == "dir_close" || n.Callee == "stderr_line" || n.Callee == "stdout_put")
+	return len(n.Args) == 1 && (n.Callee == "file_close" || n.Callee == "file_atomic_commit" || n.Callee == "dir_close" || n.Callee == "stderr_line" || n.Callee == "stdout_put")
 }
 
 func isFileNext(n *aevNode) bool {
@@ -66,7 +66,7 @@ func (l *aevLower) fileI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 		}
 		return l.append(c, Inst{Op: DirOpen, A: path, B: limit})
 	}
-	if n.Callee == "file_open" || n.Callee == "file_open_checked" {
+	if n.Callee == "file_open" || n.Callee == "file_open_checked" || n.Callee == "file_atomic_open" {
 		path, err := l.textOperand(c, &n.Args[0])
 		if err != nil {
 			return 0, err
@@ -74,6 +74,8 @@ func (l *aevLower) fileI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 		op := FileOpen
 		if n.Callee == "file_open_checked" {
 			op = FileOpenChecked
+		} else if n.Callee == "file_atomic_open" {
+			op = FileAtomicOpen
 		}
 		return l.append(c, Inst{Op: op, A: path})
 	}
@@ -110,6 +112,17 @@ func (l *aevLower) runtimeBool(c *aevCursor, n *aevNode) (int, error) {
 		}
 		return l.append(c, Inst{Op: op, A: path, B: payload})
 	}
+	if n.Callee == "file_put" {
+		handle, err := l.i32Operand(c, &n.Args[0], 0)
+		if err != nil {
+			return 0, err
+		}
+		text, err := l.textOperand(c, &n.Args[1])
+		if err != nil {
+			return 0, err
+		}
+		return l.append(c, Inst{Op: FilePut, A: handle, B: text})
+	}
 	if n.Callee == "stderr_line" || n.Callee == "stdout_put" {
 		text, err := l.textOperand(c, &n.Args[0])
 		if err != nil {
@@ -128,6 +141,8 @@ func (l *aevLower) runtimeBool(c *aevCursor, n *aevNode) (int, error) {
 	op := FileClose
 	if n.Callee == "dir_close" {
 		op = DirClose
+	} else if n.Callee == "file_atomic_commit" {
+		op = FileAtomicCommit
 	}
 	return l.append(c, Inst{Op: op, A: handle})
 }

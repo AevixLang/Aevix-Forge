@@ -93,7 +93,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, SubstrText, ParseTextI32, FileOpen, FileOpenChecked, FileStatus, FileClose, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace, StartsText, EndsText:
+			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, SubstrText, ParseTextI32, FileOpen, FileOpenChecked, FileAtomicOpen, FileStatus, FileClose, FilePut, FileAtomicCommit, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace, StartsText, EndsText:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -470,16 +470,16 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case EpochEnd:
 				put("\tmovl %d(%%rsp), %%edi\n\tcall %s@PLT\n", epoch(int(v.Imm)), linuxRuntimeName(v.Op))
 				continue
-			case FileOpen, FileOpenChecked, StderrLine, StdoutPut:
+			case FileOpen, FileOpenChecked, FileAtomicOpen, StderrLine, StdoutPut:
 				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tcall %s@PLT\n", cell(v.A), textLen(v.A), linuxRuntimeName(v.Op))
-				if v.Op == FileOpen || v.Op == FileOpenChecked {
+				if v.Op == FileOpen || v.Op == FileOpenChecked || v.Op == FileAtomicOpen {
 					put("\tmovslq %%eax, %%rax\n")
 				} else {
 					put("\ttestl %%eax, %%eax\n\tsetne %%al\n\tmovzbq %%al, %%rax\n")
 				}
 			case DirOpen:
 				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tmovl %d(%%rsp), %%edx\n\tcall %s@PLT\n\tmovslq %%eax, %%rax\n", cell(v.A), textLen(v.A), slot(v.B), linuxRuntimeName(v.Op))
-			case FileStatus, FileClose, DirStatus, DirClose:
+			case FileStatus, FileClose, FileAtomicCommit, DirStatus, DirClose:
 				put("\tmovl %d(%%rsp), %%edi\n\tcall %s@PLT\n", slot(v.A), linuxRuntimeName(v.Op))
 				if v.Op == FileStatus || v.Op == DirStatus {
 					put("\tmovslq %%eax, %%rax\n")
@@ -506,6 +506,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovq %%rax, %%rdi\n\tmovq %d(%%rsp), %%rsi\n\tmovq %d(%%rsp), %%rdx\n\tcall memcpy@PLT\n", cell(left), textLen(left))
 				put("\tmovq %d(%%rsp), %%rdi\n\taddq %d(%%rsp), %%rdi\n\tmovq %d(%%rsp), %%rsi\n\tmovq %d(%%rsp), %%rdx\n\tcall memcpy@PLT\n", cell(dest), textLen(left), cell(right), textLen(right))
 				continue
+			case FilePut:
+				put("\tmovl %d(%%rsp), %%edi\n\tmovq %d(%%rsp), %%rsi\n\tmovl %d(%%rsp), %%edx\n\tcall %s@PLT\n", slot(v.A), cell(v.B), textLen(v.B), linuxRuntimeName(v.Op))
+				put("\ttestl %%eax, %%eax\n\tsetne %%al\n\tmovzbq %%al, %%rax\n")
 			case FileReplace, StartsText, EndsText:
 				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tmovq %d(%%rsp), %%rdx\n\tmovl %d(%%rsp), %%ecx\n\tcall %s@PLT\n", cell(v.A), textLen(v.A), cell(v.B), textLen(v.B), linuxRuntimeName(v.Op))
 				put("\ttestl %%eax, %%eax\n\tsetne %%al\n\tmovzbq %%al, %%rax\n")

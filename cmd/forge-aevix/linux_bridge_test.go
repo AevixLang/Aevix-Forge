@@ -816,3 +816,7 @@ func TestRebindNumericSliceFields(t *testing.T) {
 func TestBorrowRecordFields(t *testing.T) {
 	checkStandalone(t, "borrow_record_fields.aev", "5000000100 5000000000\n10000000100 10000000000\n2 10000000000 key 雪 雪! key two two!\n")
 }
+
+func TestStreamingAtomicOutput(t *testing.T) {
+	checkStandalone(t, "streaming_atomic_output.aev", "true\nold\nvalue\ntrue\nhead\n雪 TAIL\nfalse\n")
+}

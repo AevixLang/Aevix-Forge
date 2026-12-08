@@ -40,6 +40,12 @@ func linuxRuntimeName(op Op) string {
 		return "__aevix_alloc"
 	case FormatIntegerText:
 		return "__aevix_int_to_str"
+	case FileAtomicOpen:
+		return "__aevix_file_atomic_open"
+	case FilePut:
+		return "__aevix_file_put"
+	case FileAtomicCommit:
+		return "__aevix_file_atomic_commit"
 	case FileReplace:
 		return "__aevix_file_replace"
 	case StartsText:

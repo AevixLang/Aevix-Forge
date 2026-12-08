@@ -88,6 +88,9 @@ const (
 	ParseTextI32          // A: live string slot containing a decimal prefix
 	FormatIntegerText     // A: destination string slot; B: word; Imm: text integer format
 	SubstrText            // A: destination, B: source, Imm: packed start and count value IDs
+	FileAtomicOpen        // A: live path string slot; returns an i32 handle or zero
+	FilePut               // A: i32 handle; B: live payload string slot
+	FileAtomicCommit      // A: i32 handle; consumes the staged writer
 	FileReplace           // A: live path string slot; B: live payload string slot
 	StdoutPut             // A: live payload string slot, without newline
 	FileOpenChecked       // A: live path slot; positive handle or negated status
@@ -558,7 +561,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("block %d value %d: atomic output requires path and payload strings", i, here)
 				}
 				kinds[here] = condition
-			case FileOpen, FileOpenChecked, StderrLine, StdoutPut:
+			case FileOpen, FileOpenChecked, FileAtomicOpen, StderrLine, StdoutPut:
 				if !allowPrint || !textCell(v.A) || v.B != 0 || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: runtime text call requires one program text slot", i, here)
 				}
@@ -569,13 +572,18 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: directory open requires a path and entry limit", i, here)
 				}
-			case FileStatus, FileClose, DirStatus, DirClose:
+			case FileStatus, FileClose, FileAtomicCommit, DirStatus, DirClose:
 				if !allowPrint || !isWord(v.A, here) || v.B != 0 || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: file operation requires one program handle", i, here)
 				}
-				if v.Op == FileClose || v.Op == DirClose {
+				if v.Op == FileClose || v.Op == FileAtomicCommit || v.Op == DirClose {
 					kinds[here] = condition
 				}
+			case FilePut:
+				if !allowPrint || !isWord(v.A, here) || !textCell(v.B) || v.Imm != 0 {
+					return fmt.Errorf("block %d value %d: stream write requires a handle and payload string", i, here)
+				}
+				kinds[here] = condition
 			case FileNext:
 				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) || v.Imm < 0 ||
 					v.Imm >= int64(here) || !isWord(int(v.Imm), here) {
