@@ -50,7 +50,7 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1, m.Program, m.Functions, hasArgCount && i == m.Entry, hasArgv && i == m.Entry)
 	}
 	if m.Program {
-		out.WriteString(".section .rodata\n.Lforge_linux_print_i64:\n.asciz \"%lld\"\n.Lforge_linux_print_u64:\n.asciz \"%llu\"\n.Lforge_linux_print_span:\n.asciz \"%.*s\"\n.Lforge_linux_text_empty:\n.byte 0\n.Lforge_linux_array_oob:\n.asciz \"array index %d out of bounds (size %d)\\n\"\n")
+		out.WriteString(".section .rodata\n.Lforge_linux_print_i64:\n.asciz \"%lld\"\n.Lforge_linux_print_u64:\n.asciz \"%llu\"\n.Lforge_linux_print_f64:\n.asciz \"%f\"\n.Lforge_linux_print_span:\n.asciz \"%.*s\"\n.Lforge_linux_text_empty:\n.byte 0\n.Lforge_linux_array_oob:\n.asciz \"array index %d out of bounds (size %d)\\n\"\n")
 		for index, f := range m.Functions {
 			for i, t := range f.Texts {
 				fmt.Fprintf(&out, ".Lforge_linux_text_%d_%d:\n", index, i)
@@ -80,7 +80,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 
 	if (f.Void && (!program || entry)) || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 || ((!program || entry) && f.RefMask != 0) ||
 		(!program && (f.I32Args|f.U32Args|f.U64Args != 0 || f.I32Result || f.U32Result || f.U64Result)) ||
-		f.F32Cells|f.F64Cells != 0 || (!program && (len(f.Arrays) != 0 || f.Epochs != 0 || f.Slices != 0)) || !textOK ||
+		(!program && (f.F32Cells|f.F64Cells != 0 || len(f.Arrays) != 0 || f.Epochs != 0 || f.Slices != 0)) || !textOK ||
 		(!program && len(f.TextParams) != 0) || ((!program || entry) && len(f.SliceParams) != 0) {
 		return fmt.Errorf("Linux x86-64 flow currently only supports scalar words and local word cells")
 	}
@@ -88,6 +88,11 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 		for _, v := range b.Values {
 			switch v.Op {
 			case Const, Add, Sub, Mul, Eq, Ult, Slt, Slt32, ConditionWord, SignI32, ZeroU32, Call, LoadCell, StoreCell:
+			case F64Const, LoadF64, StoreF64, AddF64, SubF64, MulF64, DivF64, NegF64, CmpF64, PrintF64,
+				F32Const, LoadF32, StoreF32, AddF32, SubF32, MulF32, DivF32, NegF32, CmpF32, PrintF32, WidenF32, NarrowF64:
+				if !program {
+					return fmt.Errorf("Linux floating operations require a standalone program")
+				}
 			case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32, CheckI32, CheckU32, CheckU8, CheckNonnegative:
 				if !program {
 					return fmt.Errorf("checked Linux integer operations require a standalone program")
@@ -130,7 +135,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		// A private Exit invokes libc even when the body contains no calls.
 		hasCall = hasCall || len(b.Calls) != 0 || (index != entry && b.End.Op == Exit)
 		for _, v := range b.Values {
-			hasCall = hasCall || v.Op == CheckIndex || v.Op == CheckSliceIndex || v.Op == EqText || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
+			hasCall = hasCall || v.Op == CheckIndex || v.Op == CheckSliceIndex || v.Op == EqText || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintSpace || v.Op == PrintLine || v.Op == PrintText || v.Op == PrintTextCell || v.Op == ArgText || linuxRuntimeName(v.Op) != ""
 		}
 	}
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
@@ -297,8 +302,18 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 	}
 	for i, b := range f.Blocks {
 		put(".Lforge_linux_block_%s%d:\n", scope, i)
+		var floats linuxLocalFloatConstants
 		for j, v := range b.Values {
+			if folded := floats.track(v, b.Params+j); folded.known {
+				put("\tmovabsq $0x%x, %%rax\n\tmovq %%rax, %d(%%rsp)\n", uint64(folded.value), slot(b.Params+j))
+				continue
+			}
 			switch v.Op {
+			case F64Const, LoadF64, StoreF64, AddF64, SubF64, MulF64, DivF64, NegF64, CmpF64, PrintF64,
+				F32Const, LoadF32, StoreF32, AddF32, SubF32, MulF32, DivF32, NegF32, CmpF32, PrintF32, WidenF32, NarrowF64:
+				if !emitLinuxLocalFloat(out, v, slot, cell) {
+					continue
+				}
 			case Const:
 				put("\tmovabsq $0x%x, %%rax\n", uint64(v.Imm))
 			case Add, Sub, Mul:
