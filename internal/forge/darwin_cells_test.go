@@ -68,7 +68,7 @@ func TestDarwinPromotedCellsAcrossRefCall(t *testing.T) {
 	if err := EmitDarwinARM64Module(&out, m); err != nil {
 		t.Fatal(err)
 	}
-	regs, count := darwinCellRegisters(m.Functions[0])
+	regs, _, count, _ := darwinCellRegisters(m.Functions[0], false)
 	if count != 1 || regs[0] != 0 || regs[1] != 19 || strings.Count(out.String(), "mov x19, xzr") != 2 {
 		t.Fatalf("expected both functions to promote but keep address-taken cell in memory:\n%s", out.String())
 	}

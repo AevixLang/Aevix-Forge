@@ -28,7 +28,7 @@ func TestDarwinFloatCellsUsePreservedRegisters(t *testing.T) {
 		{Op: F64Const, Imm: 0x3ff0000000000000}, {Op: StoreF64, A: 1, B: 2},
 		{Op: LoadF32, A: 0}, {Op: LoadF64, A: 1}, {Op: Const},
 	}, End: Term{Op: Ret, Value: 6}}}
-	regs, count := darwinCellRegisters(f)
+	regs, _, count, _ := darwinCellRegisters(f, false)
 	if count != 2 || regs[0] != 19 || regs[1] != 20 {
 		t.Fatalf("want two preserved registers, got %v (%d)", regs[:2], count)
 	}
@@ -40,6 +40,19 @@ func TestDarwinFloatCellsUsePreservedRegisters(t *testing.T) {
 	for _, op := range []string{"str x19, [sp, #72]", "ldr x19, [sp, #72]", "str x20, [sp, #80]", "ldr x20, [sp, #80]", "str x19, [sp, #32]", "str x20, [sp, #40]"} {
 		if !strings.Contains(asm, op) {
 			t.Fatalf("missing %q:\n%s", op, asm)
+		}
+	}
+
+	for _, disabled := range []bool{false, true} {
+		var out strings.Builder
+		opts := DarwinOptions{EnableFloatCellRegisters: true, DisableCellRegisters: disabled}
+		if err := EmitDarwinARM64ModuleWithOptions(&out, Module{Functions: []Flow{f}}, opts); err != nil {
+			t.Fatal(err)
+		}
+		for _, op := range []string{"str d8, [sp, #72]", "ldr d8, [sp, #72]", "str d9, [sp, #80]", "ldr d9, [sp, #80]", "fmov w9, s8", "str d9, [sp, #40]"} {
+			if strings.Contains(out.String(), op) == disabled {
+				t.Fatalf("unexpected assembly for %q with options %+v:\n%s", op, opts, out.String())
+			}
 		}
 	}
 }

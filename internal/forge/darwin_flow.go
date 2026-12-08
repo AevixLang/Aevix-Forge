@@ -14,6 +14,7 @@ type DarwinOptions struct {
 	DisableByteOrdinalMatch   bool
 	DisableByteEquality       bool
 	DisableCellRegisters      bool
+	EnableFloatCellRegisters  bool
 	DisableWordTemps          bool
 	DisableReciprocalI64      bool
 	DisableReciprocalHoisting bool
@@ -119,7 +120,7 @@ func emitDarwinModule(w io.Writer, m Module, opts DarwinOptions) error {
 // Keep address-free word and floating cells in callee-saved registers. The verifier
 // forbids pointer values outside direct call ref operands, so excluding all
 // cells addressed by calls is enough to preserve aliasing.
-func darwinCellRegisters(f Flow) (regs [64]int, count int) {
+func darwinCellRegisters(f Flow, nativeFloat bool) (regs, fpRegs [64]int, count, fpCount int) {
 	addressed := flowAddressedCells(f)
 	var uses [64]int
 	for _, b := range f.Blocks {
@@ -135,10 +136,29 @@ func darwinCellRegisters(f Flow) (regs [64]int, count int) {
 			}
 		}
 	}
+	if nativeFloat {
+		floatCells := f.F32Cells | f.F64Cells
+		// The low 64 bits of v8-v15 survive AAPCS64 calls. Block
+		// temporaries use d2-d7; address-exposed cells stay in memory.
+		for fpCount < 8 {
+			best := -1
+			for i := 0; i < f.Cells; i++ {
+				if floatCells&(uint64(1)<<i) != 0 && !addressed[i] &&
+					fpRegs[i] == 0 && uses[i] >= 2 && (best < 0 || uses[i] > uses[best]) {
+					best = i
+				}
+			}
+			if best < 0 {
+				break
+			}
+			fpRegs[best] = 8 + fpCount
+			fpCount++
+		}
+	}
 	for count < 10 {
 		best := -1
 		for i := 0; i < f.Cells; i++ {
-			if !addressed[i] && regs[i] == 0 && uses[i] >= 2 &&
+			if !addressed[i] && regs[i] == 0 && fpRegs[i] == 0 && uses[i] >= 2 &&
 				f.TextCells&(uint64(1)<<i) == 0 && (best < 0 || uses[i] > uses[best]) {
 				best = i
 			}
@@ -149,7 +169,7 @@ func darwinCellRegisters(f Flow) (regs [64]int, count int) {
 		regs[best] = 19 + count
 		count++
 	}
-	return regs, count
+	return regs, fpRegs, count, fpCount
 }
 
 func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow, allocating graphBits, recursiveDepth, captureArgs, captureArgv bool, opts DarwinOptions) {
@@ -226,10 +246,10 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			}
 		}
 	}
-	var cellRegs [64]int
-	savedRegs := 0
+	var cellRegs, fpCellRegs [64]int
+	savedRegs, savedFPRegs := 0, 0
 	if !opts.DisableCellRegisters {
-		cellRegs, savedRegs = darwinCellRegisters(f)
+		cellRegs, fpCellRegs, savedRegs, savedFPRegs = darwinCellRegisters(f, opts.EnableFloatCellRegisters)
 	}
 	literalCells := flowLiteralCells(f)
 	i32PositiveEntries := flowI32PositiveEntries(f, literalCells)
@@ -249,6 +269,8 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	}
 	savedBase := frameSlots
 	frameSlots += savedRegs
+	savedFPBase := frameSlots
+	frameSlots += savedFPRegs
 	frame := (frameSlots*8 + 15) &^ 15
 	out.Grow(256 + slots*84)
 	put := func(pattern string, args ...any) { fmt.Fprintf(out, pattern, args...) }
@@ -310,6 +332,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	for i := 0; i < savedRegs; i++ {
 		store(19+i, savedBase+i)
 	}
+	for i := 0; i < savedFPRegs; i++ {
+		put("\tstr d%d, [sp, #%d]\n", 8+i, 8*(savedFPBase+i))
+	}
 	if reciprocalReg != 0 {
 		emitDarwinWord(out, reciprocalReg, loopMultiplier)
 	}
@@ -369,7 +394,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		lane++
 	}
 	for i := 0; i < f.Cells; i++ {
-		if reg := cellRegs[i]; reg != 0 {
+		if reg := fpCellRegs[i]; reg != 0 {
+			put("\tfmov d%d, xzr\n", reg)
+		} else if reg := cellRegs[i]; reg != 0 {
 			put("\tmov x%d, xzr\n", reg)
 		} else if f.TextCells&(uint64(1)<<i) != 0 {
 			if incomingTexts&(uint64(1)<<i) != 0 {
@@ -452,6 +479,22 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				}
 				continue
 			case LoadF64:
+				if reg := fpCellRegs[v.A]; reg != 0 {
+					id := b.Params + j
+					if dest := fpTemps[id]; dest != 0 {
+						if narrow {
+							put("\tfmov s%d, s%d\n", dest, reg)
+						} else {
+							put("\tfmov d%d, d%d\n", dest, reg)
+						}
+					} else if narrow {
+						put("\tfmov w9, s%d\n", reg)
+						store(9, id)
+					} else {
+						put("\tstr d%d, [sp, #%d]\n", reg, 8*id)
+					}
+					continue
+				}
 				if dest := fpTemps[b.Params+j]; dest != 0 {
 					if reg := cellRegs[v.A]; reg != 0 {
 						if narrow {
@@ -472,6 +515,18 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				}
 				continue
 			case StoreF64:
+				if dest := fpCellRegs[v.A]; dest != 0 {
+					prefix := "d"
+					if narrow {
+						prefix = "s"
+					}
+					if src := fpTemps[v.B]; src != 0 {
+						put("\tfmov %s%d, %s%d\n", prefix, dest, prefix, src)
+					} else {
+						put("\tldr %s%d, [sp, #%d]\n", prefix, dest, 8*v.B)
+					}
+					continue
+				}
 				if src := fpTemps[v.B]; src != 0 {
 					dest := cellRegs[v.A]
 					if dest == 0 {
@@ -1375,6 +1430,9 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			}
 			for i := 0; i < savedRegs; i++ {
 				load(19+i, savedBase+i)
+			}
+			for i := 0; i < savedFPRegs; i++ {
+				put("\tldr d%d, [sp, #%d]\n", 8+i, 8*(savedFPBase+i))
 			}
 			adjustFrame("add")
 			if nonLeaf {

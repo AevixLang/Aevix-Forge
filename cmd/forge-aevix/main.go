@@ -20,6 +20,7 @@ func main() {
 	sema := flag.String("sema", "", "absolute path to the matching trusted Aevix semantic checker")
 	fn := flag.String("function", "", "name of the exported entry function")
 	program := flag.Bool("program", false, "emit a standalone program entry instead of an exported function")
+	fpCellRegs := flag.Bool("experiment-fp-cell-regs", false, "experiment only: keep Darwin floating cells in callee-saved FP registers")
 	disable := flag.String("no-opt", "", "experiment only: comma-separated cell-regs,word-temps,reciprocal-i64,hoist-reciprocal-i64,byte-equality,byte-match,bool-ranges")
 	enableRanges := flag.Bool("experimental-bool-ranges", false, "opt in to research-only signed range inlining")
 	out := flag.String("o", "", "link executable to this path (requires -program)")
@@ -37,11 +38,12 @@ func main() {
 		fmt.Fprintf(os.Stderr, "forge-aevix: unknown target %q\n", *target)
 		os.Exit(2)
 	}
-	if *target == "linux-x86_64" && *disable != "" {
+	if *target == "linux-x86_64" && (*disable != "" || *fpCellRegs) {
 		fmt.Fprintln(os.Stderr, "forge-aevix: linux-x86_64 does not use Darwin optimization switches")
 		os.Exit(2)
 	}
 	opts, err := parseDisabledOptimizations(*disable)
+	opts.EnableFloatCellRegisters = *fpCellRegs
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "forge-aevix:", err)
 		os.Exit(2)
