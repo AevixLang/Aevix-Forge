@@ -34,12 +34,10 @@ func TestVerifiedBorrowedTextCall(t *testing.T) {
 		{"overlap", "invalid borrowed string parameter", func(m *Module) {
 			m.Functions[1].I32Args = 1
 		}},
-		{"over-nine-lanes", "nine argument lanes", func(m *Module) {
+		{"same-incoming-cell", "invalid borrowed string parameter", func(m *Module) {
 			f := &m.Functions[1]
 			f.Blocks[0].Params = 8
-			f.Cells = 2
-			f.TextCells = 3
-			f.TextParams[1] = 1
+			f.TextParams[1] = 0
 		}},
 		{"borrow-after-epoch", "borrowed string used outside its epoch", func(m *Module) {
 			f := &m.Functions[0]

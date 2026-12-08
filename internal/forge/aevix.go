@@ -277,7 +277,6 @@ func (l *aevLower) continueLoop(c *aevCursor, loop *aevLoop) error {
 func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, structs map[string]structLayout, enums map[string][]string, cellMode, program, allowPrint bool) (Flow, error) {
 	names := make([]string, 0, len(fn.Params))
 	seen := make(map[string]bool, len(fn.Params))
-	lanes := 0
 	var positions [8]int
 	for i, p := range fn.Params {
 		id := p.name()
@@ -298,17 +297,9 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 			for field := range record.order {
 				names = append(names, fmt.Sprintf("#argument%d.%d", i, field))
 			}
-			lanes += len(record.order)
-			if record.textField != 0 {
-				lanes++
-			}
 			continue
 		}
-		lanes++
 		cellMode = cellMode || isSlice || isText || isBool || p.VarType == "i32" || p.VarType == "u32" || p.VarType == "u64" || aevFloatWidth(p.VarType) != 0
-		if isText {
-			lanes++
-		}
 		names = append(names, id)
 	}
 	argumentWords := len(names)
@@ -321,11 +312,10 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		for i := 0; i < resultWords; i++ {
 			names = append(names, fmt.Sprintf("#return%d", i))
 		}
-		lanes += resultWords
 		cellMode = true
 	}
-	if lanes > maxPrivateArgumentLanes {
-		return Flow{}, fmt.Errorf("private ABI permits at most nine argument lanes")
+	if len(names) > 8 {
+		return Flow{}, fmt.Errorf("private ABI has %d logical arguments after lowering aggregates; limit is 8", len(names))
 	}
 	l := aevLower{symbols: symbols, decls: decls, structs: structs, enums: enums, cellMode: cellMode, program: program, allowPrint: allowPrint}
 	l.flow.Void = !program && (fn.isVoid() || (resultWords != 0 && !layout.hasSlice && layout.textField == 0))

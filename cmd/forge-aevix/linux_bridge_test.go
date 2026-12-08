@@ -884,3 +884,7 @@ func TestCopyByteSliceToText(t *testing.T) {
 func TestBoundedStreamInput(t *testing.T) {
 	checkStandalone(t, "stream_input.aev", "0 0 0 -1 -1 -1 true\ntrue true\n")
 }
+
+func TestPackedWideTextCall(t *testing.T) {
+	checkStandalone(t, "packed_text_call.aev", "130 é 雪abc\n80 é雪abc\n")
+}

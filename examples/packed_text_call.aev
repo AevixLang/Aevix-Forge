@@ -1,0 +1,14 @@
+func inspect(a: int, b: int, c: int, d: int, e: int, f: int, head: string, tail: string): int {
+    return a + b + c + d + e + f + len(head) + 10 * len(tail);
+}
+func forward(a: int, b: int, c: int, d: int, e: int, f: int, head: string, tail: string): int {
+    let v = inspect(a, b, c, d, e, f, tail, head);
+    return v + inspect(f, e, d, c, b, a, head, tail);
+}
+let first = "é";
+let second = "雪abc";
+print forward(1, 2, 3, 4, 5, 6, first, second), first, second;
+epoch {
+    let local = first + second;
+    print inspect(0, 0, 0, 0, 0, 0, "", local), local;
+}

@@ -2,7 +2,14 @@ package forge
 
 import "fmt"
 
+// Keep the direct two-word transport for small signatures. The wide path
+// creates caller-owned (pointer,length) pairs that the callee snapshots.
 const maxPrivateArgumentLanes = 9
+
+func (f Flow) packedTextArguments() bool {
+	return f.Blocks[0].Params+len(f.TextParams) > maxPrivateArgumentLanes
+}
+
 const maxModuleFunctions = 128
 
 // DirectCall identifies a module-local function and its checked operands.
@@ -128,9 +135,6 @@ func (m Module) Verify() error {
 			}
 			textSlots |= uint64(1) << slot
 			sig.texts |= 1 << pos
-		}
-		if arity+len(f.TextParams) > maxPrivateArgumentLanes {
-			return fmt.Errorf("function %d: private ABI permits at most nine argument lanes", i)
 		}
 		signatures[i] = sig
 	}

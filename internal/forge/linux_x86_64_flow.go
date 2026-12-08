@@ -127,12 +127,18 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		}
 	}
 	put := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
-	argSlots := 0
+	argSlots, textArgWords := 0, 0
 	if hasCall {
 		argSlots = 2 // preserve the usual frame size for existing layouts
 		for _, b := range f.Blocks {
 			for _, call := range b.Calls {
-				argSlots = max(argSlots, len(call.Args)+len(call.Texts)-len(x8664ArgRegs))
+				lanes := len(call.Args)
+				if functions[call.Callee].packedTextArguments() {
+					textArgWords = max(textArgWords, 2*len(call.Texts))
+				} else {
+					lanes += len(call.Texts)
+				}
+				argSlots = max(argSlots, lanes-len(x8664ArgRegs))
 			}
 		}
 	}
@@ -165,6 +171,8 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		lastSlot += f.Blocks[0].Params
 	}
 	refSlot := func(i int) int { return 8 * (refStart + i) }
+	textArgBase := lastSlot
+	lastSlot += textArgWords
 	frame := (8*lastSlot + 15) &^ 15
 	if hasCall {
 		// SysV enters with rsp == 8 (mod 16); align before making a call.
@@ -237,8 +245,13 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 	for i := 0; i < f.Blocks[0].Params; i++ {
 		if x, ok := f.TextParams[i]; ok {
 			incoming(lane, cell(x), LoadCell)
-			incoming(lane+1, textLen(x), LoadCell)
-			lane += 2
+			if f.packedTextArguments() {
+				put("\tmovq %d(%%rsp), %%rax\n\tmovq (%%rax), %%r10\n\tmovq 8(%%rax), %%r11\n\tmovq %%r10, %d(%%rsp)\n\tmovq %%r11, %d(%%rsp)\n", cell(x), cell(x), textLen(x))
+				lane++
+			} else {
+				incoming(lane+1, textLen(x), LoadCell)
+				lane += 2
+			}
 			continue
 		}
 		if id, ok := f.SliceParams[i]; ok {
@@ -609,7 +622,8 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				continue
 			case Call:
 				call := b.Calls[j]
-				lane := 0
+				lane, textPair := 0, 8*textArgBase
+				packed := functions[call.Callee].packedTextArguments()
 				outgoing := func(src int, address bool) {
 					op := "movq"
 					if address {
@@ -624,8 +638,14 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				}
 				for i, arg := range call.Args {
 					if x, ok := call.Texts[i]; ok {
-						outgoing(cell(x), false)
-						outgoing(textLen(x), false)
+						if packed {
+							put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, %d(%%rsp)\n", cell(x), textPair, textLen(x), textPair+8)
+							outgoing(textPair, true)
+							textPair += 16
+						} else {
+							outgoing(cell(x), false)
+							outgoing(textLen(x), false)
+						}
 					} else if id, ok := call.Slices[i]; ok {
 						outgoing(slicePtr(int64(id)), !f.isSliceRef(id))
 					} else if ref, ok := call.Refs[i]; ok {

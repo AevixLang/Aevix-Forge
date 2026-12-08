@@ -146,9 +146,14 @@ func darwinCellRegisters(f Flow) (regs [64]int, count int) {
 
 func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow, allocating graphBits, recursiveDepth, captureArgs, captureArgv bool, opts DarwinOptions) {
 	nonLeaf := false
-	slots := 0
+	slots, textArgWords := 0, 0
 	for _, b := range f.Blocks {
 		slots = max(slots, b.Params+len(b.Values))
+		for _, call := range b.Calls {
+			if functions[call.Callee].packedTextArguments() {
+				textArgWords = max(textArgWords, 2*len(call.Texts))
+			}
+		}
 		nonLeaf = nonLeaf || len(b.Calls) > 0 || b.End.Op == Exit
 		for _, v := range b.Values {
 			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckU8 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == StringHash || v.Op == FormatIntegerText || v.Op == SubstrText || v.Op == CharAtText || v.Op == BytesToText || v.Op == FileNext || v.Op == FileContents || v.Op == FileStdin || v.Op == DirNext || v.Op == DirOpen || v.Op == DirStatus || v.Op == DirClose || v.Op == FileOpen || v.Op == FileOpenChecked || v.Op == FileStatus || v.Op == FileClose || v.Op == FileReplace || v.Op == FileAtomicOpen || v.Op == FilePut || v.Op == FileAtomicCommit || v.Op == StartsText || v.Op == EndsText || v.Op == StderrLine || v.Op == StdoutPut || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
@@ -173,6 +178,8 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	}
 	sliceBase := frameSlots
 	frameSlots += f.Slices * 2 // pointer, then element count
+	textArgBase := frameSlots
+	frameSlots += textArgWords
 	// A direct small allocation in a proven local epoch never exports its
 	// pointer. Give its site independent frame storage, initialized on each
 	// activation instead of increasing the arena high-water mark.
@@ -277,9 +284,18 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	if nonLeaf {
 		put("\tstp x29, x30, [sp, #-16]!\n\tmov x29, sp\n")
 	}
-	if frame != 0 {
-		put("\tsub sp, sp, #%d\n", frame)
+	adjustFrame := func(op string) {
+		if frame == 0 {
+			return
+		}
+		if frame > 4095 {
+			put("\t%s sp, sp, #1, lsl #12\n", op)
+		}
+		if rem := frame & 4095; rem != 0 {
+			put("\t%s sp, sp, #%d\n", op, rem)
+		}
 	}
+	adjustFrame("sub")
 	for i := 0; i < savedRegs; i++ {
 		store(19+i, savedBase+i)
 	}
@@ -304,10 +320,17 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	lane := 0
 	for i := 0; i < f.Blocks[0].Params; i++ {
 		if slot, ok := f.TextParams[i]; ok {
-			store(lane, slots+slot)
-			store(lane+1, textLenBase+slot)
+			if f.packedTextArguments() {
+				put("\tldp x9, x10, [x%d]\n", lane)
+				store(9, slots+slot)
+				store(10, textLenBase+slot)
+				lane++
+			} else {
+				store(lane, slots+slot)
+				store(lane+1, textLenBase+slot)
+				lane += 2
+			}
 			incomingTexts |= uint64(1) << slot
-			lane += 2
 			continue
 		}
 		if id, ok := f.SliceParams[i]; ok {
@@ -1024,12 +1047,28 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			}
 			if v.Op == Call {
 				call := b.Calls[j]
-				lane := 0
+				lane, textPair := 0, textArgBase
+				packed := functions[call.Callee].packedTextArguments()
 				for arg, value := range call.Args {
 					if slot, ok := call.Texts[arg]; ok {
-						load(lane, slots+slot)
-						load(lane+1, textLenBase+slot)
-						lane += 2
+						if packed {
+							load(9, slots+slot)
+							load(10, textLenBase+slot)
+							store(9, textPair)
+							store(10, textPair+1)
+							if offset := 8 * textPair; offset <= 4095 {
+								put("\tadd x%d, sp, #%d\n", lane, offset)
+							} else {
+								emitDarwinWord(out, 11, uint64(offset))
+								put("\tadd x%d, sp, x11\n", lane)
+							}
+							textPair += 2
+							lane++
+						} else {
+							load(lane, slots+slot)
+							load(lane+1, textLenBase+slot)
+							lane += 2
+						}
 						continue
 					}
 					if id, ok := call.Slices[arg]; ok {
@@ -1263,9 +1302,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			for i := 0; i < savedRegs; i++ {
 				load(19+i, savedBase+i)
 			}
-			if frame != 0 {
-				put("\tadd sp, sp, #%d\n", frame)
-			}
+			adjustFrame("add")
 			if nonLeaf {
 				put("\tldp x29, x30, [sp], #16\n")
 			}
