@@ -264,22 +264,36 @@ func (l *aevLower) continueLoop(c *aevCursor, loop *aevLoop) error {
 func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, structs map[string]structLayout, enums map[string][]string, cellMode, program, allowPrint bool) (Flow, error) {
 	names := make([]string, 0, len(fn.Params))
 	seen := make(map[string]bool, len(fn.Params))
-	lanes := len(fn.Params)
-	for _, p := range fn.Params {
+	lanes := 0
+	var positions [8]int
+	for i, p := range fn.Params {
 		id := p.name()
 		isSlice := aevSliceParamType(p.VarType) != ""
 		isText := allowPrint && p.VarType == "string"
+		record, hasRecord := structs[p.VarType]
+		isRecord := hasRecord && allowPrint && !p.IsRef
+		positions[i] = len(names)
 		if p.Type != "Param" || id == "" || (p.VarType != "i64" && (p.IsRef ||
-			(p.VarType != "i32" && p.VarType != "u32" && p.VarType != "u64" && !isSlice && !isText && aevFloatWidth(p.VarType) == 0))) || seen[id] {
-			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected distinct scalar, ref i64, borrowed string or integer slice parameters")
+			(p.VarType != "i32" && p.VarType != "u32" && p.VarType != "u64" && !isSlice && !isText && !isRecord && aevFloatWidth(p.VarType) == 0))) || seen[id] {
+			return Flow{}, fmt.Errorf("unsupported Aevix parameter: expected scalar, ref i64, borrowed string/slice or by-value record")
 		}
 		seen[id] = true
+		if isRecord {
+			cellMode = true
+			for field := range record.order {
+				names = append(names, fmt.Sprintf("#argument%d.%d", i, field))
+			}
+			lanes += len(record.order) + len(record.sliceIndices)
+			continue
+		}
+		lanes++
 		cellMode = cellMode || isSlice || isText || p.VarType == "i32" || p.VarType == "u32" || p.VarType == "u64" || aevFloatWidth(p.VarType) != 0
 		if isSlice || isText {
 			lanes++
 		}
 		names = append(names, id)
 	}
+	argumentWords := len(names)
 	layout, returnsRecord := structs[fn.ReturnType]
 	resultWords := layout.scalarWords()
 	if returnsRecord {
@@ -315,7 +329,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 	}
 	if returnsRecord {
 		l.recordResult = fn.ReturnType
-		l.recordArgs = len(fn.Params)
+		l.recordArgs = argumentWords
 		l.flow.RefMask = uint8(((1 << resultWords) - 1) << l.recordArgs)
 	}
 	l.flow.I32Result = fn.ReturnType == "i32"
@@ -330,15 +344,22 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		return Flow{}, err
 	}
 	if cellMode {
-		for i, name := range names[:len(fn.Params)] {
-			if fn.Params[i].IsRef {
+		for index, param := range fn.Params {
+			i, name := positions[index], param.name()
+			if record, ok := structs[param.VarType]; ok && !param.IsRef {
+				if err := l.bindRecordArgument(entry, i, name, param.VarType, record); err != nil {
+					return Flow{}, err
+				}
+				continue
+			}
+			if param.IsRef {
 				l.flow.RefMask |= 1 << i
 				entry.cells[name] = CellRef{Index: i, Incoming: true}
-			} else if typ := aevSliceParamType(fn.Params[i].VarType); typ != "" {
+			} else if typ := aevSliceParamType(param.VarType); typ != "" {
 				if err := l.bindBorrowedSlice(entry, i, name, typ); err != nil {
 					return Flow{}, err
 				}
-			} else if fn.Params[i].VarType == "string" {
+			} else if param.VarType == "string" {
 				slot, err := l.newTextCell(entry)
 				if err != nil {
 					return Flow{}, err
@@ -348,7 +369,7 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 				}
 				l.flow.TextParams[i] = slot
 				entry.cells[name] = CellRef{Index: slot}
-			} else if width := aevFloatWidth(fn.Params[i].VarType); width != 0 {
+			} else if width := aevFloatWidth(param.VarType); width != 0 {
 				if l.flow.Cells >= 64 {
 					return Flow{}, fmt.Errorf("no slot for incoming float")
 				}
@@ -366,13 +387,13 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 				if err := l.bindCell(entry, name, i); err != nil {
 					return Flow{}, err
 				}
-				if fn.Params[i].VarType == "i32" {
+				if param.VarType == "i32" {
 					l.flow.I32Args |= 1 << i
 					l.i32Cells |= uint64(1) << entry.cells[name].Index
-				} else if fn.Params[i].VarType == "u32" {
+				} else if param.VarType == "u32" {
 					l.flow.U32Args |= 1 << i
 					l.u32Cells |= uint64(1) << entry.cells[name].Index
-				} else if fn.Params[i].VarType == "u64" {
+				} else if param.VarType == "u64" {
 					l.flow.U64Args |= 1 << i
 					l.u64Cells |= uint64(1) << entry.cells[name].Index
 				}
@@ -1983,11 +2004,32 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 			return 0, fmt.Errorf("invalid explicit ref argument")
 		}
 	}
-	argv := make([]int, len(n.Args)+words)
+	var positions [8]int
+	argumentWords := 0
+	for i, p := range params {
+		positions[i] = argumentWords
+		if record, ok := l.structs[p.VarType]; ok && !p.IsRef {
+			argumentWords += len(record.order)
+		} else {
+			argumentWords++
+		}
+	}
+	if argumentWords+words > 8 {
+		return 0, fmt.Errorf("private call argument word limit reached")
+	}
+	argv := make([]int, argumentWords+words)
 	var refs map[int]CellRef
 	var borrowed, texts map[int]int
-	for i := range n.Args {
-		if params[i].IsRef {
+	for i, p := range params {
+		pos := positions[i]
+		if record, ok := l.structs[p.VarType]; ok && !p.IsRef {
+			if len(record.sliceIndices) != 0 && borrowed == nil {
+				borrowed = make(map[int]int)
+			}
+			if err := l.recordCallOperands(c, &n.Args[i], p.VarType, record, pos, argv, borrowed); err != nil {
+				return 0, err
+			}
+		} else if p.IsRef {
 			var name string
 			arg := n.Args[i]
 			if arg.Type != "Variable" || json.Unmarshal(arg.Value, &name) != nil {
@@ -2000,9 +2042,9 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 			if refs == nil {
 				refs = make(map[int]CellRef)
 			}
-			refs[i] = ref
-			argv[i] = -1
-		} else if want := aevSliceParamType(params[i].VarType); want != "" {
+			refs[pos] = ref
+			argv[pos] = -1
+		} else if want := aevSliceParamType(p.VarType); want != "" {
 			id, ok := l.localSlice(c, &n.Args[i])
 			if !ok || l.sliceType(id) != want {
 				return 0, fmt.Errorf("slice argument requires a named slice with matching element type")
@@ -2010,8 +2052,8 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 			if borrowed == nil {
 				borrowed = make(map[int]int)
 			}
-			borrowed[i], argv[i] = id, -1
-		} else if params[i].VarType == "string" {
+			borrowed[pos], argv[pos] = id, -1
+		} else if p.VarType == "string" {
 			slot, err := l.textOperand(c, &n.Args[i])
 			if err != nil {
 				return 0, err
@@ -2019,8 +2061,8 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 			if texts == nil {
 				texts = make(map[int]int)
 			}
-			texts[i], argv[i] = slot, -1
-		} else if width := aevFloatWidth(params[i].VarType); width != 0 {
+			texts[pos], argv[pos] = slot, -1
+		} else if width := aevFloatWidth(p.VarType); width != 0 {
 			arg := &n.Args[i]
 			if l.floatExprWidth(c, arg, 0) != width {
 				return 0, fmt.Errorf("floating argument requires matching width")
@@ -2029,37 +2071,37 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 			if err != nil {
 				return 0, err
 			}
-			argv[i] = v
+			argv[pos] = v
 		} else {
 			arg := &n.Args[i]
-			if params[i].VarType == "i64" && arg.Type == "Number" {
+			if p.VarType == "i64" && arg.Type == "Number" {
 				v, err := l.i64Literal(c, arg.Value)
 				if err != nil {
 					return 0, err
 				}
-				argv[i] = v
+				argv[pos] = v
 				continue
 			}
 			integerExpr := l.expr
-			if params[i].VarType == "i32" {
+			if p.VarType == "i32" {
 				if arg.Type == "Number" {
 					v, err := l.i32Operand(c, arg, depth+1)
 					if err != nil {
 						return 0, err
 					}
-					argv[i] = v
+					argv[pos] = v
 					continue
 				}
 				if !l.isI32Expr(c, arg, depth+1) {
 					return 0, fmt.Errorf("i32 arguments require explicit i32 expressions")
 				}
 				integerExpr = l.exprI32
-			} else if params[i].VarType == "u32" {
+			} else if p.VarType == "u32" {
 				if !l.isU32Expr(c, arg, depth+1) {
 					return 0, fmt.Errorf("u32 arguments require explicit u32 expressions")
 				}
 				integerExpr = l.exprU32
-			} else if params[i].VarType == "u64" {
+			} else if p.VarType == "u64" {
 				if !l.isU64Expr(c, arg, depth+1) {
 					return 0, fmt.Errorf("u64 arguments require explicit u64 expressions")
 				}
@@ -2069,7 +2111,7 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 			if err != nil {
 				return 0, err
 			}
-			argv[i] = v
+			argv[pos] = v
 		}
 	}
 	if words > 0 {
@@ -2077,7 +2119,7 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 			refs = make(map[int]CellRef, words)
 		}
 		for i := 0; i < words; i++ {
-			pos := len(n.Args) + i
+			pos := argumentWords + i
 			argv[pos] = -1
 			refs[pos] = CellRef{Index: outBase + i}
 		}

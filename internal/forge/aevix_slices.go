@@ -52,7 +52,10 @@ func aevSliceElementKind(element string) uint8 {
 	}
 }
 
-func (l *aevLower) bindBorrowedSlice(c *aevCursor, pos int, name, typ string) error {
+func (l *aevLower) addBorrowedSlice(pos int, typ string) (int, error) {
+	if l.flow.Slices >= 8 {
+		return 0, fmt.Errorf("too many incoming slice descriptors")
+	}
 	id := l.flow.Slices
 	l.flow.Slices++
 	if typ == "string" {
@@ -67,6 +70,14 @@ func (l *aevLower) bindBorrowedSlice(c *aevCursor, pos int, name, typ string) er
 		l.flow.SliceParams = make(map[int]int)
 	}
 	l.flow.SliceParams[pos] = id
+	return id, nil
+}
+
+func (l *aevLower) bindBorrowedSlice(c *aevCursor, pos int, name, typ string) error {
+	id, err := l.addBorrowedSlice(pos, typ)
+	if err != nil {
+		return err
+	}
 	return l.bindLocalSlice(c, name, id)
 }
 

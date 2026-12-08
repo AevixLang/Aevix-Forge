@@ -800,3 +800,7 @@ func TestTypedOwnedSliceRecordFields(t *testing.T) {
 func TestStringAffixPredicates(t *testing.T) {
 	checkStandalone(t, "string_affix_predicates.aev", "true true true\ntrue true false false\ntrue false true\ntrue true false\n")
 }
+
+func TestByValueRecordArguments(t *testing.T) {
+	checkStandalone(t, "by_value_record_arguments.aev", "4 雪 7 3 5000000000\n5000000000 9 -9 7 -9\n")
+}
