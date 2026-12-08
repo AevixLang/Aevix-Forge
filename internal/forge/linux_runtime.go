@@ -12,6 +12,14 @@ func linuxRuntimeName(op Op) string {
 		return "__aevix_file_close"
 	case FileNext:
 		return "__aevix_file_next"
+	case DirOpen:
+		return "__aevix_dir_open"
+	case DirStatus:
+		return "__aevix_dir_status"
+	case DirClose:
+		return "__aevix_dir_close"
+	case DirNext:
+		return "__aevix_dir_next"
 	case StderrLine:
 		return "__aevix_stderr_line"
 	case SDiv, SRem, SDiv32, SRem32, UDiv32, UDiv64, URem32:

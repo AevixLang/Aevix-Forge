@@ -171,3 +171,54 @@ func TestStandardJSONValidator(t *testing.T) {
 		}
 	}
 }
+
+func TestStandardDirectoryIteration(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	tools := filepath.Join(root, "backend", "build")
+	fe, sema := filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema")
+	source, stdlib := "../../examples/stdlib_directory_iteration.aev", filepath.Join(root, "stdlib")
+	var asm bytes.Buffer
+	if err := runTargetWithSources(fe, sema, "", source, "linux-x86_64", stdlib, &asm, forge.DarwinOptions{}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"dir_open", "dir_next", "dir_status", "dir_close"} {
+		if !bytes.Contains(asm.Bytes(), []byte("call __aevix_"+name+"@PLT")) {
+			t.Fatalf("missing runtime call %s", name)
+		}
+	}
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		return
+	}
+	work := t.TempDir()
+	exe := filepath.Join(work, "iterate")
+	if err := buildExecutableWithSources(fe, sema, source, exe, "darwin-arm64", stdlib, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"one", "empty"} {
+		if err := os.Mkdir(filepath.Join(work, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(work, "one", "雪.tsv"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, limit, want string }{
+		{"one", "1", "0\n0\n7 0\n雪.tsv\n0 1\ntrue false 2\n"},
+		{"one", "0", "0\n0\n0 3\n\n0 3\ntrue false 2\n"},
+		{"empty", "1", "0\n0\n0 1\n\n0 1\ntrue false 2\n"},
+		{"missing", "1", "4\n"},
+		{"one", "-1", "3\n"},
+	} {
+		cmd := exec.Command(exe, tc.path, tc.limit)
+		cmd.Dir = work
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil || stderr.Len() != 0 || string(out) != tc.want {
+			t.Fatalf("%s/%s: stdout %q stderr %q err %v", tc.path, tc.limit, out, stderr.Bytes(), err)
+		}
+	}
+}

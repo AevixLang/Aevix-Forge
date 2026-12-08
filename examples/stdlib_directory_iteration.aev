@@ -1,0 +1,16 @@
+import "std:io" as io;
+let limit = to_int(arg(1));
+let result = io.open_directory(arg(0), limit);
+print result.code;
+if (result.code == 0) {
+    let h = result.handle;
+    print dir_status(h);
+    epoch {
+        let name = dir_next(h);
+        print len(name), dir_status(h);
+        print name;
+    }
+    let rest = dir_next(h);
+    print len(rest), dir_status(h);
+    print dir_close(h), dir_close(h), dir_status(h);
+}

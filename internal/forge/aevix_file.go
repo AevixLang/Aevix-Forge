@@ -6,7 +6,17 @@ import (
 )
 
 func isFileI32(n *aevNode) bool {
-	return len(n.Args) == 1 && len(n.RefArgs) == 0 && (n.Callee == "file_open" || n.Callee == "file_open_checked" || n.Callee == "file_status")
+	if len(n.RefArgs) != 0 {
+		return false
+	}
+	switch n.Callee {
+	case "dir_open":
+		return len(n.Args) == 2
+	case "file_open", "file_open_checked", "file_status", "dir_status":
+		return len(n.Args) == 1
+	default:
+		return false
+	}
 }
 
 func isRuntimeBool(n *aevNode) bool {
@@ -16,11 +26,12 @@ func isRuntimeBool(n *aevNode) bool {
 	if n.Callee == "file_replace" {
 		return len(n.Args) == 2
 	}
-	return len(n.Args) == 1 && (n.Callee == "file_close" || n.Callee == "stderr_line" || n.Callee == "stdout_put")
+	return len(n.Args) == 1 && (n.Callee == "file_close" || n.Callee == "dir_close" || n.Callee == "stderr_line" || n.Callee == "stdout_put")
 }
 
 func isFileNext(n *aevNode) bool {
-	return n.Type == "Call" && n.Callee == "file_next" && len(n.Args) == 2 && len(n.RefArgs) == 0
+	return n.Type == "Call" && len(n.RefArgs) == 0 &&
+		(n.Callee == "file_next" && len(n.Args) == 2 || n.Callee == "dir_next" && len(n.Args) == 1)
 }
 
 func (l *aevLower) i32Operand(c *aevCursor, n *aevNode, depth int) (int, error) {
@@ -44,6 +55,17 @@ func (l *aevLower) fileI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if !l.allowPrint {
 		return 0, fmt.Errorf("file I/O requires an Aevix program")
 	}
+	if n.Callee == "dir_open" {
+		path, err := l.textOperand(c, &n.Args[0])
+		if err != nil {
+			return 0, err
+		}
+		limit, err := l.i32Operand(c, &n.Args[1], depth)
+		if err != nil {
+			return 0, err
+		}
+		return l.append(c, Inst{Op: DirOpen, A: path, B: limit})
+	}
 	if n.Callee == "file_open" || n.Callee == "file_open_checked" {
 		path, err := l.textOperand(c, &n.Args[0])
 		if err != nil {
@@ -59,7 +81,11 @@ func (l *aevLower) fileI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return l.append(c, Inst{Op: FileStatus, A: handle})
+	op := FileStatus
+	if n.Callee == "dir_status" {
+		op = DirStatus
+	}
+	return l.append(c, Inst{Op: op, A: handle})
 }
 
 func (l *aevLower) runtimeBool(c *aevCursor, n *aevNode) (int, error) {
@@ -92,13 +118,25 @@ func (l *aevLower) runtimeBool(c *aevCursor, n *aevNode) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return l.append(c, Inst{Op: FileClose, A: handle})
+	op := FileClose
+	if n.Callee == "dir_close" {
+		op = DirClose
+	}
+	return l.append(c, Inst{Op: op, A: handle})
 }
 
 func (l *aevLower) nextFileLine(c *aevCursor, n *aevNode) (int, error) {
 	handle, err := l.i32Operand(c, &n.Args[0], 0)
 	if err != nil {
 		return 0, err
+	}
+	if n.Callee == "dir_next" {
+		slot, err := l.newTextCell(c)
+		if err != nil {
+			return 0, err
+		}
+		_, err = l.append(c, Inst{Op: DirNext, A: slot, B: handle})
+		return slot, err
 	}
 	limit, err := l.i32Operand(c, &n.Args[1], 0)
 	if err != nil {

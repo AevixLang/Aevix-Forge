@@ -95,6 +95,10 @@ const (
 	StoreTextElement      // A: checked index, B: source text slot, Imm: array ID
 	LoadTextSliceElement  // A: checked slice index; B: destination text slot; Imm: descriptor
 	StoreTextSliceElement // A: checked slice index; B: source text slot; Imm: descriptor
+	DirOpen               // A: live path string slot; B: word entry limit
+	DirStatus             // A: word handle
+	DirClose              // A: word handle
+	DirNext               // A: arena text destination; B: word handle
 	SelectTextLiteral     // A: live destination, B: ordinal, Imm: choice table id
 )
 
@@ -536,17 +540,26 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if v.Op == StderrLine || v.Op == StdoutPut {
 					kinds[here] = condition
 				}
-			case FileStatus, FileClose:
+			case DirOpen:
+				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) || v.Imm != 0 {
+					return fmt.Errorf("block %d value %d: directory open requires a path and entry limit", i, here)
+				}
+			case FileStatus, FileClose, DirStatus, DirClose:
 				if !allowPrint || !isWord(v.A, here) || v.B != 0 || v.Imm != 0 {
 					return fmt.Errorf("block %d value %d: file operation requires one program handle", i, here)
 				}
-				if v.Op == FileClose {
+				if v.Op == FileClose || v.Op == DirClose {
 					kinds[here] = condition
 				}
 			case FileNext:
 				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) || v.Imm < 0 ||
 					v.Imm >= int64(here) || !isWord(int(v.Imm), here) {
 					return fmt.Errorf("block %d value %d: file read requires a text slot, handle and limit", i, here)
+				}
+				kinds[here] = unavailable
+			case DirNext:
+				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) || v.Imm != 0 {
+					return fmt.Errorf("block %d value %d: directory read requires a text slot and handle", i, here)
 				}
 				kinds[here] = unavailable
 			case ArgText:

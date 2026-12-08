@@ -93,7 +93,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program || !entry {
 					return fmt.Errorf("Linux argument text requires program entry")
 				}
-			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, SubstrText, ParseTextI32, FileOpen, FileOpenChecked, FileStatus, FileClose, FileNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace:
+			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, SubstrText, ParseTextI32, FileOpen, FileOpenChecked, FileStatus, FileClose, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace:
 				if !program {
 					return fmt.Errorf("Linux process operations require a standalone program")
 				}
@@ -473,16 +473,23 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				} else {
 					put("\ttestl %%eax, %%eax\n\tsetne %%al\n\tmovzbq %%al, %%rax\n")
 				}
-			case FileStatus, FileClose:
+			case DirOpen:
+				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tmovl %d(%%rsp), %%edx\n\tcall %s@PLT\n\tmovslq %%eax, %%rax\n", cell(v.A), textLen(v.A), slot(v.B), linuxRuntimeName(v.Op))
+			case FileStatus, FileClose, DirStatus, DirClose:
 				put("\tmovl %d(%%rsp), %%edi\n\tcall %s@PLT\n", slot(v.A), linuxRuntimeName(v.Op))
-				if v.Op == FileStatus {
+				if v.Op == FileStatus || v.Op == DirStatus {
 					put("\tmovslq %%eax, %%rax\n")
 				} else {
 					put("\ttestl %%eax, %%eax\n\tsetne %%al\n\tmovzbq %%al, %%rax\n")
 				}
-			case FileNext:
-				put("\tmovl %d(%%rsp), %%edi\n\tmovl %d(%%rsp), %%esi\n", slot(v.B), slot(int(v.Imm)))
-				put("\tsubq $16, %%rsp\n\tmovq %%rsp, %%rdx\n\tleaq 8(%%rsp), %%rcx\n\tcall %s@PLT\n", linuxRuntimeName(v.Op))
+			case FileNext, DirNext:
+				put("\tmovl %d(%%rsp), %%edi\n", slot(v.B))
+				if v.Op == FileNext {
+					put("\tmovl %d(%%rsp), %%esi\n\tsubq $16, %%rsp\n\tmovq %%rsp, %%rdx\n\tleaq 8(%%rsp), %%rcx\n", slot(int(v.Imm)))
+				} else {
+					put("\tsubq $16, %%rsp\n\tmovq %%rsp, %%rsi\n\tleaq 8(%%rsp), %%rdx\n")
+				}
+				put("\tcall %s@PLT\n", linuxRuntimeName(v.Op))
 				put("\tmovq (%%rsp), %%rax\n\tmovl 8(%%rsp), %%ecx\n\taddq $16, %%rsp\n\tleaq .Lforge_linux_text_empty(%%rip), %%rdx\n\ttestl %%ecx, %%ecx\n\tcmoveq %%rdx, %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq %%rcx, %d(%%rsp)\n", cell(v.A), textLen(v.A))
 				continue
 			case ConcatText:

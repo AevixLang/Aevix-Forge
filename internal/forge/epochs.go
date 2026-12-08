@@ -126,7 +126,7 @@ func (f Flow) verifyEpochs() error {
 				}
 				live &^= epochSlices[ins.Imm]
 				stack = stack[:len(stack)-1]
-			case SetText, SelectTextLiteral, LenText, ByteAt, PrintTextCell, FileOpen, FileOpenChecked, StderrLine, StdoutPut, ParseTextI32:
+			case SetText, SelectTextLiteral, LenText, ByteAt, PrintTextCell, FileOpen, FileOpenChecked, DirOpen, StderrLine, StdoutPut, ParseTextI32:
 				if depth(ins.A) < 0 {
 					return fmt.Errorf("block %d: text cell used outside its epoch", id)
 				}
@@ -148,7 +148,7 @@ func (f Flow) verifyEpochs() error {
 				if depth(ins.A) < 0 || depth(ins.B) < 0 {
 					return fmt.Errorf("block %d: text comparison outside owner epoch", id)
 				}
-			case ArgText, FileNext, FormatIntegerText:
+			case ArgText, FileNext, DirNext, FormatIntegerText:
 				if depth(ins.A) != len(stack) {
 					return fmt.Errorf("block %d: new text result must belong to active epoch", id)
 				}
