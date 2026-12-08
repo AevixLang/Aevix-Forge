@@ -1,0 +1,10 @@
+func names(size: int): string[] {
+    if (size == 0) { let empty: string[] = []; return empty; }
+    let entries = new string[size];
+    entries[0] = "one";
+    return entries;
+}
+let numbers: int[] = [];
+let empty_names = names(0);
+let one_name = names(1);
+print len(numbers), len(empty_names), len(one_name), one_name[0];

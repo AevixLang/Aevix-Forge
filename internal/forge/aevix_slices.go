@@ -5,6 +5,28 @@ import (
 	"fmt"
 )
 
+func emptySliceLiteral(n aevNode) string {
+	var v aevNode
+	if json.Unmarshal(n.Value, &v) != nil || v.Type != "ArrayLit" || len(v.Elements) != 0 {
+		return ""
+	}
+	return aevSliceParamType(n.VarType)
+}
+
+func (l *aevLower) declareEmptySlice(c *aevCursor, name, element string) error {
+	if len(c.scopes) != 0 {
+		return fmt.Errorf("empty slice binding inside an epoch is not yet supported")
+	}
+	id, err := l.reserveSliceResult(c, element)
+	if err != nil {
+		return err
+	}
+	if _, err := l.append(c, Inst{Op: InitEmptySlice, Imm: int64(id)}); err != nil {
+		return err
+	}
+	return l.bindLocalSlice(c, name, id)
+}
+
 func sliceAllocation(n aevNode) (*aevNode, string, bool) {
 	var v aevNode
 	if json.Unmarshal(n.Value, &v) != nil || v.Type != "New" || v.Size == nil {

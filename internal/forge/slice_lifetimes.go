@@ -35,7 +35,7 @@ func (f Flow) verifySliceLifetimes() error {
 		}
 		for j, v := range b.Values {
 			outputs := [maxPrivateSliceResults]int{}
-			if v.Op == AllocSlice || v.Op == InitSliceView {
+			if v.Op == AllocSlice || v.Op == InitSliceView || v.Op == InitEmptySlice {
 				outputs[0] = int(v.Imm) + 1
 			} else if v.Op == Call {
 				outputs = [...]int{b.Calls[j].SliceOut, b.Calls[j].SliceOut2, b.Calls[j].SliceOut3}

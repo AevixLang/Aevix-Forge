@@ -553,6 +553,10 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				}
 				put("\tsub sp, sp, #16\n\tstr x9, [sp]\n\tadrp x0, Lforge_print_f64@PAGE\n\tadd x0, x0, Lforge_print_f64@PAGEOFF\n\tbl _printf\n\tadd sp, sp, #16\n")
 				continue
+			case InitEmptySlice:
+				base := sliceBase + 2*int(v.Imm)
+				put("\tstr xzr, [sp, #%d]\n\tstr xzr, [sp, #%d]\n", 8*base, 8*(base+1))
+				continue
 			case AllocSlice:
 				base := sliceBase + 2*int(v.Imm)
 				width := f.sliceElementBytes(int(v.Imm))

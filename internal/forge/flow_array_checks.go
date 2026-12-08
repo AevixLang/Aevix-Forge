@@ -41,7 +41,7 @@ func coalesceArrayChecks(b Block, addressed [64]bool) (Block, [256]bool) {
 			} else {
 				latestLoad[c.Index] = id + 1
 			}
-		case AllocSlice, EpochEnd, InitSliceView, RebindSliceView:
+		case AllocSlice, EpochEnd, InitSliceView, RebindSliceView, InitEmptySlice:
 			// A site can allocate fresh backing storage on a later epoch
 			// activation. Never transfer an index proof across this boundary.
 			for k := range checks {

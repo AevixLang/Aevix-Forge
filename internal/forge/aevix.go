@@ -1070,6 +1070,15 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				}
 				continue
 			}
+			if typ := emptySliceLiteral(s); typ != "" {
+				if name == "" || shadow || cellShadow {
+					return nil, fmt.Errorf("unsupported empty slice declaration")
+				}
+				if err := l.declareEmptySlice(c, name, typ); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if allocation, typ, ok := sliceAllocation(s); ok {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported slice local declaration")

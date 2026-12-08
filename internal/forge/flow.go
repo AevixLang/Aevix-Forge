@@ -107,6 +107,7 @@ const (
 	ConditionWord         // A: earlier boolean condition; Imm: 1 to invert
 	StartsText            // A and B: live text slots; condition result
 	EndsText              // A and B: live text slots; condition result
+	InitEmptySlice        // Imm: descriptor initialized to an empty typed slice
 	InitSliceView         // A: source descriptor; Imm: fresh frame view descriptor
 	RebindSliceView       // A: source descriptor; Imm: initialized frame view descriptor
 	SelectTextLiteral     // A: live destination, B: ordinal, Imm: choice table id
@@ -432,6 +433,12 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if (v.Imm != 32 && v.Imm != 64) || v.B != 0 || !isFP(v.A, here, kind) {
 					return fmt.Errorf("invalid checked conversion from floating value")
 				}
+			case InitEmptySlice:
+				id := int(v.Imm)
+				if !allowPrint || !validSlice(v.Imm) || v.A != 0 || v.B != 0 || f.SliceOwners[id] != 0 || f.isBorrowedSlice(id) {
+					return fmt.Errorf("block %d value %d: empty slice requires a local root descriptor", i, here)
+				}
+				kinds[here] = unavailable
 			case AllocSlice:
 				if !validSlice(v.Imm) || f.SliceViews&(1<<v.Imm) != 0 || !isWord(v.A, here) || v.B != 0 {
 					return fmt.Errorf("block %d value %d: slice allocation requires a valid descriptor and a prior length word", i, here)

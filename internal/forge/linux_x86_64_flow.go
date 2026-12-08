@@ -85,7 +85,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program {
 					return fmt.Errorf("checked Linux integer operations require a standalone program")
 				}
-			case CheckIndex, LoadElement, StoreElement, LoadTextElement, StoreTextElement, CopyArray, AllocSlice, InitSliceView, RebindSliceView, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
+			case CheckIndex, LoadElement, StoreElement, LoadTextElement, StoreTextElement, CopyArray, AllocSlice, InitSliceView, RebindSliceView, InitEmptySlice, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
 				if !program {
 					return fmt.Errorf("checked Linux arrays require a standalone program")
 				}
@@ -332,6 +332,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				put("\tmovslq %d(%%rsp), %%rax\n", slot(v.A))
 			case ZeroU32:
 				put("\tmovl %d(%%rsp), %%eax\n", slot(v.A))
+			case InitEmptySlice:
+				put("\tmovq $0, %d(%%rsp)\n\tmovq $0, %d(%%rsp)\n", slicePtr(v.Imm), sliceLen(v.Imm))
+				continue
 			case AllocSlice:
 				label := fmt.Sprintf(".Lforge_linux_slice_alloc_%d_%d_%d", index, i, j)
 				width := f.sliceElementBytes(int(v.Imm))

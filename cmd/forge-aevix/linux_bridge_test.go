@@ -860,3 +860,7 @@ func TestNativeCharAt(t *testing.T) {
 func TestPackedSliceArguments(t *testing.T) {
 	checkStandalone(t, "packed_slice_arguments.aev", "true 18 false 0\n")
 }
+
+func TestEmptySliceLiterals(t *testing.T) {
+	checkStandalone(t, "empty_slice_literals.aev", "0 0 1 one\n")
+}
