@@ -227,6 +227,7 @@ type cleanupFrame struct {
 }
 
 type aevLower struct {
+	i32Arrays         uint64
 	options           AevixLowerOptions
 	textScratchActive bool
 	textScratchOwner  int
@@ -1169,11 +1170,11 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				}
 				continue
 			}
-			if n := fixedI64ArrayLength(s.VarType); n > 0 {
+			if n, narrow := l.fixedArrayDeclaration(c, s); n > 0 {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported array local declaration")
 				}
-				if err := l.declareArray(c, name, n, s.Value); err != nil {
+				if err := l.declareArray(c, name, n, narrow, s.Value); err != nil {
 					return nil, err
 				}
 				continue

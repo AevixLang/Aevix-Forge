@@ -1,0 +1,9 @@
+let a = [1, 2147483647, -3];
+let copy = a;
+a[1] += 1;
+let typed: int[3] = [-8, 2, 19];
+typed[0] = a[1];
+print a[1], copy[1], typed[0], a[2], len(copy);
+let swap: i32[2] = [4, 7];
+swap = [swap[1], swap[0]];
+print swap[0], swap[1];

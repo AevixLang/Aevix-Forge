@@ -956,3 +956,7 @@ func TestFreshRecordSliceDescriptors(t *testing.T) {
 func TestNativeConditionalEpochSlice(t *testing.T) {
 	checkStandalone(t, "conditional_epoch_slice.aev", "first 1\n0\n1\n雪 1\n2\n雪 1\n3\n")
 }
+
+func TestFixedI32ArrayLiterals(t *testing.T) {
+	checkStandalone(t, "fixed_i32_literal.aev", "-2147483648 2147483647 -2147483648 -3 3\n7 4\n")
+}

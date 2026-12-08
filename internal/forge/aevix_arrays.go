@@ -7,21 +7,54 @@ import (
 	"strings"
 )
 
-func fixedI64ArrayLength(typ string) int {
-	dim, ok := strings.CutPrefix(typ, "i64[")
-	if !ok {
-		return 0
+func fixedArrayType(typ string) (int, bool) {
+	element, dim, ok := strings.Cut(typ, "[")
+	if !ok || (element != "i64" && element != "i32" && element != "int") {
+		return 0, false
 	}
 	dim, ok = strings.CutSuffix(dim, "]")
 	if !ok {
-		return 0
+		return 0, false
 	}
 	n, err := strconv.Atoi(dim)
 	if err != nil || n < 1 || n > 64 || strconv.Itoa(n) != dim {
-		return 0
+		return 0, false
 	}
-	return n
+	return n, element != "i64"
 }
+
+func (l *aevLower) fixedArrayDeclaration(c *aevCursor, n aevNode) (int, bool) {
+	if n.VarType != "" {
+		return fixedArrayType(n.VarType)
+	}
+	var value aevNode
+	if json.Unmarshal(n.Value, &value) != nil {
+		return 0, false
+	}
+	if value.Type == "Variable" {
+		var name string
+		if json.Unmarshal(value.Value, &name) == nil {
+			if ref, ok := c.cells[name]; ok && l.isArray(ref) {
+				id := l.arrayCells[ref.Index]
+				if !l.flow.isTextArray(id) {
+					return l.flow.Arrays[id], l.isI32Array(id)
+				}
+			}
+		}
+		return 0, false
+	}
+	if value.Type != "ArrayLit" || len(value.Elements) == 0 || len(value.Elements) > 64 {
+		return 0, false
+	}
+	for _, element := range value.Elements {
+		if !fitsI32Literal(&element) && !l.isI32Expr(c, &element, 0) {
+			return 0, false
+		}
+	}
+	return len(value.Elements), true
+}
+
+func (l *aevLower) isI32Array(id int) bool { return l.i32Arrays&(1<<id) != 0 }
 
 func (l *aevLower) isArray(ref CellRef) bool {
 	_, ok := l.arrayCells[ref.Index]
@@ -45,11 +78,14 @@ func (l *aevLower) fixedArrayLength(c *aevCursor, n *aevNode) (int, bool) {
 	return l.flow.Arrays[l.arrayCells[ref.Index]], true
 }
 
-func (l *aevLower) declareArray(c *aevCursor, name string, n int, raw json.RawMessage) error {
+func (l *aevLower) declareArray(c *aevCursor, name string, n int, narrow bool, raw json.RawMessage) error {
 	if l.flow.Cells >= 64 || l.arrayWords+n > 64 {
 		return fmt.Errorf("too many array elements or local bindings")
 	}
 	id := len(l.flow.Arrays)
+	if narrow {
+		l.i32Arrays |= 1 << id
+	}
 	l.flow.Arrays = append(l.flow.Arrays, n)
 	l.arrayWords += n
 	if err := l.assignArray(c, id, raw); err != nil {
@@ -71,7 +107,7 @@ func (l *aevLower) declareArray(c *aevCursor, name string, n int, raw json.RawMe
 func (l *aevLower) assignArray(c *aevCursor, id int, raw json.RawMessage) error {
 	var rhs aevNode
 	if json.Unmarshal(raw, &rhs) != nil {
-		return fmt.Errorf("invalid fixed i64 array value")
+		return fmt.Errorf("invalid fixed integer array value")
 	}
 	n := l.flow.Arrays[id]
 	if l.flow.isTextArray(id) {
@@ -83,14 +119,14 @@ func (l *aevLower) assignArray(c *aevCursor, id int, raw json.RawMessage) error 
 			return fmt.Errorf("invalid source array binding")
 		}
 		ref, ok := c.cells[name]
-		if !ok || !l.isArray(ref) || l.flow.isTextArray(l.arrayCells[ref.Index]) || l.flow.Arrays[l.arrayCells[ref.Index]] != n {
+		if !ok || !l.isArray(ref) || l.flow.isTextArray(l.arrayCells[ref.Index]) || l.flow.Arrays[l.arrayCells[ref.Index]] != n || l.isI32Array(l.arrayCells[ref.Index]) != l.isI32Array(id) {
 			return fmt.Errorf("fixed array copy needs a local array of the same element type and size")
 		}
 		_, err := l.append(c, Inst{Op: CopyArray, A: id, B: l.arrayCells[ref.Index]})
 		return err
 	}
 	if rhs.Type != "ArrayLit" || len(rhs.Elements) != n {
-		return fmt.Errorf("fixed i64 array needs a matching array or full literal")
+		return fmt.Errorf("fixed integer array needs a matching array or full literal")
 	}
 	// Evaluate every element before writing any destination slot. Literal
 	// replacement may read the previous value of the destination array.
@@ -98,7 +134,9 @@ func (l *aevLower) assignArray(c *aevCursor, id int, raw json.RawMessage) error 
 	for i := range rhs.Elements {
 		el := &rhs.Elements[i]
 		var err error
-		if el.Type == "Number" {
+		if l.isI32Array(id) {
+			values[i], err = l.i32Operand(c, el, 0)
+		} else if el.Type == "Number" {
 			values[i], err = l.defaultIntegerLiteral(c, el.Value)
 		} else {
 			values[i], err = l.expr(c, el, 0)

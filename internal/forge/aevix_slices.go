@@ -161,6 +161,14 @@ func (l *aevLower) indexedSliceType(c *aevCursor, n *aevNode) string {
 	if id, ok := l.localSlice(c, n.Object); ok {
 		return l.sliceType(id)
 	}
+	if n.Object != nil && n.Object.Type == "Variable" {
+		var name string
+		if json.Unmarshal(n.Object.Value, &name) == nil {
+			if ref, found := c.cells[name]; found && l.isArray(ref) && l.isI32Array(l.arrayCells[ref.Index]) {
+				return "i32"
+			}
+		}
+	}
 	return ""
 }
 
