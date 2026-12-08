@@ -1171,6 +1171,19 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				}
 				continue
 			}
+			if lit := signedSliceLiteral(s); lit != nil {
+				if name == "" || shadow || cellShadow {
+					return nil, fmt.Errorf("invalid signed integer slice literal binding")
+				}
+				id, err := l.inlineSliceArgument(c, lit, "i32")
+				if err != nil {
+					return nil, err
+				}
+				if err := l.bindLocalSlice(c, name, id); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if typ := emptySliceLiteral(s); typ != "" {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsupported empty slice declaration")
@@ -2311,7 +2324,7 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 				}
 				ok = true
 			}
-			if !ok && arg.Type == "ArrayLit" && (want == "string" || want == "bool") {
+			if !ok && arg.Type == "ArrayLit" && (want == "string" || want == "bool" || want == "i32") {
 				var err error
 				id, err = l.inlineSliceArgument(c, arg, want)
 				if err != nil {

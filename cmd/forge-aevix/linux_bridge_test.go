@@ -980,3 +980,7 @@ func TestStringJoinOnBothBackends(t *testing.T) {
 func TestInlineStringSplitOnBothBackends(t *testing.T) {
 	checkStandalone(t, "inline_split.aev", "4\n[x]\n[β]\n[]\nγ//δ\n")
 }
+
+func TestTypedSignedSliceLiterals(t *testing.T) {
+	checkStandalone(t, "typed_signed_slice_literal.aev", "3 1 9 -3 2\n4\n0\n9\n")
+}

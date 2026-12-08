@@ -5,6 +5,17 @@ import (
 	"fmt"
 )
 
+func signedSliceLiteral(n aevNode) *aevNode {
+	if n.VarType != "int[]" && n.VarType != "i32[]" {
+		return nil
+	}
+	var lit aevNode
+	if json.Unmarshal(n.Value, &lit) != nil || lit.Type != "ArrayLit" || len(lit.Elements) == 0 {
+		return nil
+	}
+	return &lit
+}
+
 func (l *aevLower) inlineSliceArgument(c *aevCursor, n *aevNode, element string) (int, error) {
 	if !l.allowPrint || len(n.Elements) > 64 {
 		return 0, fmt.Errorf("private slice argument literal exceeds the bridge limit")
@@ -44,6 +55,8 @@ func (l *aevLower) inlineSliceArgument(c *aevCursor, n *aevNode, element string)
 		if element == "string" {
 			payload, err = l.textOperand(c, node)
 			op = StoreTextSliceElement
+		} else if element == "i32" {
+			payload, err = l.i32Operand(c, node, 0)
 		} else {
 			payload, err = l.boolArgument(c, node, 0)
 		}

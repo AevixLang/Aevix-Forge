@@ -1,0 +1,21 @@
+func sum(items: int[]): int {
+    let n: int = 0;
+    for item in items { n += item; }
+    return n;
+}
+func pop(x: ref i64): int {
+    let one: i64 = 1;
+    x += one;
+    return to_i32(x);
+}
+let value: i64 = 0;
+let from_list: int[] = [pop(ref value), pop(ref value), -3];
+let alias = from_list;
+from_list[1] = 9;
+print len(alias), alias[0], alias[1], alias[2], value;
+print sum([8, -5, 1]);
+epoch {
+    let local: int[] = [4, -4];
+    print sum(local);
+}
+print alias[1];
