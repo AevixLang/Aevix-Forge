@@ -60,7 +60,7 @@ func emitDarwinModule(w io.Writer, m Module, opts DarwinOptions) error {
 	}
 	hasArrays := false
 	for i, f := range m.Functions {
-		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions, allocating, recursiveReach&(1<<i) != 0, hasArgs && i == m.Entry, hasArgText && i == m.Entry, opts)
+		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions, allocating, recursiveReach.has(i), hasArgs && i == m.Entry, hasArgText && i == m.Entry, opts)
 		hasArrays = hasArrays || len(f.Arrays) != 0 || f.Slices != 0
 	}
 	if hasArgs {
@@ -144,7 +144,7 @@ func darwinCellRegisters(f Flow) (regs [64]int, count int) {
 	return regs, count
 }
 
-func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow, allocating uint32, recursiveDepth, captureArgs, captureArgv bool, opts DarwinOptions) {
+func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryName string, functions []Flow, allocating graphBits, recursiveDepth, captureArgs, captureArgv bool, opts DarwinOptions) {
 	nonLeaf := false
 	slots := 0
 	for _, b := range f.Blocks {
@@ -204,7 +204,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 	if f.Epochs != 0 && !needsRuntimeEpoch {
 		for _, b := range f.Blocks {
 			for j, v := range b.Values {
-				if (v.Op == Call && allocating&(1<<b.Calls[j].Callee) != 0) ||
+				if (v.Op == Call && allocating.has(b.Calls[j].Callee)) ||
 					runtimeTextAllocates(v.Op) || (v.Op == AllocSlice && sliceScratch[v.Imm] == 0) {
 					needsRuntimeEpoch = true
 				}

@@ -14,7 +14,7 @@ func TestVerifiedIntegerFormatLifetime(t *testing.T) {
 	if err := m.Verify(); err != nil {
 		t.Fatal(err)
 	}
-	if alloc, _ := arenaEpochBarrier(m.Functions); alloc != 1 {
+	if alloc, _ := arenaEpochBarrier(m.Functions); alloc != (graphBits{1}) {
 		t.Fatal("integer formatting must keep the runtime epoch active")
 	}
 	m.Functions[0].TextOwners = nil

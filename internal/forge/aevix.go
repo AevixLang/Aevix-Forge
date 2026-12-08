@@ -150,8 +150,15 @@ func lowerCheckedAevix(data []byte, name string, program bool) (Module, error) {
 			cellMode = cellMode || p.IsRef
 		}
 	}
-	if len(decls) > 32 || (program && (len(decls) > 31 || len(body) == 0)) {
-		return Module{}, fmt.Errorf("program function limit or empty entry")
+	if program && len(body) == 0 {
+		return Module{}, fmt.Errorf("empty program entry")
+	}
+	count := len(decls)
+	if program {
+		count++
+	}
+	if count > maxModuleFunctions {
+		return Module{}, fmt.Errorf("module has %d functions; limit is %d", count, maxModuleFunctions)
 	}
 	entry, ok := symbols[name]
 	if program {

@@ -3,6 +3,7 @@ package forge
 import "fmt"
 
 const maxPrivateArgumentLanes = 9
+const maxModuleFunctions = 128
 
 // DirectCall identifies a module-local function and its checked operands.
 type DirectCall struct {
@@ -48,10 +49,10 @@ type Module struct {
 }
 
 func (m Module) Verify() error {
-	if len(m.Functions) < 1 || len(m.Functions) > 32 || m.Entry < 0 || m.Entry >= len(m.Functions) {
-		return fmt.Errorf("expected 1 to 32 functions with a valid module entry")
+	if len(m.Functions) < 1 || len(m.Functions) > maxModuleFunctions || m.Entry < 0 || m.Entry >= len(m.Functions) {
+		return fmt.Errorf("expected 1 to %d functions with a valid module entry", maxModuleFunctions)
 	}
-	var signatures [32]callSig
+	var signatures [maxModuleFunctions]callSig
 	if f := m.Functions[m.Entry]; f.TextResult || f.SliceResult != 0 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
 		return fmt.Errorf("exported entry requires word return and by-value word parameters")
 	}

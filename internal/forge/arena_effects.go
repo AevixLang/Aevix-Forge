@@ -16,42 +16,36 @@ func runtimeTextAllocates(op Op) bool {
 // of functions that can reach or are reachable from recursive groups. Their
 // marks still enforce the runtime's active-epoch depth limit.
 // Retain allocation effects even for slices that a target could place in
-// a stack slot. Bitset closure is bounded by the 32-function module limit.
-func arenaEpochBarrier(functions []Flow) (allocating, recursiveReach uint32) {
-	var callees [32]uint32
+// a stack slot. Bitset closure is bounded by the module function limit.
+func arenaEpochBarrier(functions []Flow) (allocating, recursiveReach graphBits) {
+	var callees [maxModuleFunctions]graphBits
 	for i, f := range functions {
 		for _, b := range f.Blocks {
 			for j, v := range b.Values {
 				switch {
 				case v.Op == AllocSlice || runtimeTextAllocates(v.Op):
-					allocating |= 1 << i
+					allocating.add(i)
 				case v.Op == Call:
-					callees[i] |= 1 << b.Calls[j].Callee
+					callees[i].add(b.Calls[j].Callee)
 				}
 			}
 		}
 	}
-	for via := range functions {
-		for i := range functions {
-			if callees[i]&(1<<via) != 0 {
-				callees[i] |= callees[via]
-			}
-		}
-	}
+	closeGraph(callees[:len(functions)])
 	direct := allocating
-	var cycles uint32
+	var cycles graphBits
 	for i, reachable := range callees[:len(functions)] {
-		if reachable&direct != 0 {
-			allocating |= 1 << i
+		if reachable.intersects(direct) {
+			allocating.add(i)
 		}
-		if reachable&(1<<i) != 0 {
-			cycles |= 1 << i
-			recursiveReach |= reachable
+		if reachable.has(i) {
+			cycles.add(i)
+			recursiveReach.union(reachable)
 		}
 	}
 	for i, reachable := range callees[:len(functions)] {
-		if reachable&cycles != 0 {
-			recursiveReach |= 1 << i
+		if reachable.intersects(cycles) {
+			recursiveReach.add(i)
 		}
 	}
 	return allocating, recursiveReach

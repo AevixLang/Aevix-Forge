@@ -118,3 +118,18 @@ func TestModuleVerifyIntegerABI(t *testing.T) {
 		})
 	}
 }
+
+func TestModuleFunctionBudget(t *testing.T) {
+	m := callFixture()
+	for len(m.Functions) < maxModuleFunctions {
+		m.Functions = append(m.Functions, m.Functions[1])
+	}
+	m.Functions[0].Blocks[0].Calls[0] = DirectCall{Callee: maxModuleFunctions - 1, Args: []int{0}}
+	if err := m.Verify(); err != nil {
+		t.Fatalf("valid final function: %v", err)
+	}
+	m.Functions = append(m.Functions, m.Functions[1])
+	if err := m.Verify(); err == nil {
+		t.Fatal("accepted a module past the function budget")
+	}
+}

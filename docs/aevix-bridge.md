@@ -5,7 +5,7 @@ runs the existing native parser and semantic checker on an isolated source
 snapshot, then emits Darwin ARM64 assembly from Forge. Pass the matching tool
 pair from an Aevix 0.13.0 toolchain. The existing stable Aevix CLI is not changed.
 
-The accepted module is 1 to 32 functions of at most 8 parameters.
+The accepted module is 1 to 128 functions (including the top-level program entry), each with at most 8 parameters.
 The externally exposed function keeps the existing by-value `i64` ABI. Functions may contain explicit `i64` locals, assignments (`=`, `+=`, `-=`,
 `*=`), `if/else`, `while` and numeric `for` with an explicit condition,
 `break`, `continue` and `return`. Branches and loops pass visible bindings as
