@@ -1,0 +1,14 @@
+func digit(c: string): int {
+    return match(c) {
+        case "3" => 13, case "2" => 12, case "0" => 10, case "1" => 11,
+        default => -1
+    };
+}
+func irregular(c: string): int {
+    return match(c) {
+        case "3" => 13, case "2" => 4, case "0" => 10, case "1" => 11,
+        default => -9
+    };
+}
+print digit("0"), digit("1"), digit("2"), digit("3"), digit("4"), digit("/"), digit("");
+print digit("00"), digit("雪"), digit(char_at("雪", 0)), irregular("2"), irregular("no");

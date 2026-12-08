@@ -74,6 +74,11 @@ func (l *aevLower) returnTextSelection(c *aevCursor, n *aevNode) error {
 	if l.flow.Void || l.boolResult || l.flow.TextResult || l.flow.SliceResult != 0 || l.recordResult != "" || l.flow.U64Result || l.flow.FloatResult != 0 {
 		return fmt.Errorf("text match return needs a supported integer result")
 	}
+	if !l.options.DisableByteOrdinalMatch && l.flow.I32Result && l.flow.Cells < 64 {
+		if first, value, ok := byteOrdinalMatch(n); ok {
+			return l.returnByteOrdinalMatch(c, n, first, value)
+		}
+	}
 	lower := l.assignedValue
 	if l.flow.I32Result {
 		lower = l.assignedI32

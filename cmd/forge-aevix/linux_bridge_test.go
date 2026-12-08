@@ -908,3 +908,7 @@ func TestContextualI64LiteralComparisons(t *testing.T) {
 func TestNestedByteScratch(t *testing.T) {
 	checkStandalone(t, "nested_byte_scratch.aev", "24 0 88 A\n")
 }
+
+func TestNativeByteOrdinalMatch(t *testing.T) {
+	checkStandalone(t, "ordinal_byte_match.aev", "10 11 12 13 -1 -1 -1\n-1 -1 -1 4 -9\n")
+}

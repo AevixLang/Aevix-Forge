@@ -56,7 +56,8 @@ const MaxCheckedAevixBytes = 1 << 20
 
 // AevixLowerOptions controls optional checked-source transformations.
 type AevixLowerOptions struct {
-	DisableByteEquality bool
+	DisableByteOrdinalMatch bool
+	DisableByteEquality     bool
 }
 
 func LowerCheckedAevixProgramWithOptions(data []byte, opts AevixLowerOptions) (Module, error) {
