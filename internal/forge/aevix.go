@@ -1879,8 +1879,8 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 		return l.nextFileLine(c, n)
 	}
 	if n != nil && isArgText(n) {
-		if !l.program {
-			return 0, fmt.Errorf("argument text currently requires program entry")
+		if !l.allowPrint {
+			return 0, fmt.Errorf("argument text requires a standalone Aevix program")
 		}
 		index, err := l.i32Operand(c, &n.Args[0], 0)
 		if err != nil {

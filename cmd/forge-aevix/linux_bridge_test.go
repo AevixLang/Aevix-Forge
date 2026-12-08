@@ -924,3 +924,7 @@ func TestPackedBooleanSlices(t *testing.T) {
 func TestMixedPrivateRecordResults(t *testing.T) {
 	checkStandalone(t, "mixed_results.aev", "-19 @雪 雪! true 2 2 2 2\n-19 @雪 雪! true 2\n-19 @é é! true 3\n")
 }
+
+func TestPrivateArgumentReads(t *testing.T) {
+	checkStandalone(t, "private_args.aev", "0 0 0 0 0\n")
+}

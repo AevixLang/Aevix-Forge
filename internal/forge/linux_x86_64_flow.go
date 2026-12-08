@@ -90,8 +90,8 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 					return fmt.Errorf("checked Linux arrays require a standalone program")
 				}
 			case ArgText:
-				if !program || !entry {
-					return fmt.Errorf("Linux argument text requires program entry")
+				if !program {
+					return fmt.Errorf("Linux argument text requires a standalone program")
 				}
 			case PrintWord, PrintU64, PrintSpace, PrintLine, ArgCount, SetText, SelectTextLiteral, CopyText, LenText, ByteAt, PrintText, PrintTextCell, EqText, EqCharAtText, SubstrText, CharAtText, BytesToText, ParseTextI32, StringHash, FileOpen, FileOpenChecked, FileAtomicOpen, FileStatus, FileClose, FilePut, FileAtomicCommit, FileStdin, FileContents, FileNext, DirOpen, DirStatus, DirClose, DirNext, StderrLine, StdoutPut, EpochBegin, EpochEnd, ConcatText, FormatIntegerText, FileReplace, StartsText, EndsText:
 				if !program {

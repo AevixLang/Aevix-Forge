@@ -1,0 +1,11 @@
+func pick_argument(offset: int): string { return arg(offset); }
+func count(): int { return argc(); }
+func show() {
+    let a = pick_argument(0);
+    epoch {
+        let b = pick_argument(1);
+        print count(), len(a), len(b), len(pick_argument(-1)), len(pick_argument(2));
+        if (len(a) != 0 && len(b) != 0) { print a, b; }
+    }
+}
+show();
