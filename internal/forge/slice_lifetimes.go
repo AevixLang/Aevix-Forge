@@ -113,6 +113,10 @@ func (f Flow) verifySliceLifetimes() error {
 				if err := check(int(v.Imm)); err != nil {
 					return err
 				}
+			case BytesToText:
+				if err := check(v.B); err != nil {
+					return err
+				}
 			case InitSliceView, RebindSliceView:
 				if err := check(v.A); err != nil {
 					return err

@@ -110,6 +110,7 @@ const (
 	InitEmptySlice        // Imm: descriptor initialized to an empty typed slice
 	InitSliceView         // A: source descriptor; Imm: fresh frame view descriptor
 	RebindSliceView       // A: source descriptor; Imm: initialized frame view descriptor
+	BytesToText           // A: destination string slot; B: u8[] descriptor; Imm: count value ID
 	CheckU8               // A: prior word; guard unsigned byte range
 	SelectTextLiteral     // A: live destination, B: ordinal, Imm: choice table id
 )
@@ -577,6 +578,12 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if !allowPrint || !textCell(v.A) || !isWord(v.B, here) ||
 					v.Imm < textSigned32 || v.Imm > textUnsigned64 {
 					return fmt.Errorf("block %d value %d: integer formatting needs a string slot, word and format", i, here)
+				}
+				kinds[here] = unavailable
+			case BytesToText:
+				if !allowPrint || !textCell(v.A) || !validSlice(int64(v.B)) || f.sliceKind(v.B) != sliceU8 ||
+					v.Imm < 0 || v.Imm >= int64(here) || !isWord(int(v.Imm), here) {
+					return fmt.Errorf("block %d value %d: string_from_bytes requires text destination, byte slice and prior count", i, here)
 				}
 				kinds[here] = unavailable
 			case CharAtText:

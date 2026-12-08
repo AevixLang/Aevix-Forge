@@ -1695,7 +1695,7 @@ func (l *aevLower) isTextExprDepth(c *aevCursor, n *aevNode, depth int) bool {
 	if n == nil || depth > 32 {
 		return false
 	}
-	if n.Type == "String" || isArgText(n) || isFileNext(n) || isFormatText(n) || isSubstrText(n) || isCharAtText(n) {
+	if n.Type == "String" || isArgText(n) || isFileNext(n) || isFormatText(n) || isSubstrText(n) || isCharAtText(n) || isBytesToText(n) {
 		return true
 	}
 	if n.Type == "MemberAccess" {
@@ -1789,6 +1789,9 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 		}
 		_, err = l.append(c, Inst{Op: load, A: checked, B: cell, Imm: int64(id)})
 		return cell, err
+	}
+	if n != nil && isBytesToText(n) {
+		return l.bytesToText(c, n)
 	}
 	if n != nil && isCharAtText(n) {
 		return l.charAtText(c, n)

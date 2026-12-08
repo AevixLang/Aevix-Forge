@@ -170,6 +170,11 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 				if depth(ins.A) != len(stack) {
 					return fmt.Errorf("block %d: new text result must belong to active epoch", id)
 				}
+			case BytesToText:
+				owner := f.SliceOwners[ins.B]
+				if depth(ins.A) != len(stack) || owner != 0 && (live&(1<<ins.B) == 0 || !slices.Contains(stack, owner)) {
+					return fmt.Errorf("block %d: byte-to-text copy requires a live source and an active text owner", id)
+				}
 			case SubstrText, CharAtText:
 				if depth(ins.A) != len(stack) || depth(ins.B) < 0 {
 					return fmt.Errorf("block %d: substring requires a live source and an active owner", id)

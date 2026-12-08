@@ -876,3 +876,7 @@ func TestFiveWordConfigResult(t *testing.T) {
 func TestPackedByteSlices(t *testing.T) {
 	checkStandalone(t, "packed_byte_slices.aev", "-1 3 19 0 255\n0 0 201\n")
 }
+
+func TestCopyByteSliceToText(t *testing.T) {
+	checkStandalone(t, "byte_to_text.aev", "Aé 3 195 169 90\n0 0 0 0\n2 0 255\n")
+}

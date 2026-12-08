@@ -1,0 +1,20 @@
+func prefix(bytes: u8[], count: int): string {
+    return string_from_bytes(bytes, count);
+}
+let bytes = new u8[4];
+let empty: u8[] = [];
+bytes[0] = to_u8(65);
+bytes[1] = to_u8(195);
+bytes[2] = to_u8(169);
+bytes[3] = to_u8(255);
+let text = prefix(bytes, 3);
+bytes[0] = to_u8(90);
+print text, len(text), byte_at(text, 1), byte_at(text, 2), to_i32(bytes[0]);
+let negative: int = -1;
+print len(prefix(bytes, 5)), len(prefix(bytes, 0)), len(prefix(bytes, negative)), len(prefix(empty, 1));
+epoch {
+    let source = new u8[2];
+    source[1] = to_u8(255);
+    let inside = string_from_bytes(source, 2);
+    print len(inside), byte_at(inside, 0), byte_at(inside, 1);
+}
