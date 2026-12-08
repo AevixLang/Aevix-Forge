@@ -912,3 +912,7 @@ func TestNestedByteScratch(t *testing.T) {
 func TestNativeByteOrdinalMatch(t *testing.T) {
 	checkStandalone(t, "ordinal_byte_match.aev", "10 11 12 13 -1 -1 -1\n-1 -1 -1 4 -9\n")
 }
+
+func TestTextAssignmentScratch(t *testing.T) {
+	checkStandalone(t, "text_assignment_scratch.aev", "82 p雪 雪 / p\nppp雪0\n82 p雪\n")
+}

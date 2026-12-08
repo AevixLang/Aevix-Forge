@@ -1,0 +1,22 @@
+func fmt(s: string): string { return "p" + s; }
+let stable = "雪";
+let seed = fmt(stable);
+let text = seed;
+let one: int = 1;
+text = text + "/" + fmt(stable) + f"{one}";
+text = text + "/" + fmt(stable) + f"{one}";
+text = text + "/" + fmt(stable) + f"{one}";
+text = text + "/" + fmt(stable) + f"{one}";
+text = text + "/" + fmt(stable) + f"{one}";
+text = text + "/" + fmt(stable) + f"{one}";
+text = text + "/" + fmt(stable) + f"{one}";
+text = text + "/" + fmt(stable) + f"{one}";
+text = text + "/" + fmt(stable) + f"{one}";
+text = text + "/" + fmt(stable) + f"{one}";
+text = text + "/" + fmt(stable) + f"{one}";
+text = text + "/" + fmt(stable) + f"{one}";
+text = text + "/" + fmt(stable) + f"{one}";
+print len(text), seed, stable, char_at(text, 4), char_at(text, 5);
+let later = fmt(stable);
+epoch { let text2 = fmt(later); text2 = fmt(text2) + "0"; print text2; }
+print len(text), later;

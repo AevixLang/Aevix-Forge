@@ -1655,16 +1655,22 @@ func (l *aevLower) isText(ref CellRef) bool {
 	return !ref.Incoming && l.flow.TextCells&(uint64(1)<<ref.Index) != 0
 }
 
-// Consumptive I/O receives string contents, not a local descriptor address.
-// Its expression temporaries cannot be referenced after the synchronous call.
-// Never pool lexical slots or share scratch storage across epoch owners.
-func (l *aevLower) consumeText(c *aevCursor, n *aevNode, op Op, handle int) (int, error) {
-	if !l.textScratchActive {
-		l.textScratchActive = true
-		l.textScratchOwner = textCellOwner(c)
-		l.textScratchNext = 0
-		defer func() { l.textScratchActive = false }()
+// The descriptor of an expression temporary can be reused after a
+// synchronous consumer or a copy into an existing destination. The arena
+// bytes themselves stay live. Never pool lexical slots; nested evaluations
+// keep all scratch acquired by the outer expression until it publishes.
+func (l *aevLower) beginTextScratch(c *aevCursor) func() {
+	if l.textScratchActive {
+		return func() {}
 	}
+	l.textScratchActive = true
+	l.textScratchOwner = textCellOwner(c)
+	l.textScratchNext = 0
+	return func() { l.textScratchActive = false }
+}
+
+func (l *aevLower) consumeText(c *aevCursor, n *aevNode, op Op, handle int) (int, error) {
+	defer l.beginTextScratch(c)()
 	text, err := l.textOperand(c, n)
 	if err != nil {
 		return 0, err
@@ -1759,6 +1765,7 @@ func (l *aevLower) setText(c *aevCursor, slot int, n *aevNode) error {
 	if n == nil || !l.isTextExpr(c, n) {
 		return fmt.Errorf("unsupported string expression: expected a literal or variable")
 	}
+	defer l.beginTextScratch(c)()
 	if callee, ok := l.textCall(n); ok {
 		return l.assignPrivateTextCall(c, slot, callee, n)
 	}
@@ -1772,14 +1779,6 @@ func (l *aevLower) setText(c *aevCursor, slot int, n *aevNode) error {
 			return err
 		}
 		_, err = l.append(c, Inst{Op: SetText, A: slot, Imm: int64(literal)})
-		return err
-	}
-	if n.Type == "Add" {
-		operand, err := l.textOperand(c, n)
-		if err != nil {
-			return err
-		}
-		_, err = l.append(c, Inst{Op: CopyText, A: slot, B: operand})
 		return err
 	}
 	operand, err := l.textOperand(c, n)
