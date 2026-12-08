@@ -868,3 +868,7 @@ func TestEmptySliceLiterals(t *testing.T) {
 func TestStringMatchExpressions(t *testing.T) {
 	checkStandalone(t, "string_match_expr.aev", "1 2 0 -1 17 1\n")
 }
+
+func TestFiveWordConfigResult(t *testing.T) {
+	checkStandalone(t, "five_word_config_result.aev", "true 20 200 5000000000 false x 雪\nfalse 0 0 0 true 0\n")
+}

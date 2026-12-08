@@ -1,0 +1,10 @@
+struct Config { active: bool, groups: int, maximum: int, min: i64, reverse: bool, category: string }
+func config(predicate: bool, raw: string): Config {
+    let min: i64 = 5000000000;
+    if (predicate) { return Config {true, 20, 200, min, false, "x " + raw}; }
+    return Config {false, 0, 0, to_i64(0), true, ""};
+}
+let ok = config(true, "雪");
+let bad = config(false, "not used");
+print ok.active, ok.groups, ok.maximum, ok.min, ok.reverse, ok.category;
+print bad.active, bad.groups, bad.maximum, bad.min, bad.reverse, len(bad.category);
