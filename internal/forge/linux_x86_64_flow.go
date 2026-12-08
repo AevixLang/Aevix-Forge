@@ -572,6 +572,11 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 					}
 				}
 				put("\tcall .Lforge_linux_func_%d\n", call.Callee)
+				if call.TextSliceOut != 0 {
+					id := int64(call.TextSliceOut - 1)
+					put("\tmovq %%rax, %d(%%rsp)\n\tmovq %%rdx, %d(%%rsp)\n", slicePtr(id), sliceLen(id))
+					continue
+				}
 				if functions[call.Callee].Void {
 					continue
 				}
@@ -581,6 +586,9 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 		switch b.End.Op {
 		case Ret:
 			switch {
+			case f.TextSliceResult:
+				id := int64(b.End.Value)
+				put("\tmovq %d(%%rsp), %%rax\n\tmovq %d(%%rsp), %%rdx\n", slicePtr(id), sliceLen(id))
 			case f.Void:
 				// No result is read for a verified private void return.
 			case f.I32Result:

@@ -1,0 +1,21 @@
+func trace(n: i64) {
+    print n;
+}
+func make_slice(value: string, n: int): string[] {
+    let owned = new string[n];
+    defer trace(7);
+    owned[0] = value + "!";
+    owned[n - 1] = "last";
+    return owned;
+}
+func forward(value: string, n: int): string[] {
+    let owned = make_slice(value, n);
+    return owned;
+}
+let outside = make_slice("猫", 3);
+print len(outside), outside[0], outside[2];
+epoch {
+    let inside = forward("雪", 4);
+    print len(inside), inside[0], inside[3];
+}
+print outside[0], len(outside[1]);

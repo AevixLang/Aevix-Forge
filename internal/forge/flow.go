@@ -150,6 +150,7 @@ type Flow struct {
 	U64Args          uint8 // private call boundary: unsigned machine words, without extension
 	U64Result        bool
 	Void             bool
+	TextSliceResult  bool     // Ret.Value refers to an owned text slice descriptor, not an SSA word
 	Texts            []string // function-local interned UTF-8 bytes, for program modules
 	TextChoiceTables [][]int  // each table maps finite ordinals to interned literal IDs
 	TextCells        uint64
@@ -211,7 +212,7 @@ func (f Flow) sliceElementBytes(id int) int {
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
 func (f Flow) Verify() error {
-	if f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
+	if f.TextSliceResult || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
 		return fmt.Errorf("standalone flow requires word return and by-value parameters")
 	}
 	return f.verify(nil, false)
@@ -622,7 +623,20 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if texts != len(target.Texts) {
 					return fmt.Errorf("block %d value %d: extraneous borrowed string argument", i, here)
 				}
-				if sig.void {
+				out := target.TextSliceOut - 1
+				if sig.textSliceResult {
+					if target.TextSliceOut <= 0 || !validSlice(int64(out)) || !f.isTextSlice(out) || f.isBorrowedSlice(out) {
+						return fmt.Errorf("block %d value %d: text slice result needs a distinct local descriptor", i, here)
+					}
+					for _, id := range target.Slices {
+						if out == id {
+							return fmt.Errorf("text slice result aliases a borrowed argument")
+						}
+					}
+				} else if target.TextSliceOut != 0 {
+					return fmt.Errorf("unexpected text slice result destination")
+				}
+				if sig.void || sig.textSliceResult {
 					kinds[here] = unavailable
 				} else if sig.floatResult == 32 {
 					kinds[here] = floating32
@@ -673,7 +687,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		t := b.End
 		switch t.Op {
 		case Ret:
-			if f.Void {
+			if f.TextSliceResult {
+				if !validSlice(int64(t.Value)) || !f.isTextSlice(t.Value) || f.isBorrowedSlice(t.Value) || f.SliceOwners[t.Value] != 0 {
+					return fmt.Errorf("block %d: return requires an owned root string slice", i)
+				}
+			} else if f.Void {
 				if t.Value != -1 {
 					return fmt.Errorf("block %d: void return cannot carry a value", i)
 				}
@@ -724,7 +742,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				count++
 			}
 		}
-		if end.Op != Ret {
+		if end.Op == Jump || end.Op == Branch {
 			add(end.Yes.To)
 		}
 		if end.Op == Branch {

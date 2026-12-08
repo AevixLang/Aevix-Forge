@@ -4,11 +4,12 @@ import "fmt"
 
 // DirectCall identifies a module-local function and its checked operands.
 type DirectCall struct {
-	Callee int
-	Args   []int // -1 at positions supplied by Refs, Slices or Texts
-	Refs   map[int]CellRef
-	Slices map[int]int // argument position to caller-owned descriptor
-	Texts  map[int]int // argument position to caller-owned string slot
+	Callee       int
+	Args         []int // -1 at positions supplied by Refs, Slices or Texts
+	Refs         map[int]CellRef
+	Slices       map[int]int // argument position to caller-owned descriptor
+	Texts        map[int]int // argument position to caller-owned string slot
+	TextSliceOut int         // zero or one plus the caller-owned returned descriptor
 }
 
 // Module has one exported entry, bounded functions, and no undefined/imported
@@ -20,13 +21,14 @@ type CellRef struct {
 	Incoming bool
 }
 type callSig struct {
-	arity       int
-	refs        uint8
-	slices      [8]uint8 // one-based element kind at each borrowed argument
-	texts       uint8
-	void        bool
-	f32, f64    uint8
-	floatResult int
+	arity           int
+	refs            uint8
+	slices          [8]uint8 // one-based element kind at each borrowed argument
+	texts           uint8
+	void            bool
+	f32, f64        uint8
+	floatResult     int
+	textSliceResult bool
 }
 
 type Module struct {
@@ -40,7 +42,7 @@ func (m Module) Verify() error {
 		return fmt.Errorf("expected 1 to 32 functions with a valid module entry")
 	}
 	var signatures [32]callSig
-	if f := m.Functions[m.Entry]; f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
+	if f := m.Functions[m.Entry]; f.TextSliceResult || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
 		return fmt.Errorf("exported entry requires word return and by-value word parameters")
 	}
 	for i, f := range m.Functions {
@@ -68,7 +70,10 @@ func (m Module) Verify() error {
 		if m.Program && i == m.Entry && arity != 0 {
 			return fmt.Errorf("program entry must take no arguments")
 		}
-		sig := callSig{arity: arity, refs: f.RefMask, void: f.Void, f32: f.F32Args, f64: f.F64Args, floatResult: f.FloatResult}
+		if f.TextSliceResult && (!m.Program || f.Void || f.I32Result || f.U32Result || f.U64Result || f.FloatResult != 0) {
+			return fmt.Errorf("function %d: incompatible private text slice return", i)
+		}
+		sig := callSig{arity: arity, refs: f.RefMask, void: f.Void, f32: f.F32Args, f64: f.F64Args, floatResult: f.FloatResult, textSliceResult: f.TextSliceResult}
 		var borrowed uint8
 		for pos, descriptor := range f.SliceParams {
 			if pos < 0 || pos >= arity || (f.RefMask|narrow|floats|f.U64Args)&(1<<pos) != 0 ||

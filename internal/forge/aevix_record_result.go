@@ -23,7 +23,7 @@ func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *ae
 		out = l.flow.Cells
 		l.flow.Cells += count
 	}
-	if _, err := l.lowerCallWithRecord(c, call, 0, false, typ, out); err != nil {
+	if _, err := l.lowerCallWithRecord(c, call, 0, false, typ, out, 0); err != nil {
 		return nil, err
 	}
 	if out != dest {

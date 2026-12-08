@@ -83,6 +83,23 @@ func (f Flow) verifyEpochs() error {
 					return fmt.Errorf("block %d: text slice access would outlive its owner", id)
 				}
 			case Call:
+				if output := b.Calls[j].TextSliceOut; output != 0 {
+					descriptor := output - 1
+					active := 0
+					if len(stack) > 0 {
+						active = stack[len(stack)-1]
+					}
+					if f.SliceOwners[descriptor] != active {
+						return fmt.Errorf("block %d: text slice result ownership differs from active epoch", id)
+					}
+					if active != 0 {
+						mask := uint8(1) << descriptor
+						if live&mask != 0 {
+							return fmt.Errorf("block %d: text slice result already initialized in this epoch", id)
+						}
+						live |= mask
+					}
+				}
 				for _, slot := range b.Calls[j].Texts {
 					if depth(slot) < 0 {
 						return fmt.Errorf("block %d: borrowed string used outside its epoch", id)

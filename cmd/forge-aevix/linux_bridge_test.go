@@ -758,3 +758,20 @@ func TestReadonlyStringSliceParameters(t *testing.T) {
 	}
 	checkStandalone(t, "readonly_string_slice_parameters.aev", "雪\n24\n")
 }
+
+func TestOwnedStringSliceResults(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	ref := filepath.Join(root, "backend", "build")
+	var out bytes.Buffer
+	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
+		"", "../../examples/owned_string_slice_results.aev", "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "movq %rdx,") {
+		t.Fatal("returned length lane missing")
+	}
+	checkStandalone(t, "owned_string_slice_results.aev", "7\n3 猫! last\n7\n4 雪! last\n猫! 0\n")
+}
