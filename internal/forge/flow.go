@@ -118,6 +118,7 @@ const (
 	CheckU8               // A: prior word; guard unsigned byte range
 	JoinText              // A: result string slot, B: separator slot, Imm: live string slice descriptor
 	SplitText             // A: source string slot, B: separator slot, Imm: fresh string slice descriptor
+	SqrtF64               // A: f64 operand; correctly rounded square root
 	SelectTextLiteral     // A: live destination, B: ordinal, Imm: choice table id
 )
 
@@ -450,7 +451,7 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				if op == CmpF64 {
 					kinds[here] = condition
 				}
-			case NegF64, PrintF64:
+			case NegF64, SqrtF64, PrintF64:
 				if !isFP(v.A, here, fpKind) || v.B != 0 || v.Imm != 0 || (op == PrintF64 && !allowPrint) {
 					return fmt.Errorf("invalid floating unary operation")
 				}

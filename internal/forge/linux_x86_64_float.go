@@ -34,6 +34,8 @@ func emitLinuxLocalFloat(out *strings.Builder, v Inst, slot, cell func(int) int,
 		} else {
 			put("\tmovq %d(%%rsp), %%rax\n\tbtcq $63, %%rax\n", slot(v.A))
 		}
+	case SqrtF64:
+		put("\tsqrtsd %d(%%rsp), %%xmm0\n\tmovq %%xmm0, %%rax\n", slot(v.A))
 	case CmpF64:
 		// x86 reports unordered as ZF=PF=CF=1. Mask every predicate with
 		// !PF so the language's ordered != is false for NaN too.

@@ -1,0 +1,13 @@
+func root(x: f64): f64 {
+    let computed = sqrt(x);
+    return computed;
+}
+let four: f32 = 4.0;
+let nine: f64 = 9.0;
+let minus_zero = -0.0;
+let negative = -1.0;
+let domain = root(negative);
+let zero = 0.0;
+let infinity = 1.0 / zero;
+print sqrt(four), root(nine), root(minus_zero), root(infinity);
+print domain == domain, domain != domain, domain < zero;
