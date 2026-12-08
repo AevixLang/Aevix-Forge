@@ -92,7 +92,7 @@ func checkLinuxScalarFlow(f Flow, program, entry bool) error {
 				if !program {
 					return fmt.Errorf("checked Linux integer operations require a standalone program")
 				}
-			case CheckIndex, LoadElement, StoreElement, LoadTextElement, StoreTextElement, CopyArray, AllocSlice, InitSliceView, RebindSliceView, InitEmptySlice, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
+			case CheckIndex, LoadElement, StoreElement, LoadTextElement, StoreTextElement, CopyArray, AllocSlice, SplitText, InitSliceView, RebindSliceView, InitEmptySlice, LenSlice, CheckSliceIndex, LoadSliceElement, StoreSliceElement, LoadTextSliceElement, StoreTextSliceElement:
 				if !program {
 					return fmt.Errorf("checked Linux arrays require a standalone program")
 				}
@@ -357,6 +357,12 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 			case InitEmptySlice:
 				put("\tmovq $0, %d(%%rsp)\n\tmovq $0, %d(%%rsp)\n", slicePtr(v.Imm), sliceLen(v.Imm))
 				continue
+			case SplitText:
+				label := fmt.Sprintf(".Lforge_linux_split_%d_%d_%d", index, i, j)
+				put("\tcmpq $%d, %d(%%rsp)\n\tjbe %s\n\tcall __aevix_invalid_array_length@PLT\n\tud2\n%s:\n", maxSliceLength(16)-1, textLen(v.A), label, label)
+				put("\tmovq %d(%%rsp), %%rdi\n\tmovl %d(%%rsp), %%esi\n\tmovq %d(%%rsp), %%rdx\n\tmovl %d(%%rsp), %%ecx\n", cell(v.A), textLen(v.A), cell(v.B), textLen(v.B))
+				put("\tmovq $0, %d(%%rsp)\n\tleaq %d(%%rsp), %%r8\n\tleaq %d(%%rsp), %%r9\n\tcall __aevix_split@PLT\n", sliceLen(v.Imm), slicePtr(v.Imm), sliceLen(v.Imm))
+				continue
 			case AllocSlice:
 				label := fmt.Sprintf(".Lforge_linux_slice_alloc_%d_%d_%d", index, i, j)
 				width := f.sliceElementBytes(int(v.Imm))
@@ -399,7 +405,7 @@ func emitLinuxScalarFlow(out *strings.Builder, f Flow, index, entry int, module,
 				loadSlice("%rcx", v.Imm, 0)
 				put("\tmovq %d(%%rsp), %%rax\n\tshlq $4, %%rax\n\taddq %%rax, %%rcx\n", slot(v.A))
 				if v.Op == LoadTextSliceElement {
-					put("\tmovq (%%rcx), %%rax\n\tmovq 8(%%rcx), %%rdx\n\tleaq .Lforge_linux_text_%d_0(%%rip), %%rsi\n\ttestq %%rdx, %%rdx\n\tcmovzq %%rsi, %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq %%rdx, %d(%%rsp)\n", index, cell(v.B), textLen(v.B))
+					put("\tmovq (%%rcx), %%rax\n\tmovl 8(%%rcx), %%edx\n\tleaq .Lforge_linux_text_%d_0(%%rip), %%rsi\n\ttestq %%rdx, %%rdx\n\tcmovzq %%rsi, %%rax\n\tmovq %%rax, %d(%%rsp)\n\tmovq %%rdx, %d(%%rsp)\n", index, cell(v.B), textLen(v.B))
 				} else {
 					put("\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, (%%rcx)\n\tmovq %d(%%rsp), %%rax\n\tmovq %%rax, 8(%%rcx)\n", cell(v.B), textLen(v.B))
 				}

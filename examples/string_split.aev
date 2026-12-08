@@ -1,0 +1,24 @@
+let root = "a::β::::z::";
+let parts = split(root, "::");
+print len(parts);
+for p in parts { print "[" + p + "]"; }
+
+let explicit: string[] = split("abc", "");
+print len(explicit), explicit[0];
+let empty = split("", ",");
+print len(empty), len(empty[0]);
+
+let step: int = 0;
+while (step < 2) {
+    epoch {
+        let local = "x," + parts[1] + ",z";
+        let local_parts = split(local, ",");
+        print len(local_parts), local_parts[1];
+    }
+    step += 1;
+}
+print parts[3];
+
+let text = "aaaaa";
+let overlaps = split(text, "aa");
+print len(overlaps), len(overlaps[0]), len(overlaps[1]), overlaps[2];

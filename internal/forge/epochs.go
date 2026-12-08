@@ -53,7 +53,10 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 		}
 		for j, ins := range b.Values {
 			switch ins.Op {
-			case AllocSlice:
+			case AllocSlice, SplitText:
+				if ins.Op == SplitText && (depth(ins.A) < 0 || depth(ins.B) < 0) {
+					return fmt.Errorf("block %d: split string used outside its epoch", id)
+				}
 				owner := f.SliceOwners[int(ins.Imm)]
 				active := 0
 				if len(stack) != 0 {

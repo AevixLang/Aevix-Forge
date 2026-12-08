@@ -34,6 +34,8 @@ func linuxRuntimeName(op Op) string {
 		return "__aevix_string_from_bytes"
 	case CharAtText:
 		return "__aevix_char_at"
+	case SplitText:
+		return "__aevix_split"
 	case SubstrText:
 		return "__aevix_substr"
 	case StdoutPut:

@@ -1084,6 +1084,15 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			name := s.name()
 			_, shadow := c.values[name]
 			_, cellShadow := c.cells[name]
+			if call := splitInitializer(s); call != nil {
+				if name == "" || shadow || cellShadow {
+					return nil, fmt.Errorf("invalid split result binding")
+				}
+				if err := l.bindSplit(c, name, call, depth); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if call := l.textSliceInitializer(s); call != nil {
 				if name == "" || shadow || cellShadow {
 					return nil, fmt.Errorf("unsafe text slice result binding")

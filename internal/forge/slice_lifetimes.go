@@ -34,7 +34,7 @@ func (f Flow) verifySliceLifetimes() error {
 	for id, b := range f.Blocks {
 		for j, v := range b.Values {
 			outputs := [maxPrivateSliceResults]int{}
-			if v.Op == AllocSlice || v.Op == InitSliceView || v.Op == InitEmptySlice {
+			if v.Op == AllocSlice || v.Op == SplitText || v.Op == InitSliceView || v.Op == InitEmptySlice {
 				outputs[0] = int(v.Imm) + 1
 			} else if v.Op == Call {
 				outputs = b.Calls[j].sliceOutputs()
@@ -105,7 +105,8 @@ func (f Flow) verifySliceLifetimes() error {
 		if f.SliceOwners[id] != 0 {
 			continue
 		}
-		if !scratch(id) && f.Blocks[alloc.block].Values[alloc.inst].Op == AllocSlice && walk(alloc.block, -1, true).has(alloc.block) {
+		op := f.Blocks[alloc.block].Values[alloc.inst].Op
+		if !scratch(id) && (op == AllocSlice || op == SplitText) && walk(alloc.block, -1, true).has(alloc.block) {
 			return fmt.Errorf("slice %d allocation cannot be revisited in a loop", id)
 		}
 		bypass[id] = walk(0, alloc.block, false)

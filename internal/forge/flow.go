@@ -116,6 +116,7 @@ const (
 	FileContents          // A: arena text destination, B: handle value, Imm: byte limit value
 	BytesToText           // A: destination string slot; B: u8[] descriptor; Imm: count value ID
 	CheckU8               // A: prior word; guard unsigned byte range
+	SplitText             // A: source string slot, B: separator slot, Imm: fresh string slice descriptor
 	SelectTextLiteral     // A: live destination, B: ordinal, Imm: choice table id
 )
 
@@ -491,6 +492,19 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				for id := range kinds[:here] {
 					if kinds[id] == checkedSliceIndex && arrayFor[id] == v.Imm {
 						kinds[id] = unavailable
+					}
+				}
+			case SplitText:
+				id := int(v.Imm)
+				if !allowPrint || !validSlice(v.Imm) || !f.isTextSlice(id) || f.isBorrowedSlice(id) ||
+					f.canRebindSlice(id) || !textCell(v.A) || !textCell(v.B) ||
+					arrayTextCells&((uint64(1)<<v.A)|(uint64(1)<<v.B)) != 0 {
+					return fmt.Errorf("block %d value %d: split needs live strings and a fresh local text slice", i, here)
+				}
+				kinds[here] = unavailable
+				for at := range kinds[:here] {
+					if kinds[at] == checkedSliceIndex && arrayFor[at] == v.Imm {
+						kinds[at] = unavailable
 					}
 				}
 			case InitSliceView, RebindSliceView:

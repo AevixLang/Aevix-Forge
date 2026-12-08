@@ -164,7 +164,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		}
 		nonLeaf = nonLeaf || len(b.Calls) > 0 || b.End.Op == Exit
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckU8 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == StringHash || v.Op == FormatIntegerText || v.Op == SubstrText || v.Op == CharAtText || v.Op == BytesToText || v.Op == FileNext || v.Op == FileContents || v.Op == FileStdin || v.Op == DirNext || v.Op == DirOpen || v.Op == DirStatus || v.Op == DirClose || v.Op == FileOpen || v.Op == FileOpenChecked || v.Op == FileStatus || v.Op == FileClose || v.Op == FileReplace || v.Op == FileAtomicOpen || v.Op == FilePut || v.Op == FileAtomicCommit || v.Op == StartsText || v.Op == EndsText || v.Op == ContainsText || v.Op == StderrLine || v.Op == StdoutPut || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == SplitText || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckU8 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == StringHash || v.Op == FormatIntegerText || v.Op == SubstrText || v.Op == CharAtText || v.Op == BytesToText || v.Op == FileNext || v.Op == FileContents || v.Op == FileStdin || v.Op == DirNext || v.Op == DirOpen || v.Op == DirStatus || v.Op == DirClose || v.Op == FileOpen || v.Op == FileOpenChecked || v.Op == FileStatus || v.Op == FileClose || v.Op == FileReplace || v.Op == FileAtomicOpen || v.Op == FilePut || v.Op == FileAtomicCommit || v.Op == StartsText || v.Op == EndsText || v.Op == ContainsText || v.Op == StderrLine || v.Op == StdoutPut || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -591,6 +591,17 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				base := sliceBase + 2*int(v.Imm)
 				put("\tstr xzr, [sp, #%d]\n\tstr xzr, [sp, #%d]\n", 8*base, 8*(base+1))
 				continue
+			case SplitText:
+				base := sliceBase + 2*int(v.Imm)
+				load(0, slots+v.A)
+				load(1, textLenBase+v.A)
+				load(2, slots+v.B)
+				load(3, textLenBase+v.B)
+				label := fmt.Sprintf("Lforge_split_%d_%d_%d", index, i, j)
+				// At most len(source)+1 elements of 16 bytes each.
+				put("\tmov x9, #%d\n\tcmp x1, x9\n\tb.ls %s\n\tbl ___aevix_invalid_array_length\n\tbrk #0\n%s:\n", maxSliceLength(16)-1, label, label)
+				put("\tadd x4, sp, #%d\n\tadd x5, sp, #%d\n\tstr xzr, [x5]\n\tbl ___aevix_split\n", 8*base, 8*(base+1))
+				continue
 			case AllocSlice:
 				base := sliceBase + 2*int(v.Imm)
 				width := f.sliceElementBytes(int(v.Imm))
@@ -674,7 +685,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				sliceLane(10, int(v.Imm), 0)
 				put("\tadd x10, x10, x9, lsl #4\n")
 				if v.Op == LoadTextSliceElement {
-					put("\tldp x9, x11, [x10]\n\tadrp x12, Lforge_text_%d_0@PAGE\n\tadd x12, x12, Lforge_text_%d_0@PAGEOFF\n\tcmp x11, #0\n\tcsel x9, x9, x12, ne\n", index, index)
+					put("\tldr x9, [x10]\n\tldr w11, [x10, #8]\n\tadrp x12, Lforge_text_%d_0@PAGE\n\tadd x12, x12, Lforge_text_%d_0@PAGEOFF\n\tcmp x11, #0\n\tcsel x9, x9, x12, ne\n", index, index)
 					store(9, slots+v.B)
 					store(11, textLenBase+v.B)
 				} else {

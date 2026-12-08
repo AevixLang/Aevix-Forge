@@ -968,3 +968,7 @@ func TestHotBlockCleanup(t *testing.T) {
 func TestForInArrayAndSliceSnapshot(t *testing.T) {
 	checkStandalone(t, "for_in_snapshot.aev", "1\n2\n3\n3 90\n1\n8\n8\n3\n8 4\none\ntwo\ntwo\n")
 }
+
+func TestStringSplitOnBothBackends(t *testing.T) {
+	checkStandalone(t, "string_split.aev", "5\n[a]\n[β]\n[]\n[z]\n[]\n1 abc\n1 0\n3 β\n3 β\nz\n3 0 0 a\n")
+}
