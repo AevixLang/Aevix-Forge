@@ -59,6 +59,7 @@ type callSig struct {
 }
 
 type Module struct {
+	Native    map[int]NativeThunk // verifier-owned C ABI adapter slots
 	Functions []Flow
 	Entry     int
 	Program   bool
@@ -67,6 +68,9 @@ type Module struct {
 func (m Module) Verify() error {
 	if len(m.Functions) < 1 || len(m.Functions) > maxModuleFunctions || m.Entry < 0 || m.Entry >= len(m.Functions) {
 		return fmt.Errorf("expected 1 to %d functions with a valid module entry", maxModuleFunctions)
+	}
+	if err := m.verifyNativeThunks(); err != nil {
+		return err
 	}
 	var signatures [maxModuleFunctions]callSig
 	if f := m.Functions[m.Entry]; f.TextResult || f.SliceResult != 0 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
@@ -156,6 +160,9 @@ func (m Module) Verify() error {
 		signatures[i] = sig
 	}
 	for i, f := range m.Functions {
+		if _, ok := m.Native[i]; ok {
+			continue
+		}
 		if err := f.verify(signatures[:len(m.Functions)], m.Program); err != nil {
 			return fmt.Errorf("function %d: %w", i, err)
 		}

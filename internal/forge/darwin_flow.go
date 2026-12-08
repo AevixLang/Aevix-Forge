@@ -64,6 +64,10 @@ func emitDarwinModule(w io.Writer, m Module, opts DarwinOptions) error {
 	}
 	hasArrays := false
 	for i, f := range m.Functions {
+		if spec, ok := m.Native[i]; ok {
+			emitDarwinNativeThunk(&out, i, spec)
+			continue
+		}
 		emitDarwinFunction(&out, f, i, m.Entry, entryName, m.Functions, allocating, recursiveReach.has(i), hasArgs && i == m.Entry, hasArgText && i == m.Entry, opts)
 		hasArrays = hasArrays || len(f.Arrays) != 0 || f.Slices != 0
 	}

@@ -22,6 +22,9 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 	}
 	hasArgCount, hasArgv := false, false
 	for i, f := range m.Functions {
+		if _, ok := m.Native[i]; ok {
+			continue
+		}
 		if err := checkLinuxScalarFlow(f, m.Program, i == m.Entry); err != nil {
 			return fmt.Errorf("function %d: %w", i, err)
 		}
@@ -40,6 +43,10 @@ func EmitLinuxX8664Module(w io.Writer, m Module) error {
 	var out strings.Builder
 	out.WriteString(".text\n")
 	for i, f := range m.Functions {
+		if spec, ok := m.Native[i]; ok {
+			emitLinuxNativeThunk(&out, i, spec)
+			continue
+		}
 		emitLinuxScalarFlow(&out, f, i, m.Entry, len(m.Functions) > 1, m.Program, m.Functions, hasArgCount && i == m.Entry, hasArgv && i == m.Entry)
 	}
 	if m.Program {

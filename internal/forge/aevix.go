@@ -56,6 +56,7 @@ const MaxCheckedAevixBytes = 1 << 20
 
 // AevixLowerOptions controls optional checked-source transformations.
 type AevixLowerOptions struct {
+	NativeSignatures        map[string]NativeSignature
 	EnableBoolRanges        bool
 	DisableByteOrdinalMatch bool
 	DisableByteEquality     bool
@@ -162,6 +163,10 @@ func lowerCheckedAevix(data []byte, name string, program bool, opts AevixLowerOp
 			cellMode = cellMode || p.IsRef
 		}
 	}
+	native, err := appendNativeDeclarations(opts.NativeSignatures, program, &decls, symbols, structs, enums)
+	if err != nil {
+		return Module{}, err
+	}
 	if program && len(body) == 0 {
 		return Module{}, fmt.Errorf("empty program entry")
 	}
@@ -187,8 +192,12 @@ func lowerCheckedAevix(data []byte, name string, program bool, opts AevixLowerOp
 			return Module{}, fmt.Errorf("unsupported Aevix parameter: exported entry must take by-value i64")
 		}
 	}
-	m := Module{Entry: entry, Functions: make([]Flow, len(decls)), Program: program}
+	m := Module{Entry: entry, Functions: make([]Flow, len(decls)), Program: program, Native: native}
 	for i, fn := range decls {
+		if spec, ok := native[i]; ok {
+			m.Functions[i] = nativeThunkFlow(spec.Signature)
+			continue
+		}
 		flow, err := lowerAevixFunction(fn, symbols, decls, structs, enums, cellMode, program && i == entry, program, opts)
 		if err != nil {
 			return Module{}, fmt.Errorf("%s: %w", fn.name(), err)
