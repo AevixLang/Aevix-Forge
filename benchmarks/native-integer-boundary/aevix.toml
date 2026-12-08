@@ -1,0 +1,13 @@
+[package]
+name = "native_boundary"
+version = "1.0.0"
+
+[build]
+link_files = ["libboundary.a"]
+
+[native]
+boundary_set = "void(i32)"
+boundary_negative = "i32()"
+boundary_unsigned = "u32()"
+boundary_wide = "u64()"
+boundary_fold = "i64(i32, u32, i64, i32, u32, i64)"

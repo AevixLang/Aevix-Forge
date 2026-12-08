@@ -1,0 +1,9 @@
+let low: i32 = -127;
+boundary_set(low);
+let result: i32 = boundary_negative();
+let a: u32 = 4294967295;
+let b: i64 = 5000000000;
+let e: u32 = 4000000000;
+let f: i64 = -6000000000;
+print result, boundary_unsigned(), boundary_wide();
+print boundary_fold(-9, a, b, -5, e, f);
