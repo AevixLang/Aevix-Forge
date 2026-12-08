@@ -23,6 +23,10 @@ func (l *aevLower) isParseTextI32(c *aevCursor, n *aevNode) bool {
 	return n.Callee == "to_int" && len(n.Args) == 1 && len(n.RefArgs) == 0 && l.isTextExpr(c, &n.Args[0])
 }
 
+func (l *aevLower) isStringHash(c *aevCursor, n *aevNode) bool {
+	return n.Callee == "str_hash" && len(n.Args) == 1 && len(n.RefArgs) == 0 && l.isTextExpr(c, &n.Args[0])
+}
+
 func isByteAt(n *aevNode) bool {
 	return n.Callee == "byte_at" && len(n.Args) == 2 && len(n.RefArgs) == 0
 }
@@ -59,7 +63,7 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 	case "Call":
 		_, arrayLength := l.fixedArrayLength(c, n)
 		_, sliceLength := l.sliceLengthOperand(c, n)
-		return arrayLength || sliceLength || l.isI32Call(n) || l.isTextLen(c, n) || isByteAt(n) || l.isParseTextI32(c, n) || isArgCount(n) || isFileI32(n) || (n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0)
+		return arrayLength || sliceLength || l.isI32Call(n) || l.isTextLen(c, n) || isByteAt(n) || l.isParseTextI32(c, n) || l.isStringHash(c, n) || isArgCount(n) || isFileI32(n) || (n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0)
 	case "Add", "Sub", "Mul", "Div", "Mod":
 		left := l.isI32Expr(c, n.Left, depth+1)
 		right := l.isI32Expr(c, n.Right, depth+1)
@@ -136,12 +140,16 @@ func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 	var value int
 	var err error
 	if n.Type == "Call" {
-		if l.isParseTextI32(c, n) {
+		if l.isParseTextI32(c, n) || l.isStringHash(c, n) {
 			cell, err := l.textOperand(c, &n.Args[0])
 			if err != nil {
 				return 0, err
 			}
-			return l.append(c, Inst{Op: ParseTextI32, A: cell})
+			op := ParseTextI32
+			if n.Callee == "str_hash" {
+				op = StringHash
+			}
+			return l.append(c, Inst{Op: op, A: cell})
 		}
 		if l.isTextLen(c, n) {
 			cell, err := l.textOperand(c, &n.Args[0])

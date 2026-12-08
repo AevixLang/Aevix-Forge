@@ -836,3 +836,7 @@ func TestThreeSliceRecord(t *testing.T) {
 func TestScalarTextRecords(t *testing.T) {
 	checkStandalone(t, "scalar_text_records.aev", "data 雪\n0 data 雪 updated 7 false\n")
 }
+
+func TestNativeStringHash(t *testing.T) {
+	checkStandalone(t, "string_hash.aev", "18652613 440920331 1347477477\n513665217 2057029407\n31\n")
+}

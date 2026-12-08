@@ -1,0 +1,8 @@
+func hash_piece(prefix: string): int { return str_hash(prefix); }
+print str_hash(""), hash_piece("abc"), hash_piece("雪");
+print str_hash("é"), str_hash("é");
+epoch {
+    let combined = "a" + "bc";
+    let hash = str_hash(combined);
+    print hash % 100;
+}

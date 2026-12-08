@@ -137,7 +137,7 @@ func (f Flow) verifyEpochs(signatures []callSig) error {
 				}
 				live &^= epochSlices[ins.Imm]
 				stack = stack[:len(stack)-1]
-			case SetText, SelectTextLiteral, LenText, ByteAt, PrintTextCell, FileOpen, FileOpenChecked, FileAtomicOpen, DirOpen, StderrLine, StdoutPut, ParseTextI32:
+			case SetText, SelectTextLiteral, LenText, ByteAt, PrintTextCell, FileOpen, FileOpenChecked, FileAtomicOpen, DirOpen, StderrLine, StdoutPut, ParseTextI32, StringHash:
 				if depth(ins.A) < 0 {
 					return fmt.Errorf("block %d: text cell used outside its epoch", id)
 				}

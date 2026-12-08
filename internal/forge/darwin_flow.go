@@ -151,7 +151,7 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		slots = max(slots, b.Params+len(b.Values))
 		nonLeaf = nonLeaf || len(b.Calls) > 0 || b.End.Op == Exit
 		for _, v := range b.Values {
-			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == FormatIntegerText || v.Op == SubstrText || v.Op == FileNext || v.Op == DirNext || v.Op == DirOpen || v.Op == DirStatus || v.Op == DirClose || v.Op == FileOpen || v.Op == FileOpenChecked || v.Op == FileStatus || v.Op == FileClose || v.Op == FileReplace || v.Op == FileAtomicOpen || v.Op == FilePut || v.Op == FileAtomicCommit || v.Op == StartsText || v.Op == EndsText || v.Op == StderrLine || v.Op == StdoutPut || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
+			nonLeaf = nonLeaf || v.Op == AllocSlice || v.Op == CheckSliceIndex || v.Op == CheckI32 || v.Op == CheckU32 || v.Op == CheckNonnegative || v.Op == FloatToI32 || v.Op == FloatToU32 || v.Op == SDiv || v.Op == SRem || v.Op == SDiv32 || v.Op == SRem32 || v.Op == UDiv32 || v.Op == UDiv64 || v.Op == URem32 || v.Op == CheckIndex || v.Op == PrintWord || v.Op == PrintU64 || v.Op == PrintF64 || v.Op == PrintF32 || v.Op == PrintText || v.Op == PrintTextCell || v.Op == EqText || v.Op == ConcatText || v.Op == ArgText || v.Op == ParseTextI32 || v.Op == StringHash || v.Op == FormatIntegerText || v.Op == SubstrText || v.Op == FileNext || v.Op == DirNext || v.Op == DirOpen || v.Op == DirStatus || v.Op == DirClose || v.Op == FileOpen || v.Op == FileOpenChecked || v.Op == FileStatus || v.Op == FileClose || v.Op == FileReplace || v.Op == FileAtomicOpen || v.Op == FilePut || v.Op == FileAtomicCommit || v.Op == StartsText || v.Op == EndsText || v.Op == StderrLine || v.Op == StdoutPut || v.Op == EpochBegin || v.Op == EpochEnd || v.Op == PrintSpace || v.Op == PrintLine
 		}
 	}
 	textLenBase := slots + f.Cells
@@ -938,10 +938,10 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 				store(9, slots+v.A)
 				store(10, textLenBase+v.A)
 				continue
-			case ParseTextI32:
+			case ParseTextI32, StringHash:
 				load(0, slots+v.A)
 				load(1, textLenBase+v.A)
-				put("\tbl ___aevix_parse_int\n\tsxtw x9, w0\n")
+				put("\tbl _%s\n\tsxtw x9, w0\n", linuxRuntimeName(v.Op))
 				store(9, b.Params+j)
 				continue
 			case LenText:

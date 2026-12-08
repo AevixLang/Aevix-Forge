@@ -85,6 +85,7 @@ const (
 	FloatToI32 // truncate toward zero, then range-check; Imm is source width
 	FloatToU32
 	CheckNonnegative      // signed word must be in [0, MaxInt64]
+	StringHash            // A: live byte string; returns a nonnegative i32 hash
 	ParseTextI32          // A: live string slot containing a decimal prefix
 	FormatIntegerText     // A: destination string slot; B: word; Imm: text integer format
 	SubstrText            // A: destination, B: source, Imm: packed start and count value IDs
@@ -548,9 +549,9 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 					return fmt.Errorf("block %d value %d: substring requires distinct string slots and two prior word indices", i, here)
 				}
 				kinds[here] = unavailable
-			case ParseTextI32:
+			case ParseTextI32, StringHash:
 				if !allowPrint || !textCell(v.A) || v.B != 0 || v.Imm != 0 {
-					return fmt.Errorf("block %d value %d: integer parse needs one program text slot", i, here)
+					return fmt.Errorf("block %d value %d: integer-producing text builtin needs one program text slot", i, here)
 				}
 			case LenText, PrintTextCell:
 				if !textCell(v.A) {
