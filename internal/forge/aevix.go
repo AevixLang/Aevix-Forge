@@ -310,11 +310,8 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		}
 	}
 	if fn.ReturnType == "string" {
-		var err error
-		l.textResults, err = literalResults(fn.Body, 0)
-		if err != nil {
-			return Flow{}, err
-		}
+		l.textResults, _ = literalResults(fn.Body, 0)
+		l.flow.TextResult = l.textResults == nil
 	}
 	if returnsRecord {
 		l.recordResult = fn.ReturnType
@@ -404,8 +401,8 @@ func lowerAevixFunction(fn aevNode, symbols map[string]int, decls []aevNode, str
 		return Flow{}, err
 	}
 	if end != nil {
-		if l.recordResult != "" {
-			return Flow{}, fmt.Errorf("private record function has a path without a result")
+		if l.recordResult != "" || l.flow.TextResult {
+			return Flow{}, fmt.Errorf("private aggregate or string function has a path without a result")
 		}
 		if l.flow.Void {
 			l.flow.Blocks[end.block].End = Term{Op: Ret, Value: -1}
@@ -839,6 +836,13 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 			}
 			if l.flow.SliceResult != 0 && l.recordResult == "" {
 				if err := l.returnTextSlice(c, s.Value); err != nil {
+					return nil, err
+				}
+				c = nil
+				continue
+			}
+			if l.flow.TextResult {
+				if err := l.returnPrivateText(c, s.Value); err != nil {
 					return nil, err
 				}
 				c = nil
@@ -1607,7 +1611,7 @@ func (l *aevLower) setText(c *aevCursor, slot int, n *aevNode) error {
 		return fmt.Errorf("unsupported string expression: expected a literal or variable")
 	}
 	if callee, ok := l.textCall(n); ok {
-		return l.assignLiteralTextCall(c, slot, callee, n)
+		return l.assignPrivateTextCall(c, slot, callee, n)
 	}
 	if n.Type == "String" {
 		var value string
@@ -1656,7 +1660,7 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		return slot, l.assignLiteralTextCall(c, slot, callee, n)
+		return slot, l.lowerPrivateTextCall(c, slot, callee, n)
 	}
 	if l.isTextArrayIndex(c, n) {
 		checked, id, load, _, err := l.arrayIndex(c, n, 0)
@@ -1937,17 +1941,29 @@ func (l *aevLower) expr(c *aevCursor, n *aevNode, depth int) (int, error) {
 }
 
 func (l *aevLower) lowerCall(c *aevCursor, n *aevNode, depth int, requireValue bool) (int, error) {
-	if _, text := l.textCall(n); text && requireValue {
-		return 0, fmt.Errorf("private string result requires a text destination")
+	if callee, text := l.textCall(n); text {
+		if requireValue {
+			return 0, fmt.Errorf("private string result requires a text destination")
+		}
+		if privateTextIsDynamic(l.decls[callee]) {
+			slot, err := l.newTextCell(c)
+			if err != nil {
+				return 0, err
+			}
+			return l.lowerCallWithRecord(c, n, depth, false, "", 0, 0, 0, slot+1)
+		}
 	}
-	return l.lowerCallWithRecord(c, n, depth, requireValue, "", 0, 0, 0)
+	return l.lowerCallWithRecord(c, n, depth, requireValue, "", 0, 0, 0, 0)
 }
 
-func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requireValue bool, outType string, outBase int, textSliceOut, textSliceOut2 int) (int, error) {
+func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requireValue bool, outType string, outBase int, textSliceOut, textSliceOut2, textOut int) (int, error) {
 
 	callee, ok := l.symbols[n.Callee]
 	if !ok || (requireValue && l.decls[callee].isVoid()) || len(n.Args) != len(l.decls[callee].Params) {
 		return 0, fmt.Errorf("unsupported Aevix call to %q", n.Callee)
+	}
+	if (textOut != 0) != privateTextIsDynamic(l.decls[callee]) {
+		return 0, fmt.Errorf("call to %q requires a matching string result destination", n.Callee)
 	}
 	recordType := l.decls[callee].ReturnType
 	if (len(l.structs[recordType].sliceIndices) == 2) != (textSliceOut2 != 0) {
@@ -2074,7 +2090,7 @@ func (l *aevLower) lowerCallWithRecord(c *aevCursor, n *aevNode, depth int, requ
 	if b.Calls == nil {
 		b.Calls = make(map[int]DirectCall)
 	}
-	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed, Texts: texts, SliceOut: textSliceOut, SliceOut2: textSliceOut2}
+	b.Calls[j] = DirectCall{Callee: callee, Args: argv, Refs: refs, Slices: borrowed, Texts: texts, SliceOut: textSliceOut, SliceOut2: textSliceOut2, TextOut: textOut}
 	b.Values = append(b.Values, Inst{Op: Call})
 	return b.Params + j, nil
 }

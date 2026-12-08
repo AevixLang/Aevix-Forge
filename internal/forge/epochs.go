@@ -83,6 +83,9 @@ func (f Flow) verifyEpochs() error {
 					return fmt.Errorf("block %d: text slice access would outlive its owner", id)
 				}
 			case Call:
+				if out := b.Calls[j].TextOut; out != 0 && depth(out-1) != len(stack) {
+					return fmt.Errorf("block %d: private string result must belong to active epoch", id)
+				}
 				for _, output := range [...]int{b.Calls[j].SliceOut, b.Calls[j].SliceOut2} {
 					if output == 0 {
 						continue

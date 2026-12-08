@@ -10,7 +10,7 @@ const maxTextChoices = 16
 
 // For a private function that only returns string literals, carry an ordinal
 // over the internal ABI rather than an address into the callee's arena.
-// Both sides use this exact deterministic walk. Dynamic returns are rejected.
+// Both sides use this exact deterministic walk. A nonliteral return uses the typed text ABI.
 func literalResults(body []aevNode, depth int) ([]string, error) {
 	var result []string
 	var walk func([]aevNode, int) error
@@ -100,7 +100,7 @@ func (l *aevLower) assignLiteralTextCall(c *aevCursor, slot, callee int, n *aevN
 		}
 		l.textChoices[callee] = table
 	}
-	selected, err := l.lowerCallWithRecord(c, n, 0, true, "", 0, 0, 0)
+	selected, err := l.lowerCallWithRecord(c, n, 0, true, "", 0, 0, 0, 0)
 	if err != nil {
 		return err
 	}

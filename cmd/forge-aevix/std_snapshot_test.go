@@ -222,3 +222,28 @@ func TestStandardDirectoryIteration(t *testing.T) {
 		}
 	}
 }
+
+func TestStandardComputedStringResults(t *testing.T) {
+	root := os.Getenv("FORGE_AEVIX_REFERENCE")
+	if root == "" {
+		t.Skip("requires built Aevix reference")
+	}
+	tools := filepath.Join(root, "backend", "build")
+	fe, sema := filepath.Join(tools, "aevix-frontend"), filepath.Join(tools, "aevix-sema")
+	source, stdlib := "../../examples/stdlib_computed_string_results.aev", filepath.Join(root, "stdlib")
+	var asm bytes.Buffer
+	if err := runTargetWithSources(fe, sema, "", source, "linux-x86_64", stdlib, &asm, forge.DarwinOptions{}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		return
+	}
+	exe := filepath.Join(t.TempDir(), "join")
+	if err := buildExecutableWithSources(fe, sema, source, exe, "darwin-arm64", stdlib, forge.DarwinOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := "root/file\nhello base /tmp\nnested/data path/雪.tsv\nparent/item\n17\nroot/file-branch/leaf\nroot/file parent/item\n"
+	if got, err := exec.Command(exe).CombinedOutput(); err != nil || string(got) != want {
+		t.Fatalf("got %q (%v), want %q", got, err, want)
+	}
+}

@@ -37,7 +37,7 @@ func (l *aevLower) assignRecordCall(c *aevCursor, dest int, typ string, call *ae
 			textSliceOut[i] = id + 1
 		}
 	}
-	if _, err := l.lowerCallWithRecord(c, call, 0, false, typ, out, textSliceOut[0], textSliceOut[1]); err != nil {
+	if _, err := l.lowerCallWithRecord(c, call, 0, false, typ, out, textSliceOut[0], textSliceOut[1], 0); err != nil {
 		return nil, err
 	}
 	if out != dest {

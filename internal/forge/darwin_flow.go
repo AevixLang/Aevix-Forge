@@ -344,11 +344,11 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 		staticIndexes := [256]int{}
 		var temps [256]int
 		if !opts.DisableWordTemps {
-			temps = darwinBlockTemps(b, f.Void || f.SliceResult != 0)
+			temps = darwinBlockTemps(b, f.Void || f.TextResult || f.SliceResult != 0)
 		}
 		var fpTemps [256]int
 		if f.F32Cells|f.F64Cells != 0 {
-			fpTemps = darwinFloatTemps(b, f.Void || f.SliceResult != 0)
+			fpTemps = darwinFloatTemps(b, f.Void || f.TextResult || f.SliceResult != 0)
 		}
 		i32Positives := flowI32PositiveLoads(b, i32PositiveEntries[i])
 		read := func(reg, v int) {
@@ -972,7 +972,11 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 					lane++
 				}
 				put("\tbl Lforge_function_%d\n", call.Callee)
-				if call.SliceOut != 0 {
+				if call.TextOut != 0 {
+					out := call.TextOut - 1
+					store(0, slots+out)
+					store(1, textLenBase+out)
+				} else if call.SliceOut != 0 {
 					base := sliceBase + 2*(call.SliceOut-1)
 					store(0, base)
 					store(1, base+1)
@@ -1146,7 +1150,10 @@ func emitDarwinFunction(out *strings.Builder, f Flow, index, entry int, entryNam
 			read(0, b.End.Value)
 			put("\tbl _exit\n\tbrk #0\n")
 		case Ret:
-			if f.SliceResult != 0 {
+			if f.TextResult {
+				load(0, slots+b.End.Value)
+				load(1, textLenBase+b.End.Value)
+			} else if f.SliceResult != 0 {
 				base := sliceBase + 2*b.End.Value
 				load(0, base)
 				load(1, base+1)

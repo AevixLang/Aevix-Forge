@@ -1,0 +1,22 @@
+import "std:path" as path;
+func report(value: i64) {
+    print value;
+}
+func with_cleanup(base: string, right: string): string {
+    defer report(17);
+    let joined = path.path_join(base, right);
+    return joined;
+}
+let stable = path.path_join("root", "file");
+print stable;
+print path.path_join("", "hello"), path.path_join("base", ""), path.path_join("base", "/tmp");
+print path.path_join("nested/", "data"), path.path_join("path", "雪.tsv");
+let text: string = "parent";
+text = path.path_join(text, "item");
+print text;
+epoch {
+    let derived = stable + "-branch";
+    let resolved = with_cleanup(derived, "leaf");
+    print resolved;
+}
+print stable, text;

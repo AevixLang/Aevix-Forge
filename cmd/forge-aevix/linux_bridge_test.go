@@ -609,14 +609,23 @@ func TestReachablePrivateProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bad := filepath.Join(t.TempDir(), "main.aev")
-	if err := os.WriteFile(bad, append(source, []byte("\nprint unused(\"needed\");\n")...), 0600); err != nil {
+	fe, sema := filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema")
+	needed := filepath.Join(t.TempDir(), "main.aev")
+	if err := os.WriteFile(needed, append(bytes.Clone(source), []byte("\nprint unused(\"needed\");\n")...), 0600); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := runTargetProfile(filepath.Join(ref, "aevix-frontend"), filepath.Join(ref, "aevix-sema"),
-		"", bad, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
-		t.Fatal("reachable unsupported result must be rejected before assembly")
+	if err := runTargetProfile(fe, sema, "", needed, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err != nil || strings.Count(out.String(), ".type ") != 4 {
+		t.Fatalf("newly reachable string result body was not emitted: %v", err)
+	}
+
+	blocked := filepath.Join(t.TempDir(), "main.aev")
+	if err := os.WriteFile(blocked, append(bytes.Clone(source), []byte("\nfunc blocked(value: string): string { return upper(value); }\nprint blocked(\"needed\");\n")...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := runTargetProfile(fe, sema, "", blocked, "linux-x86_64", &out, forge.DarwinOptions{}, nil); err == nil || out.Len() != 0 {
+		t.Fatal("reachable unsupported operation must be rejected before assembly")
 	}
 	checkStandalone(t, "reachable_private.aev", "40\n42\n")
 }

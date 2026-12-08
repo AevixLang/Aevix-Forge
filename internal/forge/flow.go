@@ -157,6 +157,7 @@ type Flow struct {
 	U64Args          uint8 // private call boundary: unsigned machine words, without extension
 	U64Result        bool
 	Void             bool
+	TextResult       bool     // Ret.Value refers to a root text cell, not a word
 	SliceResult2     uint8    // a second owned descriptor in Term.Slice2
 	SliceResult      uint8    // element kind of the owned descriptor returned in Ret.Value, or zero
 	Texts            []string // function-local interned UTF-8 bytes, for program modules
@@ -227,7 +228,7 @@ func (f Flow) sliceElementBytes(id int) int {
 // parameters and prior definitions. Passing a value to another block must go
 // through an explicit edge, so definition dominance holds by construction.
 func (f Flow) Verify() error {
-	if f.SliceResult != 0 || f.SliceResult2 != 0 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
+	if f.TextResult || f.SliceResult != 0 || f.SliceResult2 != 0 || f.Void || f.RefMask != 0 || len(f.SliceParams) != 0 || len(f.TextParams) != 0 || f.I32Args != 0 || f.I32Result || f.U32Args != 0 || f.U32Result || f.U64Args != 0 || f.U64Result || f.F32Args|f.F64Args != 0 || f.FloatResult != 0 {
 		return fmt.Errorf("standalone flow requires word return and by-value parameters")
 	}
 	return f.verify(nil, false)
@@ -673,7 +674,25 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 				} else if target.SliceOut2 != 0 {
 					return fmt.Errorf("unexpected second slice result destination")
 				}
-				if sig.void || sig.sliceResult != 0 {
+				if sig.textResult {
+					slot := target.TextOut - 1
+					if target.TextOut <= 0 || !textCell(slot) || arrayTextCells&(uint64(1)<<slot) != 0 {
+						return fmt.Errorf("block %d value %d: private string result needs a separate local text cell", i, here)
+					}
+					for _, arg := range target.Texts {
+						if slot == arg {
+							return fmt.Errorf("private string result aliases its argument slot")
+						}
+					}
+					for _, param := range f.TextParams {
+						if slot == param {
+							return fmt.Errorf("private string result aliases an incoming text slot")
+						}
+					}
+				} else if target.TextOut != 0 {
+					return fmt.Errorf("unexpected private string result destination")
+				}
+				if sig.void || sig.textResult || sig.sliceResult != 0 {
 					kinds[here] = unavailable
 				} else if sig.floatResult == 32 {
 					kinds[here] = floating32
@@ -727,7 +746,11 @@ func (f Flow) verify(signatures []callSig, allowPrint bool) error {
 		}
 		switch t.Op {
 		case Ret:
-			if f.SliceResult != 0 {
+			if f.TextResult {
+				if !textCell(t.Value) || f.TextOwners[t.Value] != 0 {
+					return fmt.Errorf("block %d: private string return needs a root text cell", i)
+				}
+			} else if f.SliceResult != 0 {
 				if !validSlice(int64(t.Value)) || f.sliceKind(t.Value) != f.SliceResult || f.isBorrowedSlice(t.Value) || f.SliceOwners[t.Value] != 0 {
 					return fmt.Errorf("block %d: return requires an owned root slice with matching element kind", i)
 				}
