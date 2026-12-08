@@ -999,6 +999,8 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 						s.VarType = "bool"
 					} else if fitsI32Literal(&src) || l.isI32Expr(c, &src, 0) {
 						s.VarType = "i32"
+					} else if l.knownI64Initializer(c, &src) {
+						s.VarType = "i64"
 					}
 				}
 			}
@@ -1183,7 +1185,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				continue
 			}
 			if name == "" || s.VarType != "i64" || shadow || cellShadow || len(c.names) >= 8 {
-				return nil, fmt.Errorf("unsupported local: expected explicit i64 without shadowing and at most eight live bindings")
+				return nil, fmt.Errorf("unsupported local %q (declared type %q): expected a supported binding without shadowing", name, s.VarType)
 			}
 			v, err := l.contextualI64(c, s.Value, 0)
 			if err != nil {

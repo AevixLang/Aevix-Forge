@@ -1,0 +1,14 @@
+struct Entry { amount: i64 }
+func wide(): i64 { let value: i64 = 4294967297; return value; }
+let minimum = to_i64(-2147483647 - 1);
+let value = wide();
+let record = Entry {value};
+let inferred_field = record.amount;
+let nums = new i64[2];
+nums[0] = minimum;
+let inferred_element = nums[0];
+let rounded = to_int(value);
+let parsed = to_int("-41");
+print minimum, value, inferred_field, inferred_element, rounded, parsed;
+let unsigned_value: u64 = 4294967295;
+print to_int(unsigned_value), to_i32(to_i64(70));

@@ -892,3 +892,7 @@ func TestPackedWideTextCall(t *testing.T) {
 func TestPackedWideRecordResult(t *testing.T) {
 	checkStandalone(t, "packed_record_out.aev", "true 12 23 33 44 é雪\nfalse 11 21 33 44 aa\n")
 }
+
+func TestInferredIntegerCasts(t *testing.T) {
+	checkStandalone(t, "inferred_integer.aev", "-2147483648 4294967297 4294967297 -2147483648 1 -41\n-1 70\n")
+}

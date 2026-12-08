@@ -63,7 +63,7 @@ func (l *aevLower) isI32Expr(c *aevCursor, n *aevNode, depth int) bool {
 	case "Call":
 		_, arrayLength := l.fixedArrayLength(c, n)
 		_, sliceLength := l.sliceLengthOperand(c, n)
-		return arrayLength || sliceLength || l.isI32Call(n) || l.isTextLen(c, n) || isByteAt(n) || l.isParseTextI32(c, n) || l.isStringHash(c, n) || isArgCount(n) || isFileI32(n) || (n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0)
+		return arrayLength || sliceLength || l.isI32Call(n) || l.isTextLen(c, n) || isByteAt(n) || l.isLegacyNumericToInt(c, n) || l.isParseTextI32(c, n) || l.isStringHash(c, n) || isArgCount(n) || isFileI32(n) || (n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0)
 	case "Add", "Sub", "Mul", "Div", "Mod":
 		left := l.isI32Expr(c, n.Left, depth+1)
 		right := l.isI32Expr(c, n.Right, depth+1)
@@ -186,6 +186,13 @@ func (l *aevLower) exprI32(c *aevCursor, n *aevNode, depth int) (int, error) {
 		}
 		if l.isI32Call(n) {
 			return l.lowerCall(c, n, depth, true)
+		}
+		if l.isLegacyNumericToInt(c, n) {
+			v, _, err := l.integerCastInput(c, &n.Args[0], depth+1)
+			if err != nil {
+				return 0, err
+			}
+			return l.append(c, Inst{Op: SignI32, A: v})
 		}
 		if n.Callee == "to_i32" && len(n.Args) == 1 && len(n.RefArgs) == 0 {
 			if width := l.floatExprWidth(c, &n.Args[0], depth+1); width != 0 {

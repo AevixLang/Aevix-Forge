@@ -53,3 +53,27 @@ func (l *aevLower) byteOperand(c *aevCursor, n *aevNode, depth int) (int, error)
 	}
 	return l.append(c, Inst{Op: CheckU8, A: value})
 }
+
+func (l *aevLower) isLegacyNumericToInt(c *aevCursor, n *aevNode) bool {
+	return n.Callee == "to_int" && len(n.Args) == 1 && len(n.RefArgs) == 0 &&
+		!l.isTextExpr(c, &n.Args[0]) && l.floatExprWidth(c, &n.Args[0], 0) == 0
+}
+
+// Infer a binding only when the checked AST and the known signature give
+// the width. Never infer i64 from an otherwise untyped integer literal.
+func (l *aevLower) knownI64Initializer(c *aevCursor, n *aevNode) bool {
+	switch n.Type {
+	case "Call":
+		if n.Callee == "to_i64" && len(n.Args) == 1 && len(n.RefArgs) == 0 {
+			return true
+		}
+		id, ok := l.symbols[n.Callee]
+		return ok && l.decls[id].ReturnType == "i64"
+	case "Index":
+		return l.indexedSliceType(c, n) == "i64"
+	case "MemberAccess":
+		_, typ, err := l.structField(c, n)
+		return err == nil && typ == "i64"
+	}
+	return false
+}
