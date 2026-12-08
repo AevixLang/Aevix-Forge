@@ -1,0 +1,18 @@
+struct Flags { active: bool }
+func bump(count: ref i64): bool {
+    count += 1;
+    return true;
+}
+func verify(n: int): bool {
+    let compared = n == 4;
+    let flags = Flags { compared };
+    let from_field = flags.active;
+    let saved = from_field;
+    let count: i64 = 0;
+    let bypass = !saved && bump(count);
+    let native = endswith("雪.tsv", ".tsv");
+    print flags.active, saved, !bypass, native, count;
+    return saved && native;
+}
+print verify(4);
+print verify(3);

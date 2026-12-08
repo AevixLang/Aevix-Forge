@@ -804,3 +804,7 @@ func TestStringAffixPredicates(t *testing.T) {
 func TestByValueRecordArguments(t *testing.T) {
 	checkStandalone(t, "by_value_record_arguments.aev", "4 雪 7 3 5000000000\n5000000000 9 -9 7 -9\n")
 }
+
+func TestInferredBooleanExpressions(t *testing.T) {
+	checkStandalone(t, "inferred_boolean_expressions.aev", "true true true true 0\ntrue\nfalse false false true 1\nfalse\n")
+}

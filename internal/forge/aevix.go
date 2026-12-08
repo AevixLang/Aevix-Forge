@@ -828,7 +828,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 					}
 				}
 				var err error
-				if l.program || l.isTextExpr(c, &s.Args[i]) || l.floatExprWidth(c, &s.Args[i], 0) != 0 || l.isU64Expr(c, &s.Args[i], 0) {
+				if l.program || l.isBooleanSource(c, &s.Args[i]) || l.isTextExpr(c, &s.Args[i]) || l.floatExprWidth(c, &s.Args[i], 0) != 0 || l.isU64Expr(c, &s.Args[i], 0) {
 					c, err = l.printValue(c, &s.Args[i])
 				} else {
 					// Keep the scalar fast path for internal procedures.
@@ -970,7 +970,7 @@ func (l *aevLower) statements(c *aevCursor, body []aevNode, loop *aevLoop, depth
 				if json.Unmarshal(s.Value, &src) == nil {
 					if l.allowPrint && l.isTextExpr(c, &src) {
 						s.VarType = "string"
-					} else if l.isBoolCall(&src) {
+					} else if l.isBooleanSource(c, &src) {
 						s.VarType = "bool"
 					} else if fitsI32Literal(&src) || l.isI32Expr(c, &src, 0) {
 						s.VarType = "i32"
@@ -1748,6 +1748,27 @@ func (l *aevLower) textOperand(c *aevCursor, n *aevNode) (int, error) {
 		return 0, err
 	}
 	return i, l.setText(c, i, n)
+}
+
+// Checked source has already resolved operand types; only enumerate node
+// shapes our branch lowerer knows how to materialize as a bool.
+func (l *aevLower) isBooleanSource(c *aevCursor, n *aevNode) bool {
+	switch n.Type {
+	case "Bool", "CmpOp", "And", "Or", "Not":
+		return true
+	case "Call":
+		return l.isBoolCall(n) || isRuntimeBool(n)
+	case "MemberAccess":
+		_, typ, err := l.structField(c, n)
+		return err == nil && typ == "bool"
+	case "Variable":
+		var name string
+		if json.Unmarshal(n.Value, &name) == nil {
+			ref, ok := c.cells[name]
+			return ok && l.isBool(ref)
+		}
+	}
+	return false
 }
 
 func (l *aevLower) printValue(c *aevCursor, n *aevNode) (*aevCursor, error) {
